@@ -1,0 +1,206 @@
+import { Sequelize } from 'sequelize';
+import { initUserModel, User } from './User';
+import { initProjectModel, Project } from './Project';
+import { initContractorModel, Contractor } from './Contractor';
+import {
+  initContractorProjectAccountModel,
+  ContractorProjectAccount,
+} from './ContractorProjectAccount';
+import {
+  initContractorAccountAdjustmentModel,
+  ContractorAccountAdjustment,
+} from './ContractorAccountAdjustment';
+import { initExpenseCategoryModel, ExpenseCategory } from './ExpenseCategory';
+import { initCashCustodyModel, CashCustody } from './CashCustody';
+import { initCashMovementModel, CashMovement } from './CashMovement';
+import { initBankAccountModel, BankAccount } from './BankAccount';
+import { initBankTransactionModel, BankTransaction } from './BankTransaction';
+import { initVoucherSequenceModel, VoucherSequence } from './VoucherSequence';
+import { initVoucherModel, Voucher } from './Voucher';
+import { initVoucherLineModel, VoucherLine } from './VoucherLine';
+import { initChequeModel, Cheque } from './Cheque';
+import { initChequeEventModel, ChequeEvent } from './ChequeEvent';
+import { initAttachmentModel, Attachment } from './Attachment';
+import { initProjectRevenueModel, ProjectRevenue } from './ProjectRevenue';
+import { initProjectCostEntryModel, ProjectCostEntry } from './ProjectCostEntry';
+import { initAuditEventModel, AuditEvent } from './AuditEvent';
+
+export function initModels(sequelize: Sequelize) {
+  initUserModel(sequelize);
+  initProjectModel(sequelize);
+  initContractorModel(sequelize);
+  initContractorProjectAccountModel(sequelize);
+  initContractorAccountAdjustmentModel(sequelize);
+  initExpenseCategoryModel(sequelize);
+  initCashCustodyModel(sequelize);
+  initCashMovementModel(sequelize);
+  initBankAccountModel(sequelize);
+  initBankTransactionModel(sequelize);
+  initVoucherSequenceModel(sequelize);
+  initVoucherModel(sequelize);
+  initVoucherLineModel(sequelize);
+  initChequeModel(sequelize);
+  initChequeEventModel(sequelize);
+  initAttachmentModel(sequelize);
+  initProjectRevenueModel(sequelize);
+  initProjectCostEntryModel(sequelize);
+  initAuditEventModel(sequelize);
+
+  // Contractor <-> Project accounts
+  Contractor.hasMany(ContractorProjectAccount, { foreignKey: 'contractor_id', as: 'accounts' });
+  ContractorProjectAccount.belongsTo(Contractor, { foreignKey: 'contractor_id', as: 'contractor' });
+
+  Project.hasMany(ContractorProjectAccount, { foreignKey: 'project_id', as: 'contractorAccounts' });
+  ContractorProjectAccount.belongsTo(Project, { foreignKey: 'project_id', as: 'project' });
+
+  ContractorProjectAccount.hasMany(ContractorAccountAdjustment, {
+    foreignKey: 'account_id',
+    as: 'adjustments',
+  });
+  ContractorAccountAdjustment.belongsTo(ContractorProjectAccount, {
+    foreignKey: 'account_id',
+    as: 'account',
+  });
+  ContractorAccountAdjustment.belongsTo(User, { foreignKey: 'recorded_by', as: 'recordedBy' });
+
+  // Cash custody & movements
+  User.hasOne(CashCustody, { foreignKey: 'holder_user_id', as: 'cashCustody' });
+  CashCustody.belongsTo(User, { foreignKey: 'holder_user_id', as: 'holder' });
+
+  CashCustody.hasMany(CashMovement, { foreignKey: 'custody_id', as: 'movements' });
+  CashMovement.belongsTo(CashCustody, { foreignKey: 'custody_id', as: 'custody' });
+  CashMovement.belongsTo(Voucher, { foreignKey: 'voucher_id', as: 'voucher' });
+
+  // Bank accounts & transactions
+  BankAccount.hasMany(BankTransaction, { foreignKey: 'bank_account_id', as: 'transactions' });
+  BankTransaction.belongsTo(BankAccount, { foreignKey: 'bank_account_id', as: 'bankAccount' });
+  BankTransaction.belongsTo(Voucher, { foreignKey: 'voucher_id', as: 'voucher' });
+  BankTransaction.belongsTo(ChequeEvent, { foreignKey: 'cheque_event_id', as: 'chequeEvent' });
+
+  // Vouchers & lines
+  Voucher.hasMany(VoucherLine, { foreignKey: 'voucher_id', as: 'lines' });
+  VoucherLine.belongsTo(Voucher, { foreignKey: 'voucher_id', as: 'voucher' });
+
+  Voucher.belongsTo(User, { foreignKey: 'created_by', as: 'creator' });
+  Voucher.belongsTo(User, { foreignKey: 'confirmed_by', as: 'confirmer' });
+  Voucher.belongsTo(BankAccount, { foreignKey: 'bank_account_id', as: 'bankAccount' });
+  Voucher.belongsTo(Voucher, { foreignKey: 'related_voucher_id', as: 'relatedVoucher' });
+  Voucher.hasMany(Voucher, { foreignKey: 'related_voucher_id', as: 'correctionVouchers' });
+  Voucher.hasOne(CashMovement, { foreignKey: 'voucher_id', as: 'cashMovement' });
+  Voucher.hasMany(BankTransaction, { foreignKey: 'voucher_id', as: 'bankTransactions' });
+  Voucher.hasOne(Cheque, { foreignKey: 'voucher_id', as: 'cheque' });
+  Voucher.hasMany(Attachment, { foreignKey: 'voucher_id', as: 'attachments' });
+
+  VoucherLine.belongsTo(Project, { foreignKey: 'project_id', as: 'project' });
+  VoucherLine.belongsTo(ContractorProjectAccount, {
+    foreignKey: 'contractor_account_id',
+    as: 'contractorAccount',
+  });
+  VoucherLine.belongsTo(ExpenseCategory, {
+    foreignKey: 'expense_category_id',
+    as: 'expenseCategory',
+  });
+  VoucherLine.belongsTo(ProjectRevenue, { foreignKey: 'revenue_entry_id', as: 'revenueEntry' });
+  VoucherLine.belongsTo(ProjectCostEntry, { foreignKey: 'cost_entry_id', as: 'costEntry' });
+  VoucherLine.belongsTo(VoucherLine, { foreignKey: 'related_line_id', as: 'relatedLine' });
+
+  // Cheques & events
+  BankAccount.hasMany(Cheque, { foreignKey: 'bank_account_id', as: 'cheques' });
+  Cheque.belongsTo(BankAccount, { foreignKey: 'bank_account_id', as: 'bankAccount' });
+  Cheque.belongsTo(Voucher, { foreignKey: 'voucher_id', as: 'voucher' });
+
+  Cheque.hasMany(ChequeEvent, { foreignKey: 'cheque_id', as: 'events' });
+  ChequeEvent.belongsTo(Cheque, { foreignKey: 'cheque_id', as: 'cheque' });
+  ChequeEvent.belongsTo(User, { foreignKey: 'recorded_by', as: 'recordedBy' });
+  ChequeEvent.hasMany(Attachment, { foreignKey: 'cheque_event_id', as: 'attachments' });
+  ChequeEvent.hasOne(BankTransaction, { foreignKey: 'cheque_event_id', as: 'bankTransaction' });
+
+  // Attachments
+  Attachment.belongsTo(Voucher, { foreignKey: 'voucher_id', as: 'voucher' });
+  Attachment.belongsTo(ChequeEvent, { foreignKey: 'cheque_event_id', as: 'chequeEvent' });
+  Attachment.belongsTo(User, { foreignKey: 'uploaded_by', as: 'uploader' });
+
+  // Project revenues & costs
+  Project.hasMany(ProjectRevenue, { foreignKey: 'project_id', as: 'revenues' });
+  ProjectRevenue.belongsTo(Project, { foreignKey: 'project_id', as: 'project' });
+  ProjectRevenue.belongsTo(User, { foreignKey: 'created_by', as: 'creator' });
+  ProjectRevenue.belongsTo(ProjectRevenue, { foreignKey: 'related_entry_id', as: 'relatedEntry' });
+
+  Project.hasMany(ProjectCostEntry, { foreignKey: 'project_id', as: 'costEntries' });
+  ProjectCostEntry.belongsTo(Project, { foreignKey: 'project_id', as: 'project' });
+  ProjectCostEntry.belongsTo(ContractorProjectAccount, {
+    foreignKey: 'contractor_account_id',
+    as: 'contractorAccount',
+  });
+  ProjectCostEntry.belongsTo(ExpenseCategory, {
+    foreignKey: 'expense_category_id',
+    as: 'expenseCategory',
+  });
+  ProjectCostEntry.belongsTo(User, { foreignKey: 'created_by', as: 'creator' });
+  ProjectCostEntry.belongsTo(ProjectCostEntry, {
+    foreignKey: 'related_entry_id',
+    as: 'relatedEntry',
+  });
+
+  // Audit events
+  AuditEvent.belongsTo(User, { foreignKey: 'actor_user_id', as: 'actor' });
+
+  return {
+    User,
+    Project,
+    Contractor,
+    ContractorProjectAccount,
+    ContractorAccountAdjustment,
+    ExpenseCategory,
+    CashCustody,
+    CashMovement,
+    BankAccount,
+    BankTransaction,
+    VoucherSequence,
+    Voucher,
+    VoucherLine,
+    Cheque,
+    ChequeEvent,
+    Attachment,
+    ProjectRevenue,
+    ProjectCostEntry,
+    AuditEvent,
+  };
+}
+
+export {
+  User,
+  Project,
+  Contractor,
+  ContractorProjectAccount,
+  ContractorAccountAdjustment,
+  ExpenseCategory,
+  CashCustody,
+  CashMovement,
+  BankAccount,
+  BankTransaction,
+  VoucherSequence,
+  Voucher,
+  VoucherLine,
+  Cheque,
+  ChequeEvent,
+  Attachment,
+  ProjectRevenue,
+  ProjectCostEntry,
+  AuditEvent,
+};
+
+export type { ProjectStatus } from './Project';
+export type { ContractorAccountStatus } from './ContractorProjectAccount';
+export type { AdjustmentType } from './ContractorAccountAdjustment';
+export type { CashMovementType } from './CashMovement';
+export type { BankTransactionType, BankTransactionDirection } from './BankTransaction';
+export type {
+  VoucherDirection,
+  VoucherPurpose,
+  PaymentMethod,
+  VoucherStatus,
+} from './Voucher';
+export type { ChequeStatus } from './Cheque';
+export type { EntryStatus } from './ProjectRevenue';
+export type { ProjectCostType } from './ProjectCostEntry';

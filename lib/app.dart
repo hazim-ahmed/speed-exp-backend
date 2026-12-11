@@ -1,0 +1,177 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
+
+import 'core/api_client.dart';
+import 'core/auth_controller.dart';
+import 'core/config.dart';
+import 'core/theme.dart';
+import 'features/auth/login_screen.dart';
+import 'features/banks/banks_screen.dart';
+import 'features/cheques/cheques_screen.dart';
+import 'features/contractors/contractors_screen.dart';
+import 'features/custody/custody_screen.dart';
+import 'features/journal/daily_journal_screen.dart';
+import 'features/projects/projects_screen.dart';
+import 'features/reports/project_pnl_screen.dart';
+import 'features/vouchers/vouchers_screen.dart';
+import 'services/api_service.dart';
+import 'widgets/app_shell.dart';
+import 'widgets/loading_view.dart';
+
+class SpeedExpApp extends StatefulWidget {
+  const SpeedExpApp({
+    super.key,
+    this.apiClient,
+  });
+
+  final ApiClient? apiClient;
+
+  @override
+  State<SpeedExpApp> createState() => _SpeedExpAppState();
+}
+
+class _SpeedExpAppState extends State<SpeedExpApp> {
+  late final ApiClient _apiClient;
+  late final bool _ownsApiClient;
+  late final ApiService _apiService;
+  late final AuthController _authController;
+  late final List<AppDestination> _destinations;
+
+  int _selectedIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _ownsApiClient = widget.apiClient == null;
+    _apiClient = widget.apiClient ?? ApiClient();
+    _apiService = ApiService(client: _apiClient);
+    _authController = AuthController(apiService: _apiService);
+
+    _destinations = [
+      AppDestination(
+        id: 'daily_journal',
+        label: 'اليومية',
+        icon: Icons.today_outlined,
+        selectedIcon: Icons.today_rounded,
+        builder: (_) => DailyJournalScreen(apiService: _apiService),
+      ),
+      AppDestination(
+        id: 'vouchers',
+        label: 'السندات',
+        icon: Icons.receipt_long_outlined,
+        selectedIcon: Icons.receipt_long_rounded,
+        builder: (_) => VouchersScreen(apiService: _apiService),
+      ),
+      AppDestination(
+        id: 'custody',
+        label: 'العهدة النقدية',
+        icon: Icons.account_balance_wallet_outlined,
+        selectedIcon: Icons.account_balance_wallet_rounded,
+        builder: (_) => CustodyScreen(apiService: _apiService),
+      ),
+      AppDestination(
+        id: 'projects',
+        label: 'المشاريع',
+        icon: Icons.apartment_outlined,
+        selectedIcon: Icons.apartment_rounded,
+        builder: (_) => ProjectsScreen(apiService: _apiService),
+      ),
+      AppDestination(
+        id: 'contractors',
+        label: 'المقاولون',
+        icon: Icons.engineering_outlined,
+        selectedIcon: Icons.engineering_rounded,
+        builder: (_) => ContractorsScreen(apiService: _apiService),
+      ),
+      AppDestination(
+        id: 'banks',
+        label: 'الحسابات البنكية',
+        icon: Icons.account_balance_outlined,
+        selectedIcon: Icons.account_balance_rounded,
+        builder: (_) => BanksScreen(apiService: _apiService),
+      ),
+      AppDestination(
+        id: 'cheques',
+        label: 'الشيكات',
+        icon: Icons.payments_outlined,
+        selectedIcon: Icons.payments_rounded,
+        builder: (_) => ChequesScreen(apiService: _apiService),
+      ),
+      AppDestination(
+        id: 'project_pnl',
+        label: 'ربح وخسارة المشروع',
+        icon: Icons.analytics_outlined,
+        selectedIcon: Icons.analytics_rounded,
+        builder: (_) => ProjectPnlScreen(apiService: _apiService),
+      ),
+    ];
+
+    _authController.initialize();
+  }
+
+  @override
+  void dispose() {
+    _authController.dispose();
+    if (_ownsApiClient) {
+      _apiClient.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: AppConfig.appTitle,
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.light(),
+      locale: const Locale('ar'),
+      supportedLocales: const [
+        Locale('ar'),
+        Locale('en'),
+      ],
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+      ],
+      builder: (context, child) {
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
+      home: AnimatedBuilder(
+        animation: _authController,
+        builder: (context, _) {
+          if (_authController.isInitializing) {
+            return const Scaffold(
+              body: LoadingView(message: 'جاري التحقق من الجلسة...'),
+            );
+          }
+
+          final user = _authController.currentUser;
+          if (user == null) {
+            return LoginScreen(authController: _authController);
+          }
+
+          return AppShell(
+            destinations: _destinations,
+            selectedIndex: _selectedIndex,
+            onSelect: (index) {
+              setState(() {
+                _selectedIndex = index;
+              });
+            },
+            currentUser: user,
+            onLogout: () async {
+              setState(() {
+                _selectedIndex = 0;
+              });
+              await _authController.logout();
+            },
+          );
+        },
+      ),
+    );
+  }
+}

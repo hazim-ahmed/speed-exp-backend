@@ -1,0 +1,37 @@
+import { Request, Response } from 'express';
+import * as reportService from '../services/reportService';
+
+export async function createProjectRevenue(req: Request, res: Response): Promise<void> {
+  const rev = await reportService.createProjectRevenue(
+    Number(req.params.id),
+    req.user!.id,
+    req.body,
+  );
+  res.status(201).json({ success: true, data: rev });
+}
+
+export async function listProjectRevenues(req: Request, res: Response): Promise<void> {
+  const list = await reportService.listProjectRevenues(Number(req.params.id));
+  res.json({ success: true, data: list });
+}
+
+export async function createProjectCostEntry(req: Request, res: Response): Promise<void> {
+  const entry = await reportService.createProjectCostEntry(
+    Number(req.params.id),
+    req.user!.id,
+    req.body,
+  );
+  res.status(201).json({ success: true, data: entry });
+}
+
+export async function listProjectCostEntries(req: Request, res: Response): Promise<void> {
+  const list = await reportService.listProjectCostEntries(Number(req.params.id));
+  res.json({ success: true, data: list });
+}
+
+export async function getProjectPnl(req: Request, res: Response): Promise<void> {
+  const q = ((req as Request & { validatedQuery?: Record<string, unknown> }).validatedQuery ??
+    req.query) as { asOfDate?: string };
+  const report = await reportService.getProjectPnlReport(Number(req.params.id), q.asOfDate);
+  res.json({ success: true, data: report });
+}

@@ -1,0 +1,694 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/core.dart';
+import '../../models/models.dart';
+import '../../services/services.dart';
+import '../../widgets/widgets.dart';
+
+class CustodyScreen extends StatefulWidget {
+  const CustodyScreen({
+    super.key,
+    required this.apiService,
+  });
+
+  final ApiService apiService;
+
+  @override
+  State<CustodyScreen> createState() => _CustodyScreenState();
+}
+
+class _CustodyScreenState extends State<CustodyScreen> {
+  static final RegExp _nonNegativeMoneyRegex = RegExp(r'^\d+(\.\d{1,2})?$');
+
+  bool _isLoading = true;
+  bool _isLoadingStatement = false;
+  bool _custodyNotFound = false;
+  String? _errorMessage;
+
+  CustodyOverviewModel? _overview;
+  CustodyStatementModel? _statement;
+
+  // Date-range filters
+  String? _fromDate;
+  String? _toDate;
+
+  // Inline setup form state
+  final _setupFormKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController(text: 'العهدة النقدية الرئيسية');
+  final _openingBalanceController = TextEditingController(text: '0.00');
+  String _openedOn = AppFormatters.todayIso();
+  bool _isCreating = false;
+  String? _setupError;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCustody();
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _openingBalanceController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadCustody() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+      _custodyNotFound = false;
+    });
+
+    try {
+      final overview = await widget.apiService.getMyCustody();
+      if (!mounted) return;
+      setState(() {
+        _overview = overview;
+        _custodyNotFound = false;
+      });
+      await _loadStatement(overview.custody.id);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.isNotFound || e.code == 'CUSTODY_NOT_FOUND') {
+        setState(() {
+          _custodyNotFound = true;
+          _overview = null;
+          _statement = null;
+          _isLoading = false;
+        });
+      } else {
+        setState(() {
+          _errorMessage = e.message;
+          _isLoading = false;
+        });
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = 'تعذر تحميل بيانات العهدة النقدية. يرجى المحاولة لاحقًا.';
+        _isLoading = false;
+      });
+    }
+  }
+
+  Future<void> _loadStatement(int custodyId) async {
+    setState(() {
+      _isLoadingStatement = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final statement = await widget.apiService.getCustodyStatement(
+        custodyId,
+        fromDate: _fromDate,
+        toDate: _toDate,
+      );
+      if (!mounted) return;
+      setState(() {
+        _statement = statement;
+        _isLoading = false;
+        _isLoadingStatement = false;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = e.message;
+        _isLoading = false;
+        _isLoadingStatement = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = 'تعذر تحميل كشف حركة العهدة.';
+        _isLoading = false;
+        _isLoadingStatement = false;
+      });
+    }
+  }
+
+  Future<void> _createCustody() async {
+    if (_isCreating) return;
+    if (!(_setupFormKey.currentState?.validate() ?? false)) return;
+
+    setState(() {
+      _isCreating = true;
+      _setupError = null;
+    });
+
+    try {
+      final created = await widget.apiService.createCustody(
+        name: _nameController.text.trim(),
+        openedOn: _openedOn,
+        openingBalance: _openingBalanceController.text.trim().isEmpty
+            ? '0.00'
+            : _openingBalanceController.text.trim(),
+      );
+      if (!mounted) return;
+      setState(() {
+        _overview = created;
+        _custodyNotFound = false;
+        _isCreating = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم إنشاء العهدة النقدية بنجاح')),
+      );
+      await _loadStatement(created.custody.id);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _setupError = e.message;
+        _isCreating = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _setupError = 'تعذر إنشاء العهدة النقدية. يرجى المحاولة مرة أخرى.';
+        _isCreating = false;
+      });
+    }
+  }
+
+  void _clearDateFilter() {
+    setState(() {
+      _fromDate = null;
+      _toDate = null;
+    });
+    if (_overview != null) {
+      _loadStatement(_overview!.custody.id);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppTheme.surfaceBg,
+      body: RefreshIndicator(
+        onRefresh: _loadCustody,
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            _buildHeader(),
+            const SizedBox(height: 16),
+            if (_errorMessage != null) ...[
+              ErrorBanner(
+                message: _errorMessage!,
+                onRetry: _loadCustody,
+              ),
+              const SizedBox(height: 16),
+            ],
+            if (_isLoading)
+              const LoadingView(message: 'جاري تحميل بيانات العهدة النقدية...')
+            else if (_custodyNotFound)
+              _buildInlineSetupForm()
+            else if (_overview != null) ...[
+              _buildCurrentBalanceHero(_overview!),
+              const SizedBox(height: 16),
+              _buildDateFilterCard(),
+              const SizedBox(height: 16),
+              if (_isLoadingStatement)
+                const LoadingView(message: 'جاري تحديث كشف العهدة...')
+              else if (_statement != null) ...[
+                _buildStatementKpis(_statement!),
+                const SizedBox(height: 16),
+                _buildMovementsTable(_statement!),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader() {
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 12,
+      runSpacing: 12,
+      children: [
+        const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'العهدة النقدية',
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.textPrimary,
+              ),
+            ),
+            SizedBox(height: 4),
+            Text(
+              'متابعة رصيد العهدة النقدية وكشف الحركات الواردة والصادرة والرصيد التراكمي',
+              style: TextStyle(
+                fontSize: 13.5,
+                color: AppTheme.textSecondary,
+              ),
+            ),
+          ],
+        ),
+        OutlinedButton.icon(
+          onPressed: _isLoading ? null : _loadCustody,
+          icon: const Icon(Icons.refresh_rounded, size: 18),
+          label: const Text('تحديث'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildInlineSetupForm() {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: SectionCard(
+          title: 'إعداد العهدة النقدية لأول مرة',
+          subtitle:
+              'لا توجد عهدة نقدية مرتبطة بحسابك حاليًا. أدخل البيانات التالية لفتح العهدة وبدء تسجيل السندات النقدية.',
+          child: Form(
+            key: _setupFormKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_setupError != null) ...[
+                  ErrorBanner(
+                    message: _setupError!,
+                    onDismiss: () => setState(() => _setupError = null),
+                  ),
+                  const SizedBox(height: 14),
+                ],
+                TextFormField(
+                  controller: _nameController,
+                  enabled: !_isCreating,
+                  decoration: const InputDecoration(
+                    labelText: 'اسم العهدة *',
+                    hintText: 'مثال: العهدة النقدية الرئيسية',
+                    prefixIcon: Icon(Icons.account_balance_wallet_outlined),
+                  ),
+                  validator: (v) {
+                    if (v == null || v.trim().isEmpty) {
+                      return 'يرجى إدخال اسم العهدة';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 14),
+                DateField(
+                  label: 'تاريخ فتح العهدة *',
+                  value: _openedOn,
+                  enabled: !_isCreating,
+                  onChanged: (v) {
+                    if (v != null) setState(() => _openedOn = v);
+                  },
+                  validator: (v) {
+                    if (v == null || v.trim().isEmpty) {
+                      return 'يرجى اختيار تاريخ فتح العهدة';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  controller: _openingBalanceController,
+                  enabled: !_isCreating,
+                  textDirection: TextDirection.ltr,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'الرصيد الافتتاحي *',
+                    hintText: '0.00',
+                    suffixText: AppConfig.defaultCurrency,
+                    prefixIcon: Icon(Icons.payments_outlined),
+                  ),
+                  validator: (v) {
+                    final raw = v?.trim() ?? '';
+                    if (raw.isEmpty) return 'يرجى إدخال الرصيد الافتتاحي (أو 0.00)';
+                    if (!_nonNegativeMoneyRegex.hasMatch(raw)) {
+                      return 'أدخل مبلغًا صحيحًا غير سالب (بحد أقصى منزلتين عشريتين)';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 20),
+                SizedBox(
+                  height: 46,
+                  child: FilledButton.icon(
+                    onPressed: _isCreating ? null : _createCustody,
+                    icon: _isCreating
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.add_circle_outline_rounded),
+                    label: Text(
+                      _isCreating ? 'جاري إنشاء العهدة...' : 'إنشاء العهدة النقدية',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCurrentBalanceHero(CustodyOverviewModel overview) {
+    final custody = overview.custody;
+    return Card(
+      color: AppTheme.primaryColor,
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 16,
+          runSpacing: 16,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Icon(
+                    Icons.account_balance_wallet_rounded,
+                    color: Colors.white,
+                    size: 30,
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      custody.name,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'تاريخ الفتح: ${custody.openedOn}${custody.holder != null ? '  •  أمين العهدة: ${custody.holder!.fullName}' : ''}',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.85),
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'الرصيد الحالي المتاح في العهدة',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.85),
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  MoneyText(
+                    overview.currentBalance,
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDateFilterCard() {
+    return SectionCard(
+      title: 'تصفية كشف الحركة حسب التاريخ',
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        crossAxisAlignment: WrapCrossAlignment.end,
+        children: [
+          SizedBox(
+            width: 220,
+            child: DateField(
+              label: 'من تاريخ',
+              value: _fromDate,
+              allowClear: true,
+              onChanged: (v) => setState(() => _fromDate = v),
+            ),
+          ),
+          SizedBox(
+            width: 220,
+            child: DateField(
+              label: 'إلى تاريخ',
+              value: _toDate,
+              allowClear: true,
+              onChanged: (v) => setState(() => _toDate = v),
+            ),
+          ),
+          FilledButton.icon(
+            onPressed: _isLoadingStatement || _overview == null
+                ? null
+                : () => _loadStatement(_overview!.custody.id),
+            icon: const Icon(Icons.filter_alt_outlined, size: 18),
+            label: const Text('عرض الكشف'),
+          ),
+          if (_fromDate != null || _toDate != null)
+            OutlinedButton.icon(
+              onPressed: _isLoadingStatement ? null : _clearDateFilter,
+              icon: const Icon(Icons.clear_all_rounded, size: 18),
+              label: const Text('مسح التصفية'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatementKpis(CustodyStatementModel statement) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= 900;
+        final isMedium = constraints.maxWidth >= 560;
+        final cols = isWide ? 4 : (isMedium ? 2 : 1);
+        final cardWidth = (constraints.maxWidth - (cols - 1) * 12) / cols;
+
+        return Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            _CustodyKpiCard(
+              width: cardWidth,
+              title: 'رصيد أول الفترة',
+              amount: statement.openingBalance,
+              icon: Icons.flag_outlined,
+              color: AppTheme.primaryColor,
+            ),
+            _CustodyKpiCard(
+              width: cardWidth,
+              title: 'إجمالي الوارد (القبض والتمويل)',
+              amount: statement.totalInflows,
+              icon: Icons.arrow_downward_rounded,
+              color: AppTheme.positiveColor,
+            ),
+            _CustodyKpiCard(
+              width: cardWidth,
+              title: 'إجمالي الصادر (الصرف)',
+              amount: statement.totalOutflows,
+              icon: Icons.arrow_upward_rounded,
+              color: AppTheme.negativeColor,
+            ),
+            _CustodyKpiCard(
+              width: cardWidth,
+              title: 'رصيد آخر الفترة',
+              amount: statement.closingBalance,
+              icon: Icons.account_balance_outlined,
+              color: AppTheme.secondaryColor,
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildMovementsTable(CustodyStatementModel statement) {
+    final movements = statement.movements;
+    return SectionCard(
+      title: 'كشف حركات العهدة النقدية',
+      subtitle: 'عدد الحركات: ${movements.length}',
+      padding: EdgeInsets.zero,
+      child: movements.isEmpty
+          ? const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: EmptyState(
+                title: 'لا توجد حركات خلال الفترة المحددة',
+                subtitle: 'تظهر هنا جميع السندات النقدية المؤكدة وتمويل وإرجاع العهدة',
+                icon: Icons.swap_vert_rounded,
+              ),
+            )
+          : SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 920),
+                child: DataTable(
+                  columns: const [
+                    DataColumn(label: Text('التاريخ')),
+                    DataColumn(label: Text('نوع الحركة')),
+                    DataColumn(label: Text('رقم السند')),
+                    DataColumn(label: Text('الطرف')),
+                    DataColumn(label: Text('البيان / الملاحظة')),
+                    DataColumn(label: Text('المبلغ'), numeric: true),
+                    DataColumn(label: Text('الرصيد التراكمي'), numeric: true),
+                  ],
+                  rows: movements.map((m) {
+                    final isOutflow = m.movementType == 'outflow';
+                    final isInflow = m.movementType == 'inflow';
+                    final badgeColor = isInflow
+                        ? AppTheme.positiveColor
+                        : isOutflow
+                            ? AppTheme.negativeColor
+                            : AppTheme.infoColor;
+
+                    return DataRow(
+                      cells: [
+                        DataCell(
+                          Text(
+                            m.effectiveDate,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        DataCell(
+                          StatusBadge(
+                            label: AppFormatters.movementTypeLabel(m.movementType),
+                            color: badgeColor,
+                          ),
+                        ),
+                        DataCell(
+                          Text(
+                            m.voucher?.voucherNo ??
+                                (m.voucher != null ? '#${m.voucher!.id}' : '-'),
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        DataCell(Text(m.voucher?.partyName ?? '-')),
+                        DataCell(
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 260),
+                            child: Text(
+                              m.note ??
+                                  (m.voucher != null
+                                      ? AppFormatters.voucherPurposeLabel(
+                                          m.voucher!.purpose,
+                                        )
+                                      : '-'),
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 2,
+                            ),
+                          ),
+                        ),
+                        DataCell(
+                          MoneyText(
+                            m.amount,
+                            color: badgeColor,
+                          ),
+                        ),
+                        DataCell(
+                          MoneyText(
+                            m.runningBalance,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                      ],
+                    );
+                  }).toList(),
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+class _CustodyKpiCard extends StatelessWidget {
+  const _CustodyKpiCard({
+    required this.width,
+    required this.title,
+    required this.amount,
+    required this.icon,
+    required this.color,
+  });
+
+  final double width;
+  final String title;
+  final String amount;
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: width,
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, color: color, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AppTheme.textSecondary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    MoneyText(
+                      amount,
+                      color: color,
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

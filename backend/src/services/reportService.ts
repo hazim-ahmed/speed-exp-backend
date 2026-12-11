@@ -1,0 +1,360 @@
+import Decimal from 'decimal.js';
+import { Op } from 'sequelize';
+import { AppError } from '../errors/AppError';
+import { ErrorCodes } from '../errors/errorCodes';
+import {
+  Cheque,
+  ChequeEvent,
+  ContractorProjectAccount,
+  ExpenseCategory,
+  Project,
+  ProjectCostEntry,
+  ProjectCostType,
+  ProjectRevenue,
+  Voucher,
+  VoucherLine,
+} from '../models';
+import { formatMoney, toDecimal } from '../utils/decimal';
+import {
+  computeContractorAccountStatement,
+  ContractorAccountStatement,
+  resolveChequeStatusAsOf,
+} from './contractorService';
+
+export async function createProjectRevenue(
+  projectId: number,
+  actorUserId: number,
+  input: {
+    clientName: string;
+    amount: string;
+    effectiveDate: string;
+    referenceNo?: string | null;
+    description?: string | null;
+    relatedEntryId?: number | null;
+  },
+) {
+  const project = await Project.findByPk(projectId);
+  if (!project) {
+    throw AppError.notFound('المشروع غير موجود');
+  }
+
+  if (input.relatedEntryId) {
+    const related = await ProjectRevenue.findByPk(input.relatedEntryId);
+    if (!related || related.project_id !== projectId) {
+      throw AppError.badRequest(
+        ErrorCodes.INVALID_LINE_ASSOCIATION,
+        'سجل الإيراد المرتبط غير موجود ضمن هذا المشروع',
+      );
+    }
+  } else if (toDecimal(input.amount).lessThanOrEqualTo(0)) {
+    throw AppError.badRequest(
+      ErrorCodes.VALIDATION_ERROR,
+      'الإيراد الجديد يجب أن يكون موجبًا؛ المبالغ السالبة تُسجل كتصحيح مرتبط بسجل إيراد قائم',
+    );
+  }
+
+  return ProjectRevenue.create({
+    project_id: projectId,
+    client_name: input.clientName,
+    amount: input.amount,
+    effective_date: input.effectiveDate,
+    reference_no: input.referenceNo ?? null,
+    description: input.description ?? null,
+    status: 'active',
+    related_entry_id: input.relatedEntryId ?? null,
+    created_by: actorUserId,
+  });
+}
+
+export async function listProjectRevenues(projectId: number) {
+  const project = await Project.findByPk(projectId);
+  if (!project) throw AppError.notFound('المشروع غير موجود');
+  return ProjectRevenue.findAll({
+    where: { project_id: projectId },
+    order: [
+      ['effective_date', 'ASC'],
+      ['id', 'ASC'],
+    ],
+  });
+}
+
+export async function createProjectCostEntry(
+  projectId: number,
+  actorUserId: number,
+  input: {
+    costType: ProjectCostType;
+    contractorAccountId?: number | null;
+    expenseCategoryId?: number | null;
+    amount: string;
+    effectiveDate: string;
+    referenceNo?: string | null;
+    description?: string | null;
+    relatedEntryId?: number | null;
+  },
+) {
+  const project = await Project.findByPk(projectId);
+  if (!project) {
+    throw AppError.notFound('المشروع غير موجود');
+  }
+
+  if (input.costType === 'contractor_work') {
+    if (!input.contractorAccountId) {
+      throw AppError.badRequest(
+        ErrorCodes.INVALID_LINE_ASSOCIATION,
+        'قيمة العمل المنفذ للمقاول تتطلب تحديد حساب المقاول داخل المشروع',
+      );
+    }
+    const account = await ContractorProjectAccount.findByPk(input.contractorAccountId);
+    if (!account || account.project_id !== projectId) {
+      throw AppError.badRequest(
+        ErrorCodes.INVALID_LINE_ASSOCIATION,
+        'حساب المقاول المحدد لا ينتمي لهذا المشروع',
+      );
+    }
+  } else {
+    if (input.contractorAccountId) {
+      throw AppError.badRequest(
+        ErrorCodes.INVALID_LINE_ASSOCIATION,
+        'المصروف المباشر لا يرتبط بحساب مقاول',
+      );
+    }
+    if (input.expenseCategoryId) {
+      const cat = await ExpenseCategory.findByPk(input.expenseCategoryId);
+      if (!cat) throw AppError.notFound('بند المصروف غير موجود');
+    }
+  }
+
+  if (input.relatedEntryId) {
+    const related = await ProjectCostEntry.findByPk(input.relatedEntryId);
+    if (!related || related.project_id !== projectId) {
+      throw AppError.badRequest(
+        ErrorCodes.INVALID_LINE_ASSOCIATION,
+        'سجل التكلفة المرتبط غير موجود ضمن هذا المشروع',
+      );
+    }
+  } else if (toDecimal(input.amount).lessThanOrEqualTo(0)) {
+    throw AppError.badRequest(
+      ErrorCodes.VALIDATION_ERROR,
+      'سجل التكلفة الجديد يجب أن يكون موجبًا؛ التصحيح السالب يُربط بسجل تكلفة قائم',
+    );
+  }
+
+  return ProjectCostEntry.create({
+    project_id: projectId,
+    contractor_account_id: input.costType === 'contractor_work' ? input.contractorAccountId! : null,
+    expense_category_id: input.expenseCategoryId ?? null,
+    cost_type: input.costType,
+    amount: input.amount,
+    effective_date: input.effectiveDate,
+    reference_no: input.referenceNo ?? null,
+    description: input.description ?? null,
+    status: 'active',
+    related_entry_id: input.relatedEntryId ?? null,
+    created_by: actorUserId,
+  });
+}
+
+export async function listProjectCostEntries(projectId: number) {
+  const project = await Project.findByPk(projectId);
+  if (!project) throw AppError.notFound('المشروع غير موجود');
+  return ProjectCostEntry.findAll({
+    where: { project_id: projectId },
+    include: [
+      { model: ContractorProjectAccount, as: 'contractorAccount', required: false },
+      { model: ExpenseCategory, as: 'expenseCategory', required: false },
+    ],
+    order: [
+      ['effective_date', 'ASC'],
+      ['id', 'ASC'],
+    ],
+  });
+}
+
+export async function getProjectPnlReport(projectId: number, asOfDate?: string) {
+  const project = await Project.findByPk(projectId);
+  if (!project) {
+    throw AppError.notFound('المشروع غير موجود');
+  }
+
+  // 1. Net recognized revenue up to asOfDate (by effective_date)
+  const revWhere: Record<string, unknown> = {
+    project_id: projectId,
+    status: 'active',
+  };
+  if (asOfDate) {
+    revWhere.effective_date = { [Op.lte]: asOfDate };
+  }
+  const revenues = await ProjectRevenue.findAll({ where: revWhere });
+  let netRecognizedRevenue = new Decimal(0);
+  for (const rev of revenues) {
+    netRecognizedRevenue = netRecognizedRevenue.plus(toDecimal(rev.amount));
+  }
+
+  // 2. Net recognized costs up to asOfDate (by effective_date)
+  const costWhere: Record<string, unknown> = {
+    project_id: projectId,
+    status: 'active',
+  };
+  if (asOfDate) {
+    costWhere.effective_date = { [Op.lte]: asOfDate };
+  }
+  const costEntries = await ProjectCostEntry.findAll({ where: costWhere });
+  let contractorWorkCost = new Decimal(0);
+  let directExpenseCost = new Decimal(0);
+  for (const c of costEntries) {
+    const amt = toDecimal(c.amount);
+    if (c.cost_type === 'contractor_work') {
+      contractorWorkCost = contractorWorkCost.plus(amt);
+    } else {
+      directExpenseCost = directExpenseCost.plus(amt);
+    }
+  }
+  const totalRecognizedCosts = contractorWorkCost.plus(directExpenseCost);
+  const projectResult = netRecognizedRevenue.minus(totalRecognizedCosts);
+
+  // 3. Independent cash-flow / collections / payments / pending cheques up to asOfDate
+  const projectLines = await VoucherLine.findAll({
+    where: { project_id: projectId },
+    include: [
+      {
+        model: Voucher,
+        as: 'voucher',
+        where: { status: 'confirmed' },
+        required: true,
+        include: [
+          {
+            model: Cheque,
+            as: 'cheque',
+            required: false,
+            include: [{ model: ChequeEvent, as: 'events', required: false }],
+          },
+        ],
+      },
+    ],
+  });
+
+  let totalCollected = new Decimal(0);
+  let totalDirectExpensesPaid = new Decimal(0);
+  let pendingClientCheques = new Decimal(0);
+  let pendingDirectExpenseCheques = new Decimal(0);
+
+  for (const line of projectLines) {
+    const voucher = (
+      line as VoucherLine & {
+        voucher: Voucher & {
+          cheque?: (Cheque & { events?: ChequeEvent[] }) | null;
+        };
+      }
+    ).voucher;
+
+    // Exclude internal custody transfers explicitly
+    if (voucher.purpose === 'custody_funding' || voucher.purpose === 'custody_return') {
+      continue;
+    }
+
+    const lineAmt = toDecimal(line.amount);
+
+    const getMoneyStatusUpToDate = (): 'paid' | 'pending' | 'none' => {
+      if (voucher.payment_method === 'cash') {
+        if (!asOfDate || voucher.voucher_date <= asOfDate) return 'paid';
+        return 'none';
+      }
+      if (voucher.payment_method === 'bank_transfer') {
+        const execDate = voucher.bank_execution_date || voucher.voucher_date;
+        if (!asOfDate || execDate <= asOfDate) return 'paid';
+        return 'none';
+      }
+      if (voucher.payment_method === 'cheque' && voucher.cheque) {
+        const effectiveStatus = resolveChequeStatusAsOf(voucher.cheque, asOfDate);
+        if (effectiveStatus === 'cleared') return 'paid';
+        if (effectiveStatus === 'delivered') return 'pending';
+        return 'none';
+      }
+      return 'none';
+    };
+
+    const status = getMoneyStatusUpToDate();
+
+    if (voucher.purpose === 'client_receipt' && voucher.direction === 'receipt') {
+      if (status === 'paid') totalCollected = totalCollected.plus(lineAmt);
+      if (status === 'pending') pendingClientCheques = pendingClientCheques.plus(lineAmt);
+    } else if (voucher.purpose === 'direct_expense' && voucher.direction === 'disbursement') {
+      if (status === 'paid') totalDirectExpensesPaid = totalDirectExpensesPaid.plus(lineAmt);
+      if (status === 'pending') pendingDirectExpenseCheques = pendingDirectExpenseCheques.plus(lineAmt);
+    } else if (voucher.purpose === 'correction') {
+      // If correction reverses a client receipt or direct expense
+      if (line.revenue_entry_id || (voucher.direction === 'disbursement' && !line.contractor_account_id)) {
+        if (status === 'paid') totalCollected = totalCollected.minus(lineAmt);
+      } else if (line.cost_entry_id && !line.contractor_account_id && voucher.direction === 'receipt') {
+        if (status === 'paid') totalDirectExpensesPaid = totalDirectExpensesPaid.minus(lineAmt);
+      }
+    }
+  }
+
+  // 4. Contractor statements inside this project
+  const accounts = await ContractorProjectAccount.findAll({
+    where: { project_id: projectId },
+    order: [['id', 'ASC']],
+  });
+
+  const contractors: ContractorAccountStatement[] = [];
+  let totalContractorsPaid = new Decimal(0);
+  let totalContractorsPendingCheques = new Decimal(0);
+  let totalContractorsRemainingFromAgreement = new Decimal(0);
+  let totalContractorsDueForExecutedWork = new Decimal(0);
+
+  for (const acc of accounts) {
+    const st = await computeContractorAccountStatement(acc.id, { asOfDate });
+    contractors.push(st);
+    totalContractorsPaid = totalContractorsPaid.plus(toDecimal(st.netPaid));
+    totalContractorsPendingCheques = totalContractorsPendingCheques.plus(
+      toDecimal(st.pendingCheques),
+    );
+    totalContractorsRemainingFromAgreement = totalContractorsRemainingFromAgreement.plus(
+      toDecimal(st.remainingFromAgreement),
+    );
+    totalContractorsDueForExecutedWork = totalContractorsDueForExecutedWork.plus(
+      toDecimal(st.dueForExecutedWork),
+    );
+  }
+
+  const remainingToCollect = netRecognizedRevenue.minus(totalCollected);
+  const totalPaid = totalContractorsPaid.plus(totalDirectExpensesPaid);
+  const totalPendingCheques = totalContractorsPendingCheques.plus(pendingDirectExpenseCheques);
+
+  return {
+    project: {
+      id: project.id,
+      costCenterCode: project.cost_center_code,
+      name: project.name,
+      status: project.status,
+    },
+    asOfDate: asOfDate ?? null,
+    // Accounting P&L (Recognized Revenues - Recognized Costs)
+    profitAndLoss: {
+      netRecognizedRevenue: formatMoney(netRecognizedRevenue),
+      contractorWorkCost: formatMoney(contractorWorkCost),
+      directExpenseCost: formatMoney(directExpenseCost),
+      totalRecognizedCosts: formatMoney(totalRecognizedCosts),
+      projectResult: formatMoney(projectResult),
+      resultType: projectResult.greaterThan(0)
+        ? 'profit'
+        : projectResult.lessThan(0)
+          ? 'loss'
+          : 'breakeven',
+    },
+    // Cash Flow & Balances (Independent from P&L)
+    cashFlowSummary: {
+      totalCollected: formatMoney(totalCollected),
+      remainingToCollect: formatMoney(remainingToCollect),
+      pendingClientCheques: formatMoney(pendingClientCheques),
+      totalContractorsPaid: formatMoney(totalContractorsPaid),
+      totalDirectExpensesPaid: formatMoney(totalDirectExpensesPaid),
+      totalPaid: formatMoney(totalPaid),
+      totalPendingCheques: formatMoney(totalPendingCheques),
+      totalContractorsRemainingFromAgreement: formatMoney(totalContractorsRemainingFromAgreement),
+      totalContractorsDueForExecutedWork: formatMoney(totalContractorsDueForExecutedWork),
+    },
+    contractors,
+  };
+}

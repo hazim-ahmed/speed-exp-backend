@@ -1,0 +1,600 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/core.dart';
+import '../../models/models.dart';
+import '../../services/services.dart';
+import '../../widgets/widgets.dart';
+import 'voucher_detail_dialog.dart';
+import 'voucher_form_dialog.dart';
+
+class VouchersScreen extends StatefulWidget {
+  const VouchersScreen({
+    super.key,
+    required this.apiService,
+  });
+
+  final ApiService apiService;
+
+  @override
+  State<VouchersScreen> createState() => _VouchersScreenState();
+}
+
+class _VouchersScreenState extends State<VouchersScreen> {
+  bool _isLoading = true;
+  String? _errorMessage;
+  List<VoucherModel> _vouchers = const [];
+
+  // Reference lists for filters & dialogs
+  List<ProjectModel> _projects = const [];
+  List<BankAccountModel> _bankAccounts = const [];
+  List<ExpenseCategoryModel> _expenseCategories = const [];
+  List<ContractorModel> _contractors = const [];
+
+  // Filters
+  String? _statusFilter;
+  String? _directionFilter;
+  String? _paymentMethodFilter;
+  int? _projectIdFilter;
+  String? _fromDate;
+  String? _toDate;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadInitial();
+  }
+
+  Future<void> _loadInitial() async {
+    await Future.wait([
+      _loadReferenceData(),
+      _loadVouchers(),
+    ]);
+  }
+
+  Future<void> _loadReferenceData() async {
+    try {
+      final results = await Future.wait([
+        widget.apiService.listProjects(),
+        widget.apiService.listBankAccounts(),
+        widget.apiService.listExpenseCategories(),
+        widget.apiService.listContractors(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _projects = results[0] as List<ProjectModel>;
+        _bankAccounts = results[1] as List<BankAccountModel>;
+        _expenseCategories = results[2] as List<ExpenseCategoryModel>;
+        _contractors = results[3] as List<ContractorModel>;
+      });
+    } catch (_) {
+      // Non-fatal: individual lists default to empty
+    }
+  }
+
+  Future<void> _loadVouchers() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final list = await widget.apiService.listVouchers(
+        status: _statusFilter,
+        direction: _directionFilter,
+        paymentMethod: _paymentMethodFilter,
+        projectId: _projectIdFilter,
+        fromDate: _fromDate,
+        toDate: _toDate,
+      );
+      if (!mounted) return;
+      setState(() {
+        _vouchers = list;
+        _isLoading = false;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = e.message;
+        _isLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = 'تعذر تحميل قائمة السندات. يرجى المحاولة مرة أخرى.';
+        _isLoading = false;
+      });
+    }
+  }
+
+  void _resetFilters() {
+    setState(() {
+      _statusFilter = null;
+      _directionFilter = null;
+      _paymentMethodFilter = null;
+      _projectIdFilter = null;
+      _fromDate = null;
+      _toDate = null;
+    });
+    _loadVouchers();
+  }
+
+  Future<void> _openCreateDraft() async {
+    // Refresh reference data if any list is empty
+    if (_projects.isEmpty || _contractors.isEmpty) {
+      await _loadReferenceData();
+      if (!mounted) return;
+    }
+
+    final created = await showDialog<VoucherModel>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => VoucherFormDialog(
+        apiService: widget.apiService,
+        projects: _projects,
+        bankAccounts: _bankAccounts,
+        expenseCategories: _expenseCategories,
+        contractors: _contractors,
+      ),
+    );
+
+    if (created != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('تم حفظ مسودة السند #${created.id} بنجاح'),
+        ),
+      );
+      await _loadVouchers();
+      if (!mounted) return;
+      // Open detail dialog immediately so user can review & confirm
+      await _openVoucherDetail(created.id);
+    }
+  }
+
+  Future<void> _openEditDraft(VoucherModel draft) async {
+    final updated = await showDialog<VoucherModel>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => VoucherFormDialog(
+        apiService: widget.apiService,
+        existingDraft: draft,
+        projects: _projects,
+        bankAccounts: _bankAccounts,
+        expenseCategories: _expenseCategories,
+        contractors: _contractors,
+      ),
+    );
+    if (updated != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('تم تحديث مسودة السند #${updated.id}'),
+        ),
+      );
+      await _loadVouchers();
+    }
+  }
+
+  Future<void> _openVoucherDetail(int voucherId) async {
+    final mutated = await showDialog<bool>(
+      context: context,
+      builder: (_) => VoucherDetailDialog(
+        apiService: widget.apiService,
+        voucherId: voucherId,
+        projects: _projects,
+        bankAccounts: _bankAccounts,
+        expenseCategories: _expenseCategories,
+        contractors: _contractors,
+      ),
+    );
+    if (mutated == true && mounted) {
+      await _loadVouchers();
+    }
+  }
+
+  Future<void> _quickPreviewCashPdf(VoucherModel voucher) async {
+    try {
+      final downloaded =
+          await widget.apiService.downloadCashVoucherPdf(voucher.id);
+      WebFileHelper.openPdfBytes(
+        downloaded.bytes,
+        filename: '${voucher.voucherNo ?? 'voucher-${voucher.id}'}.pdf',
+      );
+    } on UnsupportedError catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message ?? 'معاينة PDF متاحة على الويب فقط')),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر فتح ملف PDF للسند')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final draftCount = _vouchers.where((v) => v.isDraft).length;
+    final confirmedCount = _vouchers.where((v) => v.isConfirmed).length;
+    final cancelledCount = _vouchers.where((v) => v.isCancelled).length;
+
+    return Scaffold(
+      backgroundColor: AppTheme.surfaceBg,
+      body: RefreshIndicator(
+        onRefresh: _loadVouchers,
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            _buildHeader(),
+            const SizedBox(height: 16),
+            _buildFiltersCard(),
+            const SizedBox(height: 12),
+            _buildQuickStatusChips(
+              total: _vouchers.length,
+              draftCount: draftCount,
+              confirmedCount: confirmedCount,
+              cancelledCount: cancelledCount,
+            ),
+            const SizedBox(height: 14),
+            if (_errorMessage != null) ...[
+              ErrorBanner(
+                message: _errorMessage!,
+                onRetry: _loadVouchers,
+              ),
+              const SizedBox(height: 14),
+            ],
+            if (_isLoading)
+              const LoadingView(message: 'جاري تحميل السندات...')
+            else
+              _buildVouchersTable(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader() {
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 12,
+      runSpacing: 12,
+      children: [
+        const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'السندات (القبض والصرف)',
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.textPrimary,
+              ),
+            ),
+            SizedBox(height: 4),
+            Text(
+              'إنشاء مسودات السندات النقدية والبنكية والشيكات، مراجعة أرصدة المقاولين، التأكيد، والطباعة',
+              style: TextStyle(
+                fontSize: 13.5,
+                color: AppTheme.textSecondary,
+              ),
+            ),
+          ],
+        ),
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: _isLoading ? null : _loadVouchers,
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text('تحديث'),
+            ),
+            FilledButton.icon(
+              onPressed: _openCreateDraft,
+              icon: const Icon(Icons.add_rounded, size: 20),
+              label: const Text('سند جديد (مسودة)'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFiltersCard() {
+    return SectionCard(
+      title: 'تصفية السندات',
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        crossAxisAlignment: WrapCrossAlignment.end,
+        children: [
+          SizedBox(
+            width: 155,
+            child: DropdownButtonFormField<String?>(
+              initialValue: _statusFilter,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'الحالة'),
+              items: const [
+                DropdownMenuItem<String?>(value: null, child: Text('الكل')),
+                DropdownMenuItem<String?>(value: 'draft', child: Text('مسودة')),
+                DropdownMenuItem<String?>(
+                  value: 'confirmed',
+                  child: Text('مؤكد'),
+                ),
+                DropdownMenuItem<String?>(
+                  value: 'cancelled',
+                  child: Text('ملغى'),
+                ),
+              ],
+              onChanged: (v) => setState(() => _statusFilter = v),
+            ),
+          ),
+          SizedBox(
+            width: 165,
+            child: DropdownButtonFormField<String?>(
+              initialValue: _directionFilter,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'النوع'),
+              items: const [
+                DropdownMenuItem<String?>(value: null, child: Text('الكل')),
+                DropdownMenuItem<String?>(
+                  value: 'disbursement',
+                  child: Text('سند صرف'),
+                ),
+                DropdownMenuItem<String?>(
+                  value: 'receipt',
+                  child: Text('سند قبض'),
+                ),
+              ],
+              onChanged: (v) => setState(() => _directionFilter = v),
+            ),
+          ),
+          SizedBox(
+            width: 180,
+            child: DropdownButtonFormField<String?>(
+              initialValue: _paymentMethodFilter,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'طريقة الدفع'),
+              items: const [
+                DropdownMenuItem<String?>(value: null, child: Text('الكل')),
+                DropdownMenuItem<String?>(
+                  value: 'cash',
+                  child: Text('نقدي (عهدة)'),
+                ),
+                DropdownMenuItem<String?>(
+                  value: 'bank_transfer',
+                  child: Text('تحويل بنكي'),
+                ),
+                DropdownMenuItem<String?>(value: 'cheque', child: Text('شيك')),
+              ],
+              onChanged: (v) => setState(() => _paymentMethodFilter = v),
+            ),
+          ),
+          SizedBox(
+            width: 220,
+            child: DropdownButtonFormField<int?>(
+              initialValue: _projectIdFilter,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'المشروع'),
+              items: [
+                const DropdownMenuItem<int?>(
+                  value: null,
+                  child: Text('جميع المشاريع'),
+                ),
+                ..._projects.map(
+                  (p) => DropdownMenuItem<int?>(
+                    value: p.id,
+                    child: Text(p.displayName, overflow: TextOverflow.ellipsis),
+                  ),
+                ),
+              ],
+              onChanged: (v) => setState(() => _projectIdFilter = v),
+            ),
+          ),
+          SizedBox(
+            width: 175,
+            child: DateField(
+              label: 'من تاريخ',
+              value: _fromDate,
+              allowClear: true,
+              onChanged: (v) => setState(() => _fromDate = v),
+            ),
+          ),
+          SizedBox(
+            width: 175,
+            child: DateField(
+              label: 'إلى تاريخ',
+              value: _toDate,
+              allowClear: true,
+              onChanged: (v) => setState(() => _toDate = v),
+            ),
+          ),
+          FilledButton.icon(
+            onPressed: _isLoading ? null : _loadVouchers,
+            icon: const Icon(Icons.search_rounded, size: 18),
+            label: const Text('تطبيق'),
+          ),
+          OutlinedButton.icon(
+            onPressed: _isLoading ? null : _resetFilters,
+            icon: const Icon(Icons.clear_all_rounded, size: 18),
+            label: const Text('إعادة تعيين'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQuickStatusChips({
+    required int total,
+    required int draftCount,
+    required int confirmedCount,
+    required int cancelledCount,
+  }) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        FilterChip(
+          selected: _statusFilter == null,
+          label: Text('الكل ($total)'),
+          onSelected: (_) {
+            setState(() => _statusFilter = null);
+            _loadVouchers();
+          },
+        ),
+        FilterChip(
+          selected: _statusFilter == 'draft',
+          label: Text('مسودات ($draftCount)'),
+          onSelected: (_) {
+            setState(() => _statusFilter = 'draft');
+            _loadVouchers();
+          },
+        ),
+        FilterChip(
+          selected: _statusFilter == 'confirmed',
+          label: Text('مؤكدة ($confirmedCount)'),
+          onSelected: (_) {
+            setState(() => _statusFilter = 'confirmed');
+            _loadVouchers();
+          },
+        ),
+        FilterChip(
+          selected: _statusFilter == 'cancelled',
+          label: Text('ملغاة ($cancelledCount)'),
+          onSelected: (_) {
+            setState(() => _statusFilter = 'cancelled');
+            _loadVouchers();
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildVouchersTable() {
+    return SectionCard(
+      title: 'قائمة السندات',
+      subtitle: 'عدد السندات المعروضة: ${_vouchers.length}',
+      padding: EdgeInsets.zero,
+      child: _vouchers.isEmpty
+          ? Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: EmptyState(
+                title: 'لا توجد سندات مطابقة للتصفية',
+                subtitle: 'ابدأ بإنشاء مسودة سند جديدة أو قم بتعديل معايير البحث',
+                icon: Icons.receipt_long_outlined,
+                action: FilledButton.icon(
+                  onPressed: _openCreateDraft,
+                  icon: const Icon(Icons.add),
+                  label: const Text('إنشاء مسودة سند'),
+                ),
+              ),
+            )
+          : SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 1020),
+                child: DataTable(
+                  columns: const [
+                    DataColumn(label: Text('رقم السند')),
+                    DataColumn(label: Text('التاريخ')),
+                    DataColumn(label: Text('الحالة')),
+                    DataColumn(label: Text('النوع')),
+                    DataColumn(label: Text('الغرض')),
+                    DataColumn(label: Text('طريقة الدفع')),
+                    DataColumn(label: Text('الطرف')),
+                    DataColumn(label: Text('المبلغ'), numeric: true),
+                    DataColumn(label: Text('إجراءات')),
+                  ],
+                  rows: _vouchers.map((v) {
+                    return DataRow(
+                      cells: [
+                        DataCell(
+                          InkWell(
+                            onTap: () => _openVoucherDetail(v.id),
+                            child: Text(
+                              v.voucherNo ?? 'مسودة #${v.id}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.primaryColor,
+                              ),
+                            ),
+                          ),
+                        ),
+                        DataCell(Text(v.voucherDate)),
+                        DataCell(StatusBadge.voucherStatus(v.status)),
+                        DataCell(StatusBadge.direction(v.direction)),
+                        DataCell(
+                          Text(AppFormatters.voucherPurposeLabel(v.purpose)),
+                        ),
+                        DataCell(
+                          Text(
+                            AppFormatters.paymentMethodLabel(v.paymentMethod),
+                          ),
+                        ),
+                        DataCell(
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 190),
+                            child: Text(
+                              v.partyName,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                        DataCell(
+                          MoneyText(
+                            v.amount,
+                            color: v.direction == 'receipt'
+                                ? AppTheme.positiveColor
+                                : AppTheme.negativeColor,
+                          ),
+                        ),
+                        DataCell(
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: 'التفاصيل / التأكيد',
+                                icon: const Icon(
+                                  Icons.visibility_outlined,
+                                  size: 19,
+                                  color: AppTheme.primaryColor,
+                                ),
+                                onPressed: () => _openVoucherDetail(v.id),
+                              ),
+                              if (v.isDraft)
+                                IconButton(
+                                  tooltip: 'تعديل المسودة',
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 19,
+                                    color: AppTheme.warningColor,
+                                  ),
+                                  onPressed: () => _openEditDraft(v),
+                                ),
+                              if (v.isConfirmed && v.isCash)
+                                IconButton(
+                                  tooltip: 'معاينة PDF للسند النقدي',
+                                  icon: const Icon(
+                                    Icons.picture_as_pdf_outlined,
+                                    size: 19,
+                                    color: AppTheme.secondaryColor,
+                                  ),
+                                  onPressed: () => _quickPreviewCashPdf(v),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    );
+                  }).toList(),
+                ),
+              ),
+            ),
+    );
+  }
+}

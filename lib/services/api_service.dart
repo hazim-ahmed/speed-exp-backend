@@ -1,0 +1,635 @@
+import 'dart:typed_data';
+
+import '../core/api_client.dart';
+import '../models/json_helpers.dart';
+import '../models/models.dart';
+
+/// Single unified API service layer covering all Speed-Exp backend endpoints.
+class ApiService {
+  ApiService({required this.client});
+
+  final ApiClient client;
+
+  // ===========================================================================
+  // Health & Auth
+  // ===========================================================================
+
+  Future<Map<String, dynamic>> checkHealth() async {
+    return client.get('/health', handleUnauthorized: false);
+  }
+
+  Future<LoginResult> login({
+    required String loginName,
+    required String password,
+  }) async {
+    final res = await client.post(
+      '/auth/login',
+      body: {
+        'loginName': loginName,
+        'password': password,
+      },
+      handleUnauthorized: false,
+    );
+    return LoginResult.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  Future<UserProfileModel> getCurrentUser() async {
+    final res = await client.get('/auth/me');
+    return UserProfileModel.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  // ===========================================================================
+  // Projects (Cost Centers), Revenues & Costs
+  // ===========================================================================
+
+  Future<List<ProjectModel>> listProjects({
+    String? status,
+    String? search,
+  }) async {
+    final res = await client.get(
+      '/projects',
+      queryParameters: {
+        if (status != null && status.isNotEmpty) 'status': status,
+        if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
+      },
+    );
+    return asJsonList(res['data']).map(ProjectModel.fromJson).toList();
+  }
+
+  Future<ProjectModel> getProject(int projectId) async {
+    final res = await client.get('/projects/$projectId');
+    return ProjectModel.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  Future<ProjectModel> createProject({
+    required String costCenterCode,
+    required String name,
+    String status = 'active',
+  }) async {
+    final res = await client.post(
+      '/projects',
+      body: {
+        'costCenterCode': costCenterCode.trim(),
+        'name': name.trim(),
+        'status': status,
+      },
+    );
+    return ProjectModel.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  Future<ProjectModel> updateProject(
+    int projectId, {
+    String? name,
+    String? status,
+  }) async {
+    final res = await client.patch(
+      '/projects/$projectId',
+      body: {
+        if (name != null) 'name': name.trim(),
+        'status': ?status,
+      },
+    );
+    return ProjectModel.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  Future<List<ProjectRevenueModel>> listProjectRevenues(int projectId) async {
+    final res = await client.get('/projects/$projectId/revenues');
+    return asJsonList(res['data']).map(ProjectRevenueModel.fromJson).toList();
+  }
+
+  Future<ProjectRevenueModel> createProjectRevenue(
+    int projectId, {
+    required String clientName,
+    required String amount,
+    required String effectiveDate,
+    String? referenceNo,
+    String? description,
+    int? relatedEntryId,
+  }) async {
+    final res = await client.post(
+      '/projects/$projectId/revenues',
+      body: {
+        'clientName': clientName.trim(),
+        'amount': amount.trim(),
+        'effectiveDate': effectiveDate.trim(),
+        if (referenceNo != null && referenceNo.trim().isNotEmpty)
+          'referenceNo': referenceNo.trim(),
+        if (description != null && description.trim().isNotEmpty)
+          'description': description.trim(),
+        'relatedEntryId': ?relatedEntryId,
+      },
+    );
+    return ProjectRevenueModel.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  Future<List<ProjectCostEntryModel>> listProjectCosts(int projectId) async {
+    final res = await client.get('/projects/$projectId/costs');
+    return asJsonList(res['data'])
+        .map(ProjectCostEntryModel.fromJson)
+        .toList();
+  }
+
+  Future<ProjectCostEntryModel> createProjectCostEntry(
+    int projectId, {
+    required String costType, // contractor_work | direct_expense
+    int? contractorAccountId,
+    int? expenseCategoryId,
+    required String amount,
+    required String effectiveDate,
+    String? referenceNo,
+    String? description,
+    int? relatedEntryId,
+  }) async {
+    final res = await client.post(
+      '/projects/$projectId/costs',
+      body: {
+        'costType': costType,
+        'contractorAccountId': ?contractorAccountId,
+        'expenseCategoryId': ?expenseCategoryId,
+        'amount': amount.trim(),
+        'effectiveDate': effectiveDate.trim(),
+        if (referenceNo != null && referenceNo.trim().isNotEmpty)
+          'referenceNo': referenceNo.trim(),
+        if (description != null && description.trim().isNotEmpty)
+          'description': description.trim(),
+        'relatedEntryId': ?relatedEntryId,
+      },
+    );
+    return ProjectCostEntryModel.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  // ===========================================================================
+  // Expense Categories
+  // ===========================================================================
+
+  Future<List<ExpenseCategoryModel>> listExpenseCategories() async {
+    final res = await client.get('/expense-categories');
+    return asJsonList(res['data'])
+        .map(ExpenseCategoryModel.fromJson)
+        .toList();
+  }
+
+  Future<ExpenseCategoryModel> createExpenseCategory({
+    required String name,
+  }) async {
+    final res = await client.post(
+      '/expense-categories',
+      body: {'name': name.trim()},
+    );
+    return ExpenseCategoryModel.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  Future<ExpenseCategoryModel> updateExpenseCategory(
+    int id, {
+    String? name,
+    bool? isActive,
+  }) async {
+    final res = await client.patch(
+      '/expense-categories/$id',
+      body: {
+        if (name != null) 'name': name.trim(),
+        'isActive': ?isActive,
+      },
+    );
+    return ExpenseCategoryModel.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  // ===========================================================================
+  // Contractors & Contractor Project Accounts
+  // ===========================================================================
+
+  Future<List<ContractorModel>> listContractors() async {
+    final res = await client.get('/contractors');
+    return asJsonList(res['data']).map(ContractorModel.fromJson).toList();
+  }
+
+  Future<ContractorModel> createContractor({
+    required String name,
+    String? phone,
+    String? referenceNo,
+  }) async {
+    final res = await client.post(
+      '/contractors',
+      body: {
+        'name': name.trim(),
+        if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
+        if (referenceNo != null && referenceNo.trim().isNotEmpty)
+          'referenceNo': referenceNo.trim(),
+      },
+    );
+    return ContractorModel.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  Future<ContractorDetailModel> getContractorDetail(int contractorId) async {
+    final res = await client.get('/contractors/$contractorId');
+    return ContractorDetailModel.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  Future<ContractorModel> updateContractor(
+    int contractorId, {
+    String? name,
+    String? phone,
+    String? referenceNo,
+    bool? isActive,
+  }) async {
+    final res = await client.patch(
+      '/contractors/$contractorId',
+      body: {
+        if (name != null) 'name': name.trim(),
+        if (phone != null) 'phone': phone.trim().isEmpty ? null : phone.trim(),
+        if (referenceNo != null)
+          'referenceNo': referenceNo.trim().isEmpty ? null : referenceNo.trim(),
+        'isActive': ?isActive,
+      },
+    );
+    return ContractorModel.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  Future<ContractorProjectAccountModel> createContractorAccount({
+    required int contractorId,
+    required int projectId,
+    required String originalAgreedAmount,
+    required String agreedOn,
+    required String workDescription,
+    String? agreementReference,
+  }) async {
+    final res = await client.post(
+      '/contractor-accounts',
+      body: {
+        'contractorId': contractorId,
+        'projectId': projectId,
+        'originalAgreedAmount': originalAgreedAmount.trim(),
+        'agreedOn': agreedOn.trim(),
+        'workDescription': workDescription.trim(),
+        if (agreementReference != null && agreementReference.trim().isNotEmpty)
+          'agreementReference': agreementReference.trim(),
+      },
+    );
+    return ContractorProjectAccountModel.fromJson(
+      asJsonMap(res['data']) ?? const {},
+    );
+  }
+
+  Future<ContractorAccountStatement> getContractorAccountStatement(
+    int accountId, {
+    String? asOfDate,
+  }) async {
+    final res = await client.get(
+      '/contractor-accounts/$accountId/statement',
+      queryParameters: {
+        if (asOfDate != null && asOfDate.isNotEmpty) 'asOfDate': asOfDate,
+      },
+    );
+    return ContractorAccountStatement.fromJson(
+      asJsonMap(res['data']) ?? const {},
+    );
+  }
+
+  Future<AdjustmentResult> addContractorAccountAdjustment(
+    int accountId, {
+    required String adjustmentType, // increase | decrease
+    required String amount,
+    required String effectiveDate,
+    required String reason,
+  }) async {
+    final res = await client.post(
+      '/contractor-accounts/$accountId/adjustments',
+      body: {
+        'adjustmentType': adjustmentType,
+        'amount': amount.trim(),
+        'effectiveDate': effectiveDate.trim(),
+        'reason': reason.trim(),
+      },
+    );
+    return AdjustmentResult.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  // ===========================================================================
+  // Cash Custody
+  // ===========================================================================
+
+  Future<CustodyOverviewModel> createCustody({
+    int? holderUserId,
+    required String name,
+    required String openedOn,
+    String openingBalance = '0.00',
+  }) async {
+    final res = await client.post(
+      '/custody',
+      body: {
+        'holderUserId': ?holderUserId,
+        'name': name.trim(),
+        'openedOn': openedOn.trim(),
+        'openingBalance': openingBalance.trim(),
+      },
+    );
+    return CustodyOverviewModel.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  Future<CustodyOverviewModel> getMyCustody() async {
+    final res = await client.get('/custody/me');
+    return CustodyOverviewModel.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  Future<CustodyStatementModel> getCustodyStatement(
+    int custodyId, {
+    String? fromDate,
+    String? toDate,
+  }) async {
+    final res = await client.get(
+      '/custody/$custodyId/statement',
+      queryParameters: {
+        if (fromDate != null && fromDate.isNotEmpty) 'fromDate': fromDate,
+        if (toDate != null && toDate.isNotEmpty) 'toDate': toDate,
+      },
+    );
+    return CustodyStatementModel.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  // ===========================================================================
+  // Bank Accounts
+  // ===========================================================================
+
+  Future<List<BankAccountModel>> listBankAccounts() async {
+    final res = await client.get('/bank-accounts');
+    return asJsonList(res['data']).map(BankAccountModel.fromJson).toList();
+  }
+
+  Future<BankCreateResult> createBankAccount({
+    required String bankName,
+    required String accountLabel,
+    required String accountLast4,
+    required String openedOn,
+    String openingBalance = '0.00',
+  }) async {
+    final res = await client.post(
+      '/bank-accounts',
+      body: {
+        'bankName': bankName.trim(),
+        'accountLabel': accountLabel.trim(),
+        'accountLast4': accountLast4.trim(),
+        'openedOn': openedOn.trim(),
+        'openingBalance': openingBalance.trim(),
+      },
+    );
+    return BankCreateResult.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  Future<BankStatementModel> getBankStatement(
+    int bankAccountId, {
+    String? fromDate,
+    String? toDate,
+  }) async {
+    final res = await client.get(
+      '/bank-accounts/$bankAccountId/statement',
+      queryParameters: {
+        if (fromDate != null && fromDate.isNotEmpty) 'fromDate': fromDate,
+        if (toDate != null && toDate.isNotEmpty) 'toDate': toDate,
+      },
+    );
+    return BankStatementModel.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  // ===========================================================================
+  // Vouchers & PDF Printing
+  // ===========================================================================
+
+  Future<List<VoucherModel>> listVouchers({
+    String? status,
+    String? direction,
+    String? purpose,
+    String? paymentMethod,
+    int? projectId,
+    int? contractorId,
+    int? bankAccountId,
+    String? fromDate,
+    String? toDate,
+  }) async {
+    final res = await client.get(
+      '/vouchers',
+      queryParameters: {
+        if (status != null && status.isNotEmpty) 'status': status,
+        if (direction != null && direction.isNotEmpty) 'direction': direction,
+        if (purpose != null && purpose.isNotEmpty) 'purpose': purpose,
+        if (paymentMethod != null && paymentMethod.isNotEmpty)
+          'paymentMethod': paymentMethod,
+        'projectId': ?projectId,
+        'contractorId': ?contractorId,
+        'bankAccountId': ?bankAccountId,
+        if (fromDate != null && fromDate.isNotEmpty) 'fromDate': fromDate,
+        if (toDate != null && toDate.isNotEmpty) 'toDate': toDate,
+      },
+    );
+    return asJsonList(res['data']).map(VoucherModel.fromJson).toList();
+  }
+
+  Future<VoucherModel> getVoucher(int voucherId) async {
+    final res = await client.get('/vouchers/$voucherId');
+    return VoucherModel.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  Future<VoucherModel> createDraftVoucher(CreateVoucherInput input) async {
+    final res = await client.post('/vouchers', body: input.toJson());
+    return VoucherModel.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  Future<VoucherModel> updateDraftVoucher(
+    int voucherId,
+    CreateVoucherInput input,
+  ) async {
+    final res = await client.put('/vouchers/$voucherId', body: input.toJson());
+    return VoucherModel.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  Future<VoucherModel> cancelDraftVoucher(
+    int voucherId, {
+    String? reason,
+  }) async {
+    final res = await client.post(
+      '/vouchers/$voucherId/cancel-draft',
+      body: {
+        if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+      },
+    );
+    return VoucherModel.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  Future<ConfirmVoucherResult> confirmVoucher(
+    int voucherId, [
+    ConfirmVoucherInput? input,
+  ]) async {
+    final res = await client.post(
+      '/vouchers/$voucherId/confirm',
+      body: input?.toJson() ?? const {},
+    );
+    return ConfirmVoucherResult(
+      voucher: VoucherModel.fromJson(asJsonMap(res['data']) ?? const {}),
+      idempotent: parseBool(res['idempotent']),
+    );
+  }
+
+  Future<CorrectVoucherResult> correctVoucher(
+    int voucherId,
+    CorrectVoucherInput input,
+  ) async {
+    final res = await client.post(
+      '/vouchers/$voucherId/correct',
+      body: input.toJson(),
+    );
+    return CorrectVoucherResult.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  Future<DownloadedFile> downloadCashVoucherPdf(int voucherId) {
+    return client.downloadBytes('/vouchers/$voucherId/pdf');
+  }
+
+  // ===========================================================================
+  // Cheques
+  // ===========================================================================
+
+  Future<List<ChequeModel>> listCheques({
+    String? status,
+    int? bankAccountId,
+    String? fromDueDate,
+    String? toDueDate,
+  }) async {
+    final res = await client.get(
+      '/cheques',
+      queryParameters: {
+        if (status != null && status.isNotEmpty) 'status': status,
+        'bankAccountId': ?bankAccountId,
+        if (fromDueDate != null && fromDueDate.isNotEmpty)
+          'fromDueDate': fromDueDate,
+        if (toDueDate != null && toDueDate.isNotEmpty) 'toDueDate': toDueDate,
+      },
+    );
+    return asJsonList(res['data']).map(ChequeModel.fromJson).toList();
+  }
+
+  Future<ChequeModel> getCheque(int chequeId) async {
+    final res = await client.get('/cheques/$chequeId');
+    return ChequeModel.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  Future<ChequeActionResult> deliverCheque(
+    int chequeId, {
+    required String eventDate,
+    String? note,
+  }) =>
+      _chequeAction(chequeId, 'deliver', eventDate: eventDate, note: note);
+
+  Future<ChequeActionResult> clearCheque(
+    int chequeId, {
+    required String eventDate,
+    String? note,
+  }) =>
+      _chequeAction(chequeId, 'clear', eventDate: eventDate, note: note);
+
+  Future<ChequeActionResult> bounceCheque(
+    int chequeId, {
+    required String eventDate,
+    String? note,
+  }) =>
+      _chequeAction(chequeId, 'bounce', eventDate: eventDate, note: note);
+
+  Future<ChequeActionResult> cancelCheque(
+    int chequeId, {
+    required String eventDate,
+    String? note,
+  }) =>
+      _chequeAction(chequeId, 'cancel', eventDate: eventDate, note: note);
+
+  Future<ChequeActionResult> _chequeAction(
+    int chequeId,
+    String action, {
+    required String eventDate,
+    String? note,
+  }) async {
+    final res = await client.post(
+      '/cheques/$chequeId/$action',
+      body: {
+        'eventDate': eventDate.trim(),
+        if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+      },
+    );
+    return ChequeActionResult(
+      cheque: ChequeModel.fromJson(asJsonMap(res['data']) ?? const {}),
+      idempotent: parseBool(res['idempotent']),
+    );
+  }
+
+  // ===========================================================================
+  // Attachments
+  // ===========================================================================
+
+  Future<AttachmentModel> uploadAttachment({
+    required Uint8List bytes,
+    required String filename,
+    required String mimeType,
+    required String attachmentType,
+    int? voucherId,
+    int? chequeEventId,
+  }) async {
+    final fields = <String, String>{
+      'attachmentType': attachmentType,
+      if (voucherId != null) 'voucherId': voucherId.toString(),
+      if (chequeEventId != null) 'chequeEventId': chequeEventId.toString(),
+    };
+    final res = await client.uploadMultipart(
+      '/attachments',
+      bytes: bytes,
+      filename: filename,
+      mimeType: mimeType,
+      fields: fields,
+    );
+    return AttachmentModel.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  Future<DownloadedFile> downloadAttachment(int attachmentId) {
+    return client.downloadBytes('/attachments/$attachmentId/download');
+  }
+
+  // ===========================================================================
+  // Daily Journal & Project P&L Reports
+  // ===========================================================================
+
+  Future<DailyJournalModel> getDailyJournal({
+    String? date,
+    String? fromDate,
+    String? toDate,
+    int? projectId,
+    int? contractorId,
+    int? bankAccountId,
+    String? paymentMethod,
+    String? direction,
+  }) async {
+    final res = await client.get(
+      '/journals/daily',
+      queryParameters: {
+        if (date != null && date.isNotEmpty) 'date': date,
+        if (fromDate != null && fromDate.isNotEmpty) 'fromDate': fromDate,
+        if (toDate != null && toDate.isNotEmpty) 'toDate': toDate,
+        'projectId': ?projectId,
+        'contractorId': ?contractorId,
+        'bankAccountId': ?bankAccountId,
+        if (paymentMethod != null && paymentMethod.isNotEmpty)
+          'paymentMethod': paymentMethod,
+        if (direction != null && direction.isNotEmpty) 'direction': direction,
+      },
+    );
+    return DailyJournalModel.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  Future<ProjectPnlReport> getProjectPnl(
+    int projectId, {
+    String? asOfDate,
+  }) async {
+    final res = await client.get(
+      '/reports/projects/$projectId/pnl',
+      queryParameters: {
+        if (asOfDate != null && asOfDate.isNotEmpty) 'asOfDate': asOfDate,
+      },
+    );
+    return ProjectPnlReport.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+}

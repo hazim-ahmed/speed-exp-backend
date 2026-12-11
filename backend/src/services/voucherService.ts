@@ -1,0 +1,1269 @@
+import Decimal from 'decimal.js';
+import { Op, QueryTypes, Transaction } from 'sequelize';
+import { sequelize } from '../config/database';
+import { AppError } from '../errors/AppError';
+import { ErrorCodes } from '../errors/errorCodes';
+import {
+  Attachment,
+  AuditEvent,
+  BankAccount,
+  BankTransaction,
+  CashMovement,
+  Cheque,
+  ChequeEvent,
+  ContractorProjectAccount,
+  ExpenseCategory,
+  Project,
+  ProjectCostEntry,
+  ProjectRevenue,
+  User,
+  Voucher,
+  VoucherDirection,
+  VoucherLine,
+  VoucherPurpose,
+  PaymentMethod,
+  VoucherStatus,
+} from '../models';
+import { formatMoney, sumMoney, toDecimal } from '../utils/decimal';
+import { computeContractorAccountStatement } from './contractorService';
+import { lockUserCustodyAndGetBalance } from './custodyService';
+
+export interface VoucherLineInput {
+  amount: string;
+  projectId?: number | null;
+  contractorAccountId?: number | null;
+  expenseCategoryId?: number | null;
+  revenueEntryId?: number | null;
+  costEntryId?: number | null;
+  relatedLineId?: number | null;
+  description?: string | null;
+}
+
+export interface CreateVoucherInput {
+  direction: VoucherDirection;
+  purpose: VoucherPurpose;
+  paymentMethod: PaymentMethod;
+  amount: string;
+  voucherDate: string;
+  partyName: string;
+  description?: string | null;
+  relatedVoucherId?: number | null;
+  bankAccountId?: number | null;
+  bankReference?: string | null;
+  bankExecutionDate?: string | null;
+  cheque?: {
+    bankAccountId?: number;
+    chequeNo: string;
+    issuedOn: string;
+    dueOn: string;
+  } | null;
+  lines: VoucherLineInput[];
+}
+
+export interface ConfirmVoucherInput {
+  bankAccountId?: number;
+  bankReference?: string;
+  bankExecutionDate?: string;
+  cheque?: {
+    bankAccountId?: number;
+    chequeNo: string;
+    issuedOn: string;
+    dueOn: string;
+  };
+}
+
+async function generateVoucherNumber(
+  direction: VoucherDirection,
+  voucherDate: string,
+  transaction: Transaction,
+): Promise<string> {
+  const prefix = direction === 'receipt' ? 'RV' : 'PV';
+  const year = Number(voucherDate.slice(0, 4)) || new Date().getUTCFullYear();
+
+  const rows = (await sequelize.query(
+    `
+    INSERT INTO voucher_sequences (prefix, year, last_seq)
+    VALUES (:prefix, :year, 1)
+    ON CONFLICT (prefix, year)
+    DO UPDATE SET last_seq = voucher_sequences.last_seq + 1
+    RETURNING last_seq;
+    `,
+    {
+      replacements: { prefix, year },
+      type: QueryTypes.SELECT,
+      transaction,
+    },
+  )) as Array<{ last_seq: number }>;
+
+  const seq = rows[0].last_seq;
+  return `${prefix}-${year}-${String(seq).padStart(6, '0')}`;
+}
+
+function assertVoucherPurposeCompatibility(
+  purpose: VoucherPurpose,
+  direction: VoucherDirection,
+  paymentMethod: PaymentMethod,
+): void {
+  if ((purpose === 'contractor_payment' || purpose === 'direct_expense') && direction !== 'disbursement') {
+    throw AppError.badRequest(
+      ErrorCodes.VALIDATION_ERROR,
+      'سندات دفعات المقاولين والمصروفات المباشرة يجب أن تكون سندات صرف (disbursement)',
+    );
+  }
+  if (purpose === 'client_receipt' && direction !== 'receipt') {
+    throw AppError.badRequest(
+      ErrorCodes.VALIDATION_ERROR,
+      'سند قبض العميل يجب أن يكون سند قبض (receipt)',
+    );
+  }
+  if (
+    purpose === 'custody_funding' &&
+    (direction !== 'receipt' || (paymentMethod !== 'cash' && paymentMethod !== 'bank_transfer'))
+  ) {
+    throw AppError.badRequest(
+      ErrorCodes.VALIDATION_ERROR,
+      'تمويل العهدة يجب أن يكون سند قبض نقدًا أو عبر التحويل البنكي (receipt + cash/bank_transfer)',
+    );
+  }
+  if (purpose === 'custody_return' && (direction !== 'disbursement' || paymentMethod !== 'bank_transfer')) {
+    throw AppError.badRequest(
+      ErrorCodes.VALIDATION_ERROR,
+      'إرجاع العهدة يجب أن يكون سند صرف عبر التحويل البنكي (disbursement + bank_transfer)',
+    );
+  }
+}
+
+async function assertCorrectionLinesWithinReversibleLimit(
+  requestedByOrigLine: Map<number, Decimal>,
+  origLineMap: Map<number, VoucherLine>,
+  transaction: Transaction,
+  excludeLineIds?: number[],
+): Promise<void> {
+  for (const [origLineId, totalRequestedForOrigLine] of requestedByOrigLine.entries()) {
+    const origLine = origLineMap.get(origLineId)!;
+    const whereClause: Record<string, unknown> = { related_line_id: origLineId };
+    if (excludeLineIds && excludeLineIds.length > 0) {
+      whereClause.id = { [Op.notIn]: excludeLineIds };
+    }
+
+    const existingCorrections = await VoucherLine.findAll({
+      where: whereClause,
+      include: [
+        {
+          model: Voucher,
+          as: 'voucher',
+          where: { status: 'confirmed' },
+          required: true,
+        },
+      ],
+      transaction,
+    });
+
+    const alreadyConfirmedCorrected = sumMoney(existingCorrections.map((l) => l.amount));
+    if (alreadyConfirmedCorrected.plus(totalRequestedForOrigLine).greaterThan(toDecimal(origLine.amount))) {
+      throw AppError.unprocessable(
+        ErrorCodes.EXCEEDS_REVERSIBLE_AMOUNT,
+        'مبلغ التصحيح أو الاسترجاع يتجاوز المبلغ المتبقي القابل للعكس في السطر الأصلي',
+        {
+          relatedLineId: origLineId,
+          originalLineAmount: origLine.amount,
+          alreadyCorrected: formatMoney(alreadyConfirmedCorrected),
+          requestedAmount: formatMoney(totalRequestedForOrigLine),
+        },
+      );
+    }
+  }
+}
+
+async function validateAndNormalizeLines(
+  input: {
+    direction: VoucherDirection;
+    purpose: VoucherPurpose;
+    paymentMethod: PaymentMethod;
+    amount: string;
+    relatedVoucherId?: number | null;
+    lines: VoucherLineInput[];
+  },
+  transaction: Transaction,
+): Promise<VoucherLineInput[]> {
+  assertVoucherPurposeCompatibility(input.purpose, input.direction, input.paymentMethod);
+
+  if (!input.lines.length) {
+    throw AppError.badRequest(ErrorCodes.VALIDATION_ERROR, 'يجب إضافة سطر واحد على الأقل للسند');
+  }
+
+  const linesTotal = sumMoney(input.lines.map((l) => l.amount));
+  const headerTotal = toDecimal(input.amount);
+  if (!linesTotal.equals(headerTotal)) {
+    throw AppError.badRequest(
+      ErrorCodes.VOUCHER_LINES_MISMATCH,
+      'مجموع مبالغ سطور السند لا يطابق إجمالي مبلغ السند',
+      {
+        headerAmount: formatMoney(headerTotal),
+        linesTotal: formatMoney(linesTotal),
+      },
+    );
+  }
+
+  const normalized: VoucherLineInput[] = [];
+
+  for (const line of input.lines) {
+    let projectId = line.projectId ?? null;
+    const contractorAccountId = line.contractorAccountId ?? null;
+    const expenseCategoryId = line.expenseCategoryId ?? null;
+    const revenueEntryId = line.revenueEntryId ?? null;
+    const costEntryId = line.costEntryId ?? null;
+    const relatedLineId = line.relatedLineId ?? null;
+
+    if (input.purpose === 'custody_funding' || input.purpose === 'custody_return') {
+      if (projectId || contractorAccountId || revenueEntryId || costEntryId) {
+        throw AppError.badRequest(
+          ErrorCodes.INVALID_LINE_ASSOCIATION,
+          'التحويل الداخلي بين البنك والعهدة لا يرتبط بمشروع أو إيراد أو تكلفة',
+        );
+      }
+      normalized.push({
+        amount: line.amount,
+        projectId: null,
+        contractorAccountId: null,
+        expenseCategoryId: null,
+        revenueEntryId: null,
+        costEntryId: null,
+        relatedLineId: null,
+        description: line.description ?? null,
+      });
+      continue;
+    }
+
+    if (input.purpose === 'contractor_payment') {
+      if (!contractorAccountId) {
+        throw AppError.badRequest(
+          ErrorCodes.INVALID_LINE_ASSOCIATION,
+          'يجب تحديد حساب المقاول في المشروع لسطر دفعة المقاول',
+        );
+      }
+      const account = await ContractorProjectAccount.findByPk(contractorAccountId, { transaction });
+      if (!account) {
+        throw AppError.notFound('حساب المقاول في المشروع غير موجود');
+      }
+      if (projectId && projectId !== account.project_id) {
+        throw AppError.badRequest(
+          ErrorCodes.INVALID_LINE_ASSOCIATION,
+          'المشروع المحدد في السطر لا يطابق مشروع حساب المقاول',
+        );
+      }
+      projectId = account.project_id;
+    } else if (input.purpose === 'direct_expense') {
+      if (!projectId) {
+        throw AppError.badRequest(
+          ErrorCodes.INVALID_LINE_ASSOCIATION,
+          'يجب تحديد المشروع (مركز التكلفة) لسطر المصروف المباشر',
+        );
+      }
+      if (!expenseCategoryId && !costEntryId) {
+        throw AppError.badRequest(
+          ErrorCodes.INVALID_LINE_ASSOCIATION,
+          'يجب تحديد بند المصروف أو ربط السطر بتكلفة مثبتة قائمة',
+        );
+      }
+      if (expenseCategoryId) {
+        const cat = await ExpenseCategory.findByPk(expenseCategoryId, { transaction });
+        if (!cat) {
+          throw AppError.notFound('بند المصروف غير موجود');
+        }
+      }
+      if (costEntryId) {
+        const cost = await ProjectCostEntry.findByPk(costEntryId, { transaction });
+        if (!cost || cost.status !== 'active' || cost.cost_type !== 'direct_expense') {
+          throw AppError.badRequest(
+            ErrorCodes.INVALID_LINE_ASSOCIATION,
+            'التكلفة المثبتة المرتبطة غير صالحة أو غير نشطة',
+          );
+        }
+        if (cost.project_id !== projectId) {
+          throw AppError.badRequest(
+            ErrorCodes.INVALID_LINE_ASSOCIATION,
+            'التكلفة المثبتة لا تنتمي لنفس المشروع في السطر',
+          );
+        }
+      }
+    } else if (input.purpose === 'client_receipt') {
+      if (!projectId) {
+        throw AppError.badRequest(
+          ErrorCodes.INVALID_LINE_ASSOCIATION,
+          'يجب تحديد المشروع لسطر قبض العميل',
+        );
+      }
+      if (revenueEntryId) {
+        const rev = await ProjectRevenue.findByPk(revenueEntryId, { transaction });
+        if (!rev || rev.status !== 'active') {
+          throw AppError.badRequest(
+            ErrorCodes.INVALID_LINE_ASSOCIATION,
+            'إيراد العميل المرتبط غير صالح أو ملغى',
+          );
+        }
+        if (rev.project_id !== projectId) {
+          throw AppError.badRequest(
+            ErrorCodes.INVALID_LINE_ASSOCIATION,
+            'إيراد العميل لا ينتمي لنفس المشروع في السطر',
+          );
+        }
+      }
+    } else if (input.purpose === 'correction') {
+      if (!input.relatedVoucherId || !relatedLineId) {
+        throw AppError.badRequest(
+          ErrorCodes.INVALID_LINE_ASSOCIATION,
+          'سند التصحيح يجب أن يرتبط بالسند الأصلي وبسطر الدفعة الأصلية',
+        );
+      }
+    }
+
+    if (projectId) {
+      const project = await Project.findByPk(projectId, { transaction });
+      if (!project) {
+        throw AppError.notFound('المشروع المحدد في السطر غير موجود');
+      }
+    }
+
+    normalized.push({
+      amount: line.amount,
+      projectId,
+      contractorAccountId,
+      expenseCategoryId,
+      revenueEntryId,
+      costEntryId,
+      relatedLineId,
+      description: line.description ?? null,
+    });
+  }
+
+  return normalized;
+}
+
+export async function getVoucherById(voucherId: number, transaction?: Transaction) {
+  const voucher = await Voucher.findByPk(voucherId, {
+    include: [
+      {
+        model: VoucherLine,
+        as: 'lines',
+        include: [
+          { model: Project, as: 'project' },
+          { model: ContractorProjectAccount, as: 'contractorAccount' },
+          { model: ExpenseCategory, as: 'expenseCategory' },
+        ],
+      },
+      { model: BankAccount, as: 'bankAccount' },
+      { model: CashMovement, as: 'cashMovement' },
+      { model: BankTransaction, as: 'bankTransactions' },
+      {
+        model: Cheque,
+        as: 'cheque',
+        include: [{ model: ChequeEvent, as: 'events' }],
+      },
+      { model: Attachment, as: 'attachments' },
+      { model: User, as: 'creator', attributes: ['id', 'full_name', 'login_name'] },
+      { model: User, as: 'confirmer', attributes: ['id', 'full_name', 'login_name'] },
+    ],
+    transaction,
+  });
+
+  if (!voucher) {
+    throw AppError.notFound('السند غير موجود');
+  }
+  return voucher;
+}
+
+export async function createDraftVoucher(actorUserId: number, input: CreateVoucherInput) {
+  return sequelize.transaction(async (transaction) => {
+    const bankAccountId = input.cheque?.bankAccountId ?? input.bankAccountId ?? null;
+    if (bankAccountId) {
+      const bank = await BankAccount.findByPk(bankAccountId, { transaction });
+      if (!bank) {
+        throw AppError.notFound('الحساب البنكي غير موجود');
+      }
+    }
+
+    const lines = await validateAndNormalizeLines(
+      {
+        direction: input.direction,
+        purpose: input.purpose,
+        paymentMethod: input.paymentMethod,
+        amount: input.amount,
+        relatedVoucherId: input.relatedVoucherId,
+        lines: input.lines,
+      },
+      transaction,
+    );
+
+    const voucher = await Voucher.create(
+      {
+        voucher_no: null,
+        direction: input.direction,
+        purpose: input.purpose,
+        payment_method: input.paymentMethod,
+        amount: input.amount,
+        voucher_date: input.voucherDate,
+        party_name: input.partyName,
+        description: input.description ?? null,
+        status: 'draft',
+        related_voucher_id: input.relatedVoucherId ?? null,
+        bank_account_id: bankAccountId,
+        bank_reference: input.bankReference ?? null,
+        bank_execution_date: input.bankExecutionDate ?? null,
+        draft_cheque_no: input.cheque?.chequeNo ?? null,
+        draft_cheque_issued_on: input.cheque?.issuedOn ?? null,
+        draft_cheque_due_on: input.cheque?.dueOn ?? null,
+        created_by: actorUserId,
+      },
+      { transaction },
+    );
+
+    await VoucherLine.bulkCreate(
+      lines.map((l) => ({
+        voucher_id: voucher.id,
+        amount: l.amount,
+        project_id: l.projectId ?? null,
+        contractor_account_id: l.contractorAccountId ?? null,
+        expense_category_id: l.expenseCategoryId ?? null,
+        revenue_entry_id: l.revenueEntryId ?? null,
+        cost_entry_id: l.costEntryId ?? null,
+        related_line_id: l.relatedLineId ?? null,
+        description: l.description ?? null,
+      })),
+      { transaction },
+    );
+
+    await AuditEvent.create(
+      {
+        entity_type: 'voucher',
+        entity_id: voucher.id,
+        action: 'draft_created',
+        actor_user_id: actorUserId,
+      },
+      { transaction },
+    );
+
+    return getVoucherById(voucher.id, transaction);
+  });
+}
+
+export async function updateDraftVoucher(
+  voucherId: number,
+  actorUserId: number,
+  input: CreateVoucherInput,
+) {
+  return sequelize.transaction(async (transaction) => {
+    const voucher = await Voucher.findByPk(voucherId, {
+      transaction,
+      lock: Transaction.LOCK.UPDATE,
+    });
+    if (!voucher) {
+      throw AppError.notFound('السند غير موجود');
+    }
+    if (voucher.status !== 'draft') {
+      throw AppError.conflict(
+        ErrorCodes.VOUCHER_INVALID_STATE,
+        'لا يمكن تعديل السند بعد تأكيده أو إلغائه',
+      );
+    }
+
+    const bankAccountId = input.cheque?.bankAccountId ?? input.bankAccountId ?? null;
+    if (bankAccountId) {
+      const bank = await BankAccount.findByPk(bankAccountId, { transaction });
+      if (!bank) {
+        throw AppError.notFound('الحساب البنكي غير موجود');
+      }
+    }
+
+    const lines = await validateAndNormalizeLines(
+      {
+        direction: input.direction,
+        purpose: input.purpose,
+        paymentMethod: input.paymentMethod,
+        amount: input.amount,
+        relatedVoucherId: input.relatedVoucherId,
+        lines: input.lines,
+      },
+      transaction,
+    );
+
+    voucher.direction = input.direction;
+    voucher.purpose = input.purpose;
+    voucher.payment_method = input.paymentMethod;
+    voucher.amount = input.amount;
+    voucher.voucher_date = input.voucherDate;
+    voucher.party_name = input.partyName;
+    voucher.description = input.description ?? null;
+    voucher.related_voucher_id = input.relatedVoucherId ?? null;
+    voucher.bank_account_id = bankAccountId;
+    voucher.bank_reference = input.bankReference ?? null;
+    voucher.bank_execution_date = input.bankExecutionDate ?? null;
+    voucher.draft_cheque_no = input.cheque?.chequeNo ?? null;
+    voucher.draft_cheque_issued_on = input.cheque?.issuedOn ?? null;
+    voucher.draft_cheque_due_on = input.cheque?.dueOn ?? null;
+    await voucher.save({ transaction });
+
+    await VoucherLine.destroy({ where: { voucher_id: voucher.id }, transaction });
+    await VoucherLine.bulkCreate(
+      lines.map((l) => ({
+        voucher_id: voucher.id,
+        amount: l.amount,
+        project_id: l.projectId ?? null,
+        contractor_account_id: l.contractorAccountId ?? null,
+        expense_category_id: l.expenseCategoryId ?? null,
+        revenue_entry_id: l.revenueEntryId ?? null,
+        cost_entry_id: l.costEntryId ?? null,
+        related_line_id: l.relatedLineId ?? null,
+        description: l.description ?? null,
+      })),
+      { transaction },
+    );
+
+    await AuditEvent.create(
+      {
+        entity_type: 'voucher',
+        entity_id: voucher.id,
+        action: 'draft_updated',
+        actor_user_id: actorUserId,
+      },
+      { transaction },
+    );
+
+    return getVoucherById(voucher.id, transaction);
+  });
+}
+
+export async function cancelDraftVoucher(voucherId: number, actorUserId: number, reason?: string) {
+  return sequelize.transaction(async (transaction) => {
+    const voucher = await Voucher.findByPk(voucherId, {
+      transaction,
+      lock: Transaction.LOCK.UPDATE,
+    });
+    if (!voucher) {
+      throw AppError.notFound('السند غير موجود');
+    }
+    if (voucher.status !== 'draft') {
+      throw AppError.conflict(
+        ErrorCodes.VOUCHER_INVALID_STATE,
+        'لا يمكن إلغاء المسودة لأن السند مؤكد أو ملغى بالفعل',
+      );
+    }
+    voucher.status = 'cancelled';
+    await voucher.save({ transaction });
+
+    await AuditEvent.create(
+      {
+        entity_type: 'voucher',
+        entity_id: voucher.id,
+        action: 'draft_cancelled',
+        actor_user_id: actorUserId,
+        reason: reason ?? null,
+      },
+      { transaction },
+    );
+
+    return getVoucherById(voucher.id, transaction);
+  });
+}
+
+async function confirmVoucherInternal(
+  voucherId: number,
+  actorUserId: number,
+  confirmInput: ConfirmVoucherInput | undefined,
+  transaction: Transaction,
+): Promise<{ voucher: Voucher; idempotent: boolean }> {
+  const voucher = await Voucher.findByPk(voucherId, {
+    transaction,
+    lock: Transaction.LOCK.UPDATE,
+  });
+  if (!voucher) {
+    throw AppError.notFound('السند غير موجود');
+  }
+
+  // Idempotent retry protection
+  if (voucher.status === 'confirmed') {
+    const existing = await getVoucherById(voucher.id, transaction);
+    return { voucher: existing, idempotent: true };
+  }
+
+  if (voucher.status !== 'draft') {
+    throw AppError.conflict(ErrorCodes.VOUCHER_INVALID_STATE, 'لا يمكن تأكيد سند ملغى');
+  }
+
+  assertVoucherPurposeCompatibility(voucher.purpose, voucher.direction, voucher.payment_method);
+
+  // Apply optional bank/cheque details supplied at confirmation
+  if (confirmInput?.bankAccountId) {
+    voucher.bank_account_id = confirmInput.bankAccountId;
+  }
+  if (confirmInput?.bankReference) {
+    voucher.bank_reference = confirmInput.bankReference;
+  }
+  if (confirmInput?.bankExecutionDate) {
+    voucher.bank_execution_date = confirmInput.bankExecutionDate;
+  }
+  if (confirmInput?.cheque) {
+    if (confirmInput.cheque.bankAccountId) {
+      voucher.bank_account_id = confirmInput.cheque.bankAccountId;
+    }
+    voucher.draft_cheque_no = confirmInput.cheque.chequeNo;
+    voucher.draft_cheque_issued_on = confirmInput.cheque.issuedOn;
+    voucher.draft_cheque_due_on = confirmInput.cheque.dueOn;
+  }
+
+  const lines = await VoucherLine.findAll({
+    where: { voucher_id: voucher.id },
+    order: [['id', 'ASC']],
+    transaction,
+  });
+
+  if (lines.length === 0) {
+    throw AppError.badRequest(ErrorCodes.VALIDATION_ERROR, 'السند لا يحتوي على أي سطور');
+  }
+
+  const linesTotal = sumMoney(lines.map((l) => l.amount));
+  if (!linesTotal.equals(toDecimal(voucher.amount))) {
+    throw AppError.badRequest(
+      ErrorCodes.VOUCHER_LINES_MISMATCH,
+      'مجموع سطور السند لا يطابق مبلغ السند',
+    );
+  }
+
+  // Re-verify reversible limit under lock when confirming a correction voucher
+  if (voucher.purpose === 'correction') {
+    if (!voucher.related_voucher_id) {
+      throw AppError.badRequest(
+        ErrorCodes.INVALID_LINE_ASSOCIATION,
+        'سند التصحيح يجب أن يرتبط بالسند الأصلي',
+      );
+    }
+    const origVoucher = await Voucher.findByPk(voucher.related_voucher_id, {
+      transaction,
+      lock: Transaction.LOCK.UPDATE,
+    });
+    if (!origVoucher || origVoucher.status !== 'confirmed') {
+      throw AppError.conflict(
+        ErrorCodes.VOUCHER_NOT_CONFIRMED,
+        'السند الأصلي المرتبط بالتصحيح غير مؤكد',
+      );
+    }
+    if (origVoucher.payment_method === 'cheque') {
+      const cheque = await Cheque.findOne({
+        where: { voucher_id: origVoucher.id },
+        transaction,
+      });
+      if (!cheque || cheque.current_status !== 'cleared') {
+        throw AppError.conflict(
+          ErrorCodes.INVALID_CHEQUE_TRANSITION,
+          'لا يمكن تصحيح أو استرجاع سند شيك إلا بعد صرف الشيك وتسويته',
+          {
+            voucherId: origVoucher.id,
+            chequeStatus: cheque?.current_status ?? null,
+          },
+        );
+      }
+    }
+
+    const requestedByOrigLine = new Map<number, Decimal>();
+    const origLineMap = new Map<number, VoucherLine>();
+    for (const line of lines) {
+      if (!line.related_line_id) {
+        throw AppError.badRequest(
+          ErrorCodes.INVALID_LINE_ASSOCIATION,
+          'سطر التصحيح يجب أن يرتبط بسطر الدفعة الأصلية',
+        );
+      }
+      let origLine = origLineMap.get(line.related_line_id);
+      if (!origLine) {
+        const found = await VoucherLine.findByPk(line.related_line_id, { transaction });
+        if (!found || found.voucher_id !== origVoucher.id) {
+          throw AppError.badRequest(
+            ErrorCodes.INVALID_LINE_ASSOCIATION,
+            'السطر المرتبط بالتصحيح لا ينتمي للسند الأصلي',
+          );
+        }
+        origLine = found;
+        origLineMap.set(origLine.id, origLine);
+      }
+      const prev = requestedByOrigLine.get(origLine.id) ?? new Decimal(0);
+      requestedByOrigLine.set(origLine.id, prev.plus(toDecimal(line.amount)));
+    }
+
+    await assertCorrectionLinesWithinReversibleLimit(
+      requestedByOrigLine,
+      origLineMap,
+      transaction,
+      lines.map((l) => l.id),
+    );
+  }
+
+  // Check contractor available amounts before confirming contractor disbursements
+  if (voucher.purpose === 'contractor_payment' && voucher.direction === 'disbursement') {
+    const amountByAccount = new Map<number, Decimal>();
+    for (const line of lines) {
+      if (!line.contractor_account_id) {
+        throw AppError.badRequest(
+          ErrorCodes.INVALID_LINE_ASSOCIATION,
+          'سطر دفعة المقاول يجب أن يرتبط بحساب المقاول في المشروع',
+        );
+      }
+      const prev = amountByAccount.get(line.contractor_account_id) ?? new Decimal(0);
+      amountByAccount.set(line.contractor_account_id, prev.plus(toDecimal(line.amount)));
+    }
+
+    const sortedAccountEntries = Array.from(amountByAccount.entries()).sort(([a], [b]) => a - b);
+    for (const [accountId, requestedAmount] of sortedAccountEntries) {
+      const account = await ContractorProjectAccount.findByPk(accountId, {
+        transaction,
+        lock: Transaction.LOCK.UPDATE,
+      });
+      if (!account) {
+        throw AppError.notFound('حساب المقاول في المشروع غير موجود');
+      }
+      const statement = await computeContractorAccountStatement(accountId, { transaction });
+      const available = toDecimal(statement.availableToPay);
+      if (requestedAmount.greaterThan(available)) {
+        throw AppError.unprocessable(
+          ErrorCodes.EXCEEDS_CONTRACTOR_AVAILABLE_AMOUNT,
+          'مبلغ الدفعة يتجاوز المبلغ المتاح للدفع للمقاول بعد احتساب الشيكات المعلقة',
+          {
+            contractorAccountId: accountId,
+            requestedAmount: formatMoney(requestedAmount),
+            availableToPay: statement.availableToPay,
+            pendingCheques: statement.pendingCheques,
+          },
+        );
+      }
+    }
+  }
+
+  // Generate unique concurrency-safe voucher number
+  const voucherNo = await generateVoucherNumber(voucher.direction, voucher.voucher_date, transaction);
+
+  // Direct expense: create recognized cost entry if none linked yet
+  if (voucher.purpose === 'direct_expense' && voucher.direction === 'disbursement') {
+    for (const line of lines) {
+      if (!line.project_id) {
+        throw AppError.badRequest(
+          ErrorCodes.INVALID_LINE_ASSOCIATION,
+          'سطر المصروف المباشر يجب أن يرتبط بمشروع',
+        );
+      }
+      if (line.cost_entry_id) {
+        const existingCost = await ProjectCostEntry.findByPk(line.cost_entry_id, { transaction });
+        if (!existingCost || existingCost.status !== 'active') {
+          throw AppError.badRequest(
+            ErrorCodes.INVALID_LINE_ASSOCIATION,
+            'سجل التكلفة المرتبط غير صالح',
+          );
+        }
+      } else {
+        const createdCost = await ProjectCostEntry.create(
+          {
+            project_id: line.project_id,
+            contractor_account_id: null,
+            expense_category_id: line.expense_category_id,
+            cost_type: 'direct_expense',
+            amount: line.amount,
+            effective_date: voucher.voucher_date,
+            reference_no: voucherNo,
+            description: line.description ?? voucher.description ?? voucher.party_name,
+            status: 'active',
+            related_entry_id: null,
+            created_by: actorUserId,
+          },
+          { transaction },
+        );
+        line.cost_entry_id = createdCost.id;
+        await line.save({ transaction });
+      }
+    }
+  }
+
+  // Execute financial movement according to purpose and payment_method
+  const voucherAmt = toDecimal(voucher.amount);
+
+  if (voucher.purpose === 'custody_funding' && voucher.payment_method === 'cash') {
+    const { custody } = await lockUserCustodyAndGetBalance(actorUserId, transaction);
+
+    await CashMovement.create(
+      {
+        custody_id: custody.id,
+        voucher_id: voucher.id,
+        movement_type: 'inflow',
+        amount: voucher.amount,
+        effective_date: voucher.voucher_date,
+        note: voucher.description ?? `تمويل العهدة نقدًا (${voucher.party_name})`,
+      },
+      { transaction },
+    );
+  } else if (voucher.purpose === 'custody_funding' || voucher.purpose === 'custody_return') {
+    if (!voucher.bank_account_id || !voucher.bank_reference) {
+      throw AppError.badRequest(
+        ErrorCodes.BANK_DETAILS_REQUIRED,
+        'حركة التمويل بين البنك والعهدة تتطلب الحساب البنكي والمرجع البنكي',
+      );
+    }
+    const bankAccount = await BankAccount.findByPk(voucher.bank_account_id, { transaction });
+    if (!bankAccount) {
+      throw AppError.notFound('الحساب البنكي غير موجود');
+    }
+
+    const effectiveDate = voucher.bank_execution_date || voucher.voucher_date;
+    const { custody, balance } = await lockUserCustodyAndGetBalance(actorUserId, transaction);
+
+    if (voucher.purpose === 'custody_funding') {
+      // Bank outflow + Custody inflow
+      await CashMovement.create(
+        {
+          custody_id: custody.id,
+          voucher_id: voucher.id,
+          movement_type: 'inflow',
+          amount: voucher.amount,
+          effective_date: effectiveDate,
+          note: `تمويل العهدة من البنك (${voucher.bank_reference})`,
+        },
+        { transaction },
+      );
+
+      await BankTransaction.create(
+        {
+          bank_account_id: bankAccount.id,
+          voucher_id: voucher.id,
+          cheque_event_id: null,
+          transaction_type: 'custody_funding',
+          direction: 'outflow',
+          amount: voucher.amount,
+          effective_date: effectiveDate,
+          bank_reference: voucher.bank_reference,
+          note: `تمويل العهدة النقدية - سند ${voucherNo}`,
+        },
+        { transaction },
+      );
+    } else {
+      // Custody return to bank: check custody balance first
+      if (balance.lessThan(voucherAmt)) {
+        throw AppError.conflict(
+          ErrorCodes.INSUFFICIENT_CUSTODY_BALANCE,
+          'رصيد العهدة النقدية غير كافٍ لإعادة المبلغ إلى البنك',
+          {
+            availableBalance: formatMoney(balance),
+            requestedAmount: voucher.amount,
+          },
+        );
+      }
+
+      await CashMovement.create(
+        {
+          custody_id: custody.id,
+          voucher_id: voucher.id,
+          movement_type: 'outflow',
+          amount: voucher.amount,
+          effective_date: effectiveDate,
+          note: `إرجاع من العهدة إلى البنك (${voucher.bank_reference})`,
+        },
+        { transaction },
+      );
+
+      await BankTransaction.create(
+        {
+          bank_account_id: bankAccount.id,
+          voucher_id: voucher.id,
+          cheque_event_id: null,
+          transaction_type: 'custody_return',
+          direction: 'inflow',
+          amount: voucher.amount,
+          effective_date: effectiveDate,
+          bank_reference: voucher.bank_reference,
+          note: `إرجاع فائض العهدة إلى البنك - سند ${voucherNo}`,
+        },
+        { transaction },
+      );
+    }
+  } else if (voucher.payment_method === 'cash') {
+    const { custody, balance } = await lockUserCustodyAndGetBalance(actorUserId, transaction);
+
+    if (voucher.direction === 'disbursement') {
+      if (balance.lessThan(voucherAmt)) {
+        throw AppError.conflict(
+          ErrorCodes.INSUFFICIENT_CUSTODY_BALANCE,
+          'رصيد العهدة النقدية غير كافٍ لتنفيذ الصرف',
+          {
+            availableBalance: formatMoney(balance),
+            requestedAmount: voucher.amount,
+          },
+        );
+      }
+      await CashMovement.create(
+        {
+          custody_id: custody.id,
+          voucher_id: voucher.id,
+          movement_type: 'outflow',
+          amount: voucher.amount,
+          effective_date: voucher.voucher_date,
+          note: voucher.description ?? voucher.party_name,
+        },
+        { transaction },
+      );
+    } else {
+      await CashMovement.create(
+        {
+          custody_id: custody.id,
+          voucher_id: voucher.id,
+          movement_type: 'inflow',
+          amount: voucher.amount,
+          effective_date: voucher.voucher_date,
+          note: voucher.description ?? voucher.party_name,
+        },
+        { transaction },
+      );
+    }
+  } else if (voucher.payment_method === 'bank_transfer') {
+    if (!voucher.bank_account_id || !voucher.bank_reference || !voucher.bank_execution_date) {
+      throw AppError.badRequest(
+        ErrorCodes.BANK_DETAILS_REQUIRED,
+        'تأكيد التحويل البنكي يتطلب تحديد الحساب البنكي والمرجع البنكي وتاريخ التنفيذ',
+      );
+    }
+    const bankAccount = await BankAccount.findByPk(voucher.bank_account_id, { transaction });
+    if (!bankAccount) {
+      throw AppError.notFound('الحساب البنكي غير موجود');
+    }
+
+    const proofCount = await Attachment.count({
+      where: { voucher_id: voucher.id },
+      transaction,
+    });
+    if (proofCount === 0) {
+      throw AppError.badRequest(
+        ErrorCodes.BANK_PROOF_REQUIRED,
+        'يتطلب تأكيد التحويل البنكي إرفاق مستند إثبات واحد على الأقل',
+      );
+    }
+
+    await BankTransaction.create(
+      {
+        bank_account_id: bankAccount.id,
+        voucher_id: voucher.id,
+        cheque_event_id: null,
+        transaction_type: 'bank_transfer',
+        direction: voucher.direction === 'receipt' ? 'inflow' : 'outflow',
+        amount: voucher.amount,
+        effective_date: voucher.bank_execution_date,
+        bank_reference: voucher.bank_reference,
+        note: voucher.description ?? voucher.party_name,
+      },
+      { transaction },
+    );
+  } else if (voucher.payment_method === 'cheque') {
+    if (
+      !voucher.bank_account_id ||
+      !voucher.draft_cheque_no ||
+      !voucher.draft_cheque_issued_on ||
+      !voucher.draft_cheque_due_on
+    ) {
+      throw AppError.badRequest(
+        ErrorCodes.BANK_DETAILS_REQUIRED,
+        'تأكيد سند الشيك يتطلب الحساب البنكي ورقم الشيك وتاريخ الإصدار وتاريخ الاستحقاق',
+      );
+    }
+    const bankAccount = await BankAccount.findByPk(voucher.bank_account_id, { transaction });
+    if (!bankAccount) {
+      throw AppError.notFound('الحساب البنكي غير موجود');
+    }
+
+    const existingCheque = await Cheque.findOne({
+      where: { bank_account_id: bankAccount.id, cheque_no: voucher.draft_cheque_no },
+      transaction,
+    });
+    if (existingCheque) {
+      throw AppError.conflict(
+        ErrorCodes.DUPLICATE_RECORD,
+        `رقم الشيك "${voucher.draft_cheque_no}" مسجل مسبقًا على هذا الحساب البنكي`,
+      );
+    }
+
+    const cheque = await Cheque.create(
+      {
+        voucher_id: voucher.id,
+        bank_account_id: bankAccount.id,
+        cheque_no: voucher.draft_cheque_no,
+        issued_on: voucher.draft_cheque_issued_on,
+        due_on: voucher.draft_cheque_due_on,
+        current_status: 'issued',
+      },
+      { transaction },
+    );
+
+    await ChequeEvent.create(
+      {
+        cheque_id: cheque.id,
+        status: 'issued',
+        event_date: voucher.draft_cheque_issued_on,
+        recorded_by: actorUserId,
+        note: `إصدار شيك للسند ${voucherNo}`,
+      },
+      { transaction },
+    );
+  }
+
+  voucher.voucher_no = voucherNo;
+  voucher.status = 'confirmed';
+  voucher.confirmed_by = actorUserId;
+  voucher.confirmed_at = new Date();
+  await voucher.save({ transaction });
+
+  await AuditEvent.create(
+    {
+      entity_type: 'voucher',
+      entity_id: voucher.id,
+      action: 'confirmed',
+      actor_user_id: actorUserId,
+      metadata: { voucherNo },
+    },
+    { transaction },
+  );
+
+  const hydrated = await getVoucherById(voucher.id, transaction);
+  return { voucher: hydrated, idempotent: false };
+}
+
+export async function confirmVoucher(
+  voucherId: number,
+  actorUserId: number,
+  confirmInput?: ConfirmVoucherInput,
+) {
+  return sequelize.transaction(async (transaction) => {
+    return confirmVoucherInternal(voucherId, actorUserId, confirmInput, transaction);
+  });
+}
+
+export async function correctVoucher(
+  originalVoucherId: number,
+  actorUserId: number,
+  input: {
+    paymentMethod?: 'cash' | 'bank_transfer';
+    voucherDate: string;
+    reason: string;
+    partyName?: string;
+    description?: string | null;
+    bankAccountId?: number | null;
+    bankReference?: string | null;
+    bankExecutionDate?: string | null;
+    lines: Array<{
+      relatedLineId: number;
+      amount: string;
+      description?: string | null;
+    }>;
+  },
+) {
+  return sequelize.transaction(async (transaction) => {
+    const original = await Voucher.findByPk(originalVoucherId, {
+      transaction,
+      lock: Transaction.LOCK.UPDATE,
+    });
+
+    if (!original) {
+      throw AppError.notFound('السند الأصلي غير موجود');
+    }
+    if (original.status !== 'confirmed') {
+      throw AppError.conflict(
+        ErrorCodes.VOUCHER_NOT_CONFIRMED,
+        'لا يمكن تسجيل تصحيح أو استرجاع إلا لسند مؤكد',
+      );
+    }
+
+    if (original.payment_method === 'cheque') {
+      const cheque = await Cheque.findOne({
+        where: { voucher_id: original.id },
+        transaction,
+      });
+      if (!cheque || cheque.current_status !== 'cleared') {
+        throw AppError.conflict(
+          ErrorCodes.INVALID_CHEQUE_TRANSITION,
+          'لا يمكن تصحيح أو استرجاع سند شيك إلا بعد صرف الشيك وتسويته',
+          {
+            voucherId: original.id,
+            chequeStatus: cheque?.current_status ?? null,
+          },
+        );
+      }
+    }
+
+    const originalLines = await VoucherLine.findAll({
+      where: { voucher_id: original.id },
+      transaction,
+    });
+    const origLineMap = new Map<number, VoucherLine>(originalLines.map((l) => [l.id, l]));
+
+    const requestedByOrigLine = new Map<number, Decimal>();
+    const correctionLines: VoucherLineInput[] = [];
+    for (const item of input.lines) {
+      const origLine = origLineMap.get(item.relatedLineId);
+      if (!origLine) {
+        throw AppError.badRequest(
+          ErrorCodes.INVALID_LINE_ASSOCIATION,
+          `السطر رقم ${item.relatedLineId} لا ينتمي إلى السند الأصلي`,
+        );
+      }
+
+      const prev = requestedByOrigLine.get(origLine.id) ?? new Decimal(0);
+      requestedByOrigLine.set(origLine.id, prev.plus(toDecimal(item.amount)));
+
+      correctionLines.push({
+        amount: item.amount,
+        projectId: origLine.project_id,
+        contractorAccountId: origLine.contractor_account_id,
+        expenseCategoryId: origLine.expense_category_id,
+        revenueEntryId: origLine.revenue_entry_id,
+        costEntryId: origLine.cost_entry_id,
+        relatedLineId: origLine.id,
+        description: item.description ?? `تصحيح / استرجاع: ${input.reason}`,
+      });
+    }
+
+    await assertCorrectionLinesWithinReversibleLimit(
+      requestedByOrigLine,
+      origLineMap,
+      transaction,
+    );
+
+    const totalCorrection = sumMoney(correctionLines.map((l) => l.amount));
+    const oppositeDirection: VoucherDirection =
+      original.direction === 'disbursement' ? 'receipt' : 'disbursement';
+    const paymentMethod: PaymentMethod =
+      input.paymentMethod ?? (original.payment_method === 'cheque' ? 'bank_transfer' : original.payment_method);
+
+    const correctionVoucher = await Voucher.create(
+      {
+        voucher_no: null,
+        direction: oppositeDirection,
+        purpose: 'correction',
+        payment_method: paymentMethod,
+        amount: formatMoney(totalCorrection),
+        voucher_date: input.voucherDate,
+        party_name: input.partyName ?? original.party_name,
+        description: input.description ?? `تصحيح السند ${original.voucher_no}: ${input.reason}`,
+        status: 'draft',
+        related_voucher_id: original.id,
+        bank_account_id: input.bankAccountId ?? original.bank_account_id,
+        bank_reference: input.bankReference ?? null,
+        bank_execution_date: input.bankExecutionDate ?? input.voucherDate,
+        created_by: actorUserId,
+      },
+      { transaction },
+    );
+
+    await VoucherLine.bulkCreate(
+      correctionLines.map((l) => ({
+        voucher_id: correctionVoucher.id,
+        amount: l.amount,
+        project_id: l.projectId ?? null,
+        contractor_account_id: l.contractorAccountId ?? null,
+        expense_category_id: l.expenseCategoryId ?? null,
+        revenue_entry_id: l.revenueEntryId ?? null,
+        cost_entry_id: l.costEntryId ?? null,
+        related_line_id: l.relatedLineId ?? null,
+        description: l.description ?? null,
+      })),
+      { transaction },
+    );
+
+    // If bank_transfer correction, note that proof attachment can be uploaded before confirming if bank_transfer,
+    // OR for cash corrections confirm immediately! Let's confirm immediately if cash, or if bank_transfer and proof exists (if not, return draft so proof can be uploaded!).
+    let confirmed = false;
+    if (paymentMethod === 'cash') {
+      await confirmVoucherInternal(correctionVoucher.id, actorUserId, undefined, transaction);
+      confirmed = true;
+    }
+
+    await AuditEvent.create(
+      {
+        entity_type: 'voucher',
+        entity_id: original.id,
+        action: 'corrected',
+        actor_user_id: actorUserId,
+        reason: input.reason,
+        metadata: {
+          correctionVoucherId: correctionVoucher.id,
+          confirmed,
+        },
+      },
+      { transaction },
+    );
+
+    const hydrated = await getVoucherById(correctionVoucher.id, transaction);
+    return { correctionVoucher: hydrated, confirmed };
+  });
+}
+
+export async function listVouchers(filters: {
+  status?: VoucherStatus;
+  direction?: VoucherDirection;
+  purpose?: VoucherPurpose;
+  paymentMethod?: PaymentMethod;
+  projectId?: number;
+  contractorId?: number;
+  bankAccountId?: number;
+  fromDate?: string;
+  toDate?: string;
+}) {
+  const where: Record<string, unknown> = {};
+  if (filters.status) where.status = filters.status;
+  if (filters.direction) where.direction = filters.direction;
+  if (filters.purpose) where.purpose = filters.purpose;
+  if (filters.paymentMethod) where.payment_method = filters.paymentMethod;
+  if (filters.bankAccountId) where.bank_account_id = filters.bankAccountId;
+  if (filters.fromDate || filters.toDate) {
+    const df: Record<symbol, string> = {};
+    if (filters.fromDate) df[Op.gte] = filters.fromDate;
+    if (filters.toDate) df[Op.lte] = filters.toDate;
+    where.voucher_date = df;
+  }
+
+  const lineWhere: Record<string, unknown> = {};
+  let requireLines = false;
+  if (filters.projectId) {
+    lineWhere.project_id = filters.projectId;
+    requireLines = true;
+  }
+
+  const contractorAccountInclude = filters.contractorId
+    ? {
+        model: ContractorProjectAccount,
+        as: 'contractorAccount',
+        where: { contractor_id: filters.contractorId },
+        required: true,
+      }
+    : {
+        model: ContractorProjectAccount,
+        as: 'contractorAccount',
+        required: false,
+      };
+
+  if (filters.contractorId) {
+    requireLines = true;
+  }
+
+  return Voucher.findAll({
+    where,
+    include: [
+      {
+        model: VoucherLine,
+        as: 'lines',
+        where: Object.keys(lineWhere).length ? lineWhere : undefined,
+        required: requireLines,
+        include: [
+          { model: Project, as: 'project' },
+          contractorAccountInclude,
+        ],
+      },
+      { model: BankAccount, as: 'bankAccount' },
+      { model: Cheque, as: 'cheque' },
+    ],
+    order: [
+      ['voucher_date', 'DESC'],
+      ['id', 'DESC'],
+    ],
+  });
+}

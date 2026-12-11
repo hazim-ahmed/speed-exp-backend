@@ -1,0 +1,66 @@
+import { Request, Response } from 'express';
+import * as pdfService from '../services/pdfService';
+import * as voucherService from '../services/voucherService';
+
+export async function createDraftVoucher(req: Request, res: Response): Promise<void> {
+  const voucher = await voucherService.createDraftVoucher(req.user!.id, req.body);
+  res.status(201).json({ success: true, data: voucher });
+}
+
+export async function updateDraftVoucher(req: Request, res: Response): Promise<void> {
+  const voucher = await voucherService.updateDraftVoucher(
+    Number(req.params.id),
+    req.user!.id,
+    req.body,
+  );
+  res.json({ success: true, data: voucher });
+}
+
+export async function cancelDraftVoucher(req: Request, res: Response): Promise<void> {
+  const voucher = await voucherService.cancelDraftVoucher(
+    Number(req.params.id),
+    req.user!.id,
+    req.body?.reason,
+  );
+  res.json({ success: true, data: voucher });
+}
+
+export async function confirmVoucher(req: Request, res: Response): Promise<void> {
+  const result = await voucherService.confirmVoucher(
+    Number(req.params.id),
+    req.user!.id,
+    req.body,
+  );
+  res.json({ success: true, data: result.voucher, idempotent: result.idempotent });
+}
+
+export async function correctVoucher(req: Request, res: Response): Promise<void> {
+  const result = await voucherService.correctVoucher(
+    Number(req.params.id),
+    req.user!.id,
+    req.body,
+  );
+  res.status(201).json({ success: true, data: result });
+}
+
+export async function getVoucher(req: Request, res: Response): Promise<void> {
+  const voucher = await voucherService.getVoucherById(Number(req.params.id));
+  res.json({ success: true, data: voucher });
+}
+
+export async function listVouchers(req: Request, res: Response): Promise<void> {
+  const q = ((req as Request & { validatedQuery?: Record<string, unknown> }).validatedQuery ??
+    req.query) as Parameters<typeof voucherService.listVouchers>[0];
+  const vouchers = await voucherService.listVouchers(q);
+  res.json({ success: true, data: vouchers });
+}
+
+export async function printCashVoucherPdf(req: Request, res: Response): Promise<void> {
+  const { pdfBuffer, voucherNo } = await pdfService.renderCashVoucherPdf(
+    Number(req.params.id),
+    req.user!.id,
+  );
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="voucher-${voucherNo}.pdf"`);
+  res.send(pdfBuffer);
+}

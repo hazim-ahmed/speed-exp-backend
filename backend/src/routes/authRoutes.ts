@@ -1,0 +1,12 @@
+import { Router } from 'express';
+import * as authController from '../controllers/authController';
+import { authMiddleware } from '../middlewares/authMiddleware';
+import { validate } from '../middlewares/validateMiddleware';
+import { loginSchema } from '../validators/authValidators';
+
+const router = Router();
+
+router.post('/login', validate({ body: loginSchema }), authController.login);
+router.get('/me', authMiddleware, authController.me);
+
+export default router;

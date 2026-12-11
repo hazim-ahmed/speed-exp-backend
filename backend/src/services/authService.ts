@@ -1,0 +1,64 @@
+import bcrypt from 'bcryptjs';
+import jwt, { SignOptions } from 'jsonwebtoken';
+import { config } from '../config/env';
+import { AppError } from '../errors/AppError';
+import { ErrorCodes } from '../errors/errorCodes';
+import { CashCustody, User } from '../models';
+
+export async function login(loginName: string, password: string) {
+  const user = await User.findOne({ where: { login_name: loginName } });
+  if (!user) {
+    throw new AppError(
+      401,
+      ErrorCodes.INVALID_CREDENTIALS,
+      'اسم الدخول أو كلمة المرور غير صحيحة',
+    );
+  }
+  if (!user.is_active) {
+    throw new AppError(403, ErrorCodes.USER_INACTIVE, 'حساب المستخدم غير نشط');
+  }
+
+  const valid = await bcrypt.compare(password, user.password_hash);
+  if (!valid) {
+    throw new AppError(
+      401,
+      ErrorCodes.INVALID_CREDENTIALS,
+      'اسم الدخول أو كلمة المرور غير صحيحة',
+    );
+  }
+
+  const signOptions: SignOptions = {
+    expiresIn: config.jwt.expiresIn as SignOptions['expiresIn'],
+  };
+
+  const token = jwt.sign(
+    {
+      sub: user.id,
+      loginName: user.login_name,
+      role: user.role,
+    },
+    config.jwt.secret,
+    signOptions,
+  );
+
+  return {
+    token,
+    user: {
+      id: user.id,
+      fullName: user.full_name,
+      loginName: user.login_name,
+      role: user.role,
+    },
+  };
+}
+
+export async function getCurrentUserProfile(userId: number) {
+  const user = await User.findByPk(userId, {
+    attributes: ['id', 'full_name', 'login_name', 'role', 'is_active', 'created_at'],
+    include: [{ model: CashCustody, as: 'cashCustody' }],
+  });
+  if (!user) {
+    throw AppError.notFound('المستخدم غير موجود');
+  }
+  return user;
+}
