@@ -7,9 +7,21 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/auth_models.dart';
 import '../services/api_service.dart';
 import 'api_exception.dart';
+import 'config.dart';
+
+class SavedSession {
+  const SavedSession({required this.token, required this.user});
+
+  final String token;
+  final UserModel user;
+}
 
 class AuthController extends ChangeNotifier {
-  AuthController({required this.apiService}) {
+  AuthController({
+    required this.apiService,
+    UserModel? initialUser,
+  })  : _currentUser = initialUser,
+        _isInitializing = initialUser == null {
     apiService.client.onUnauthorized = _handleUnauthorized;
   }
 
@@ -28,7 +40,70 @@ class AuthController extends ChangeNotifier {
 
   static const String _cachedUserKey = 'speed_exp_cached_user';
 
+  /// Preloads any saved token and user profile from local storage before `runApp`
+  /// so the app opens directly to the authenticated shell without a splash delay.
+  static Future<SavedSession?> loadSavedSession() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString(AppConfig.tokenStorageKey);
+      if (token == null || token.isEmpty) return null;
+
+      final cachedRaw = prefs.getString(_cachedUserKey);
+      if (cachedRaw != null && cachedRaw.isNotEmpty) {
+        try {
+          final map = jsonDecode(cachedRaw) as Map<String, dynamic>;
+          return SavedSession(token: token, user: UserModel.fromJson(map));
+        } catch (_) {
+          // Fall back to decoding the JWT payload locally.
+        }
+      }
+
+      final jwtUser = _decodeUserFromJwt(token);
+      if (jwtUser != null) {
+        return SavedSession(token: token, user: jwtUser);
+      }
+    } catch (_) {
+      // Ignore storage errors on cold start.
+    }
+    return null;
+  }
+
+  static UserModel? _decodeUserFromJwt(String token) {
+    try {
+      final parts = token.split('.');
+      if (parts.length != 3) return null;
+      final normalized = base64Url.normalize(parts[1]);
+      final payload =
+          jsonDecode(utf8.decode(base64Url.decode(normalized))) as Map<String, dynamic>;
+      final exp = payload['exp'];
+      if (exp is num && DateTime.now().millisecondsSinceEpoch >= exp * 1000) {
+        return null;
+      }
+      final id = payload['sub'];
+      final loginName = payload['loginName']?.toString() ?? '';
+      final role = payload['role']?.toString() ?? 'admin';
+      if (id is! num || loginName.isEmpty) return null;
+      return UserModel(
+        id: id.toInt(),
+        fullName: loginName,
+        loginName: loginName,
+        role: role,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> initialize() async {
+    if (_currentUser != null && apiService.client.hasToken) {
+      if (_isInitializing) {
+        _isInitializing = false;
+        notifyListeners();
+      }
+      unawaited(_refreshUserSilently());
+      return;
+    }
+
     _isInitializing = true;
     notifyListeners();
     try {
@@ -37,8 +112,20 @@ class AuthController extends ChangeNotifier {
         final prefs = await SharedPreferences.getInstance();
         final cachedRaw = prefs.getString(_cachedUserKey);
         if (cachedRaw != null && cachedRaw.isNotEmpty) {
-          final map = jsonDecode(cachedRaw) as Map<String, dynamic>;
-          _currentUser = UserModel.fromJson(map);
+          try {
+            final map = jsonDecode(cachedRaw) as Map<String, dynamic>;
+            _currentUser = UserModel.fromJson(map);
+            _isInitializing = false;
+            notifyListeners();
+            unawaited(_refreshUserSilently());
+            return;
+          } catch (_) {
+            // Fall through to JWT decode / network fetch.
+          }
+        }
+        final jwtUser = _decodeUserFromJwt(token);
+        if (jwtUser != null) {
+          _currentUser = jwtUser;
           _isInitializing = false;
           notifyListeners();
           unawaited(_refreshUserSilently());

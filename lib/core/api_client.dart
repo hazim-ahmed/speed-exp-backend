@@ -24,8 +24,10 @@ class ApiClient {
     String? baseUrl,
     http.Client? httpClient,
     this.onUnauthorized,
+    String? initialToken,
   })  : baseUrl = (baseUrl ?? AppConfig.apiBaseUrl).replaceAll(RegExp(r'/+$'), ''),
-        _client = httpClient ?? http.Client();
+        _client = httpClient ?? http.Client(),
+        _token = (initialToken != null && initialToken.isNotEmpty) ? initialToken : null;
 
   final String baseUrl;
   final http.Client _client;

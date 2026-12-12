@@ -25,9 +25,11 @@ class SpeedExpApp extends StatefulWidget {
   const SpeedExpApp({
     super.key,
     this.apiClient,
+    this.initialSession,
   });
 
   final ApiClient? apiClient;
+  final SavedSession? initialSession;
 
   @override
   State<SpeedExpApp> createState() => _SpeedExpAppState();
@@ -46,9 +48,13 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
   void initState() {
     super.initState();
     _ownsApiClient = widget.apiClient == null;
-    _apiClient = widget.apiClient ?? ApiClient();
+    _apiClient = widget.apiClient ??
+        ApiClient(initialToken: widget.initialSession?.token);
     _apiService = ApiService(client: _apiClient);
-    _authController = AuthController(apiService: _apiService);
+    _authController = AuthController(
+      apiService: _apiService,
+      initialUser: widget.initialSession?.user,
+    );
 
     _routePaths = const [
       '/journal',
