@@ -17,6 +17,9 @@ export class ContractorProjectAccount extends Model<
   declare contractor_id: number;
   declare project_id: number;
   declare original_agreed_amount: string;
+  declare opening_paid_amount: CreationOptional<string>;
+  declare opening_paid_note: CreationOptional<string | null>;
+  declare opening_paid_as_of: CreationOptional<string | null>;
   declare agreed_on: string;
   declare work_description: string;
   declare agreement_reference: string | null;
@@ -34,6 +37,13 @@ export function initContractorProjectAccountModel(
       contractor_id: { type: DataTypes.INTEGER, allowNull: false },
       project_id: { type: DataTypes.INTEGER, allowNull: false },
       original_agreed_amount: { type: DataTypes.DECIMAL(14, 2), allowNull: false },
+      opening_paid_amount: {
+        type: DataTypes.DECIMAL(14, 2),
+        allowNull: false,
+        defaultValue: '0.00',
+      },
+      opening_paid_note: { type: DataTypes.TEXT, allowNull: true },
+      opening_paid_as_of: { type: DataTypes.DATEONLY, allowNull: true },
       agreed_on: { type: DataTypes.DATEONLY, allowNull: false },
       work_description: { type: DataTypes.TEXT, allowNull: false },
       agreement_reference: { type: DataTypes.STRING(150), allowNull: true },

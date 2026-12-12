@@ -25,6 +25,21 @@ export interface AppConfig {
   };
   redisUrl?: string;
   chromiumPath?: string;
+  corsOrigins: string[];
+  trustProxy: boolean | number | string;
+  enableOpenApiDocs: boolean;
+  authRateLimit: {
+    windowMs: number;
+    maxAttempts: number;
+  };
+}
+
+function parseTrustProxy(raw?: string): boolean | number | string {
+  if (!raw || raw === 'false') return false;
+  if (raw === 'true') return true;
+  const num = Number(raw);
+  if (Number.isInteger(num) && num >= 0) return num;
+  return raw;
 }
 
 export function loadConfig(): AppConfig {
@@ -57,6 +72,19 @@ export function loadConfig(): AppConfig {
     },
     redisUrl: process.env.REDIS_URL || undefined,
     chromiumPath: process.env.CHROMIUM_PATH || undefined,
+    corsOrigins: (process.env.CORS_ORIGINS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+    trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
+    enableOpenApiDocs:
+      process.env.ENABLE_OPENAPI_DOCS !== undefined
+        ? process.env.ENABLE_OPENAPI_DOCS === 'true'
+        : (process.env.NODE_ENV || 'development') !== 'production',
+    authRateLimit: {
+      windowMs: Number(process.env.AUTH_RATE_LIMIT_WINDOW_MS || 15 * 60 * 1000),
+      maxAttempts: Number(process.env.AUTH_RATE_LIMIT_MAX || 10),
+    },
   };
 }
 

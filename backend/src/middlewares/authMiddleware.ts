@@ -66,3 +66,19 @@ export async function authMiddleware(
 
   next();
 }
+
+/**
+ * Restricts route access to users whose role is in `allowedRoles`.
+ * Must be mounted after `authMiddleware`.
+ */
+export function requireRole(...allowedRoles: string[]) {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    if (!req.user) {
+      throw AppError.unauthorized('المصادقة مطلوبة');
+    }
+    if (!allowedRoles.includes(req.user.role)) {
+      throw AppError.forbidden('ليس لديك صلاحية لتنفيذ هذا الإجراء');
+    }
+    next();
+  };
+}

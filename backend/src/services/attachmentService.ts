@@ -80,16 +80,22 @@ export async function uploadAttachment(input: {
 
   await fs.writeFile(targetPath, input.file.buffer);
 
-  return Attachment.create({
-    voucher_id: input.voucherId ?? null,
-    cheque_event_id: input.chequeEventId ?? null,
-    attachment_type: input.attachmentType,
-    original_name: path.basename(input.file.originalname).slice(0, 255),
-    storage_key: storageKey,
-    mime_type: input.file.mimetype,
-    size_bytes: input.file.size,
-    uploaded_by: input.uploadedBy,
-  });
+  try {
+    return await Attachment.create({
+      voucher_id: input.voucherId ?? null,
+      cheque_event_id: input.chequeEventId ?? null,
+      attachment_type: input.attachmentType,
+      original_name: path.basename(input.file.originalname).slice(0, 255),
+      storage_key: storageKey,
+      mime_type: input.file.mimetype,
+      size_bytes: input.file.size,
+      uploaded_by: input.uploadedBy,
+    });
+  } catch (err) {
+    // Compensate for disk write if metadata persistence fails so no orphan file remains.
+    await fs.unlink(targetPath).catch(() => {});
+    throw err;
+  }
 }
 
 export async function getAttachmentForDownload(attachmentId: number) {

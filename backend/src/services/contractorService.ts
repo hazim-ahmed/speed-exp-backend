@@ -52,6 +52,9 @@ export interface ContractorAccountStatement {
   agreementReference: string | null;
   status: string;
   originalAgreedAmount: string;
+  openingPaidAmount: string;
+  openingPaidNote: string | null;
+  openingPaidAsOf: string | null;
   totalIncreases: string;
   totalDecreases: string;
   currentAgreedAmount: string;
@@ -175,7 +178,16 @@ export async function computeContractorAccountStatement(
     }
   }
 
-  const netPaid = paidCash.plus(paidBankTransfer).plus(paidChequesCleared).minus(refundedAmount);
+  const effectiveOpeningPaid =
+    asOfDate && account.opening_paid_as_of && asOfDate < account.opening_paid_as_of
+      ? new Decimal(0)
+      : toDecimal(account.opening_paid_amount || '0.00');
+
+  const netPaid = effectiveOpeningPaid
+    .plus(paidCash)
+    .plus(paidBankTransfer)
+    .plus(paidChequesCleared)
+    .minus(refundedAmount);
   const remainingFromAgreement = currentAgreed.minus(netPaid);
   const availableToPay = remainingFromAgreement.minus(pendingCheques);
 
@@ -211,6 +223,9 @@ export async function computeContractorAccountStatement(
     agreementReference: account.agreement_reference,
     status: account.status,
     originalAgreedAmount: formatMoney(account.original_agreed_amount),
+    openingPaidAmount: formatMoney(effectiveOpeningPaid),
+    openingPaidNote: account.opening_paid_note ?? null,
+    openingPaidAsOf: account.opening_paid_as_of ?? null,
     totalIncreases: formatMoney(increases),
     totalDecreases: formatMoney(decreases),
     currentAgreedAmount: formatMoney(currentAgreed),
@@ -322,10 +337,22 @@ export async function createContractorProjectAccount(input: {
   contractorId: number;
   projectId: number;
   originalAgreedAmount: string;
+  openingPaidAmount?: string;
+  openingPaidNote?: string | null;
+  openingPaidAsOf?: string | null;
   agreedOn: string;
   workDescription: string;
   agreementReference?: string | null;
 }) {
+  const openingPaid = toDecimal(input.openingPaidAmount || '0.00');
+  const originalAgreed = toDecimal(input.originalAgreedAmount);
+  if (openingPaid.greaterThan(originalAgreed)) {
+    throw AppError.unprocessable(
+      ErrorCodes.VALIDATION_ERROR,
+      'لا يمكن أن يتجاوز المدفوع السابق قيمة الاتفاق الأصلية',
+    );
+  }
+
   const [contractor, project] = await Promise.all([
     Contractor.findByPk(input.contractorId),
     Project.findByPk(input.projectId),
@@ -351,6 +378,9 @@ export async function createContractorProjectAccount(input: {
     contractor_id: input.contractorId,
     project_id: input.projectId,
     original_agreed_amount: input.originalAgreedAmount,
+    opening_paid_amount: formatMoney(openingPaid),
+    opening_paid_note: input.openingPaidNote ?? null,
+    opening_paid_as_of: input.openingPaidAsOf ?? null,
     agreed_on: input.agreedOn,
     work_description: input.workDescription,
     agreement_reference: input.agreementReference ?? null,
