@@ -94,9 +94,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final theme = Theme.of(context);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('الإعدادات'),
-      ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Center(

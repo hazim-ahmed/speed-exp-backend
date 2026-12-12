@@ -150,14 +150,17 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
       routes: [
         GoRoute(
           path: '/login',
-          builder: (context, state) {
-            if (_authController.isInitializing) {
-              return const Scaffold(
-                body: LoadingView(message: 'جاري التحقق من الجلسة...'),
-              );
-            }
-            return LoginScreen(authController: _authController);
-          },
+          builder: (context, state) => ListenableBuilder(
+            listenable: _authController,
+            builder: (context, child) {
+              if (_authController.isInitializing) {
+                return const Scaffold(
+                  body: LoadingView(message: 'جاري التحقق من الجلسة...'),
+                );
+              }
+              return LoginScreen(authController: _authController);
+            },
+          ),
         ),
         ShellRoute(
           builder: (context, state, child) {
