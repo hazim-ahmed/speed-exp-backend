@@ -29,6 +29,7 @@ class _BanksScreenState extends State<BanksScreen> {
   bool _loadingStatement = false;
   String? _statementError;
   BankStatementModel? _statement;
+  int _statementRequestSeq = 0;
 
   final Set<int> _downloadingAttachmentIds = {};
 
@@ -83,6 +84,7 @@ class _BanksScreenState extends State<BanksScreen> {
   }
 
   Future<void> _loadStatement(int bankAccountId) async {
+    final requestSeq = ++_statementRequestSeq;
     setState(() {
       _loadingStatement = true;
       _statementError = null;
@@ -93,19 +95,23 @@ class _BanksScreenState extends State<BanksScreen> {
         fromDate: _fromDate,
         toDate: _toDate,
       );
-      if (!mounted || _selectedAccount?.id != bankAccountId) return;
+      if (!mounted ||
+          requestSeq != _statementRequestSeq ||
+          _selectedAccount?.id != bankAccountId) {
+        return;
+      }
       setState(() {
         _statement = statement;
         _loadingStatement = false;
       });
     } on ApiException catch (e) {
-      if (!mounted) return;
+      if (!mounted || requestSeq != _statementRequestSeq) return;
       setState(() {
         _statementError = e.message;
         _loadingStatement = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || requestSeq != _statementRequestSeq) return;
       setState(() {
         _statementError = 'تعذر تحميل كشف الحساب البنكي: $e';
         _loadingStatement = false;
@@ -355,55 +361,239 @@ class _BanksScreenState extends State<BanksScreen> {
               message: _statementError!,
               onRetry: () => _loadStatement(account.id),
             )
-          else if (_loadingStatement || _statement == null)
-            const LoadingView(message: 'جاري تحميل كشف الحساب البنكي...')
-          else ...[
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
+          else if (_loadingStatement && _statement == null)
+            _buildStatementSkeleton()
+          else if (_statement != null) ...[
+            if (_loadingStatement) ...[
+              const LinearProgressIndicator(minHeight: 3),
+              const SizedBox(height: 8),
+            ],
+            Opacity(
+              opacity: _loadingStatement ? 0.65 : 1.0,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: [
+                      _BankKpiCard(
+                        label: 'الرصيد الافتتاحي للفترة',
+                        amount: _statement!.openingBalance,
+                        color: AppTheme.textPrimary,
+                      ),
+                      _BankKpiCard(
+                        label: 'إجمالي الوارد (إيداعات)',
+                        amount: _statement!.totalInflows,
+                        color: AppTheme.positiveColor,
+                      ),
+                      _BankKpiCard(
+                        label: 'إجمالي الصادر (مسحوبات)',
+                        amount: _statement!.totalOutflows,
+                        color: AppTheme.negativeColor,
+                      ),
+                      _BankKpiCard(
+                        label: 'الرصيد الختامي',
+                        amount: _statement!.closingBalance,
+                        color: AppTheme.primaryColor,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  if (_statement!.transactions.isEmpty)
+                    const EmptyState(
+                      title: 'لا توجد حركات بنكية في هذه الفترة',
+                      subtitle: 'جرّب تغيير نطاق التاريخ أو تسجيل حركات عبر السندات والشيكات.',
+                      icon: Icons.receipt_long_outlined,
+                    )
+                  else
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        if (constraints.maxWidth < 600) {
+                          return _buildMobileTransactionsList();
+                        }
+                        return _buildDesktopTransactionsTable();
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatementSkeleton() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: List.generate(
+            4,
+            (_) => Container(
+              width: 180,
+              height: 76,
+              decoration: BoxDecoration(
+                color: AppTheme.borderColor.withValues(alpha: 0.35),
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        ...List.generate(
+          3,
+          (_) => Container(
+            height: 64,
+            margin: const EdgeInsets.only(bottom: 10),
+            decoration: BoxDecoration(
+              color: AppTheme.borderColor.withValues(alpha: 0.25),
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMobileTransactionsList() {
+    return Column(
+      children: _statement!.transactions.map((tx) {
+        final isInflow = tx.direction == 'inflow';
+        final partyAndVoucher = tx.voucher != null
+            ? '${tx.voucher!.voucherNo ?? '#${tx.voucher!.id}'} • ${tx.voucher!.partyName}'
+            : (tx.note ?? '—');
+
+        return Card(
+          margin: const EdgeInsets.only(bottom: 10),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _BankKpiCard(
-                  label: 'الرصيد الافتتاحي للفترة',
-                  amount: _statement!.openingBalance,
-                  color: AppTheme.textPrimary,
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      tx.effectiveDate,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                    StatusBadge(
+                      label: isInflow ? 'وارد' : 'صادر',
+                      color: isInflow
+                          ? AppTheme.positiveColor
+                          : AppTheme.negativeColor,
+                    ),
+                  ],
                 ),
-                _BankKpiCard(
-                  label: 'إجمالي الوارد (إيداعات)',
-                  amount: _statement!.totalInflows,
-                  color: AppTheme.positiveColor,
+                const SizedBox(height: 8),
+                Text(
+                  '${tx.transactionType} • $partyAndVoucher',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 14,
+                  ),
                 ),
-                _BankKpiCard(
-                  label: 'إجمالي الصادر (مسحوبات)',
-                  amount: _statement!.totalOutflows,
-                  color: AppTheme.negativeColor,
+                if (tx.bankReference != null && tx.bankReference!.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'المرجع: ${tx.bankReference}',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                ],
+                const Divider(height: 18),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'المبلغ',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                        MoneyText(
+                          tx.amount,
+                          color: isInflow
+                              ? AppTheme.positiveColor
+                              : AppTheme.negativeColor,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ],
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        const Text(
+                          'الرصيد الجاري',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                        MoneyText(
+                          tx.runningBalance,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-                _BankKpiCard(
-                  label: 'الرصيد الختامي',
-                  amount: _statement!.closingBalance,
-                  color: AppTheme.primaryColor,
-                ),
+                if (tx.attachments.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: tx.attachments.map((att) {
+                      final busy = _downloadingAttachmentIds.contains(att.id);
+                      return ActionChip(
+                        avatar: busy
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.attach_file_rounded, size: 16),
+                        label: Text(att.originalName, overflow: TextOverflow.ellipsis),
+                        onPressed: busy ? null : () => _onDownloadProof(att),
+                      );
+                    }).toList(),
+                  ),
+                ],
               ],
             ),
-            const SizedBox(height: 16),
-            if (_statement!.transactions.isEmpty)
-              const EmptyState(
-                title: 'لا توجد حركات بنكية في هذه الفترة',
-                subtitle: 'جرّب تغيير نطاق التاريخ أو تسجيل حركات عبر السندات والشيكات.',
-                icon: Icons.receipt_long_outlined,
-              )
-            else
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: DataTable(
-                  columns: const [
-                    DataColumn(label: Text('التاريخ')),
-                    DataColumn(label: Text('نوع الحركة')),
-                    DataColumn(label: Text('الاتجاه')),
-                    DataColumn(label: Text('المبلغ')),
-                    DataColumn(label: Text('الرصيد الجاري')),
-                    DataColumn(label: Text('المرجع البنكي')),
-                    DataColumn(label: Text('السند / الطرف')),
-                    DataColumn(label: Text('المرفقات / الإثباتات')),
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _buildDesktopTransactionsTable() {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: DataTable(
+        columns: const [
+          DataColumn(label: Text('التاريخ')),
+          DataColumn(label: Text('نوع الحركة')),
+          DataColumn(label: Text('الاتجاه')),
+          DataColumn(label: Text('المبلغ')),
+          DataColumn(label: Text('الرصيد الجاري')),
+          DataColumn(label: Text('المرجع البنكي')),
+          DataColumn(label: Text('السند / الطرف')),
+          DataColumn(label: Text('المرفقات / الإثباتات')),
                   ],
                   rows: _statement!.transactions.map((tx) {
                     final isInflow = tx.direction == 'inflow';
@@ -498,11 +688,7 @@ class _BanksScreenState extends State<BanksScreen> {
                     );
                   }).toList(),
                 ),
-              ),
-          ],
-        ],
-      ),
-    );
+              );
   }
 }
 

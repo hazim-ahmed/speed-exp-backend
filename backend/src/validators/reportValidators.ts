@@ -25,6 +25,26 @@ export const projectPnlQuerySchema = z.object({
   asOfDate: dateOnlySchema.optional(),
 });
 
+const booleanQuerySchema = z.preprocess((val) => {
+  if (typeof val === 'boolean') return val;
+  if (typeof val === 'string') {
+    const lower = val.trim().toLowerCase();
+    if (lower === 'true' || lower === '1') return true;
+    if (lower === 'false' || lower === '0' || lower === '') return false;
+  }
+  return val;
+}, z.boolean());
+
+export const expensesReportQuerySchema = z.object({
+  fromDate: dateOnlySchema.optional(),
+  toDate: dateOnlySchema.optional(),
+  projectId: z.coerce.number().int().positive().optional(),
+  costCenterCode: z.string().trim().min(1).max(50).optional(),
+  expenseCategoryId: z.coerce.number().int().positive().optional(),
+  paymentMethod: z.enum(['cash', 'bank_transfer', 'cheque']).optional(),
+  generalOnly: booleanQuerySchema.optional(),
+});
+
 export const dailyJournalQuerySchema = z.object({
   date: dateOnlySchema.optional(),
   fromDate: dateOnlySchema.optional(),

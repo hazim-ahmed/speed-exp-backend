@@ -1198,5 +1198,66 @@ export const openApiSpec = {
         },
       },
     },
+    '/reports/projects/{id}/pnl/excel': {
+      get: {
+        tags: ['Reports'],
+        summary: 'تصدير تقرير ربح وخسارة المشروع إلى ملف Excel (.xlsx) بثلاث أوراق عربية RTL',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'integer' } },
+          { name: 'asOfDate', in: 'query', schema: { type: 'string', format: 'date' } },
+        ],
+        responses: {
+          '200': {
+            description: 'XLSX workbook',
+            content: {
+              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': {
+                schema: { type: 'string', format: 'binary' },
+              },
+            },
+          },
+        },
+      },
+    },
+    '/reports/expenses': {
+      get: {
+        tags: ['Reports'],
+        summary: 'تقرير المصروفات المؤكدة (بيانات JSON) مع فلاتر المشروع أو مصاريف المكتب العامة والفترة وطريقة الدفع',
+        parameters: [
+          { name: 'fromDate', in: 'query', schema: { type: 'string', format: 'date' } },
+          { name: 'toDate', in: 'query', schema: { type: 'string', format: 'date' } },
+          { name: 'projectId', in: 'query', schema: { type: 'integer' } },
+          { name: 'costCenterCode', in: 'query', schema: { type: 'string' } },
+          { name: 'expenseCategoryId', in: 'query', schema: { type: 'integer' } },
+          { name: 'paymentMethod', in: 'query', schema: { type: 'string', enum: ['cash', 'bank_transfer', 'cheque'] } },
+          { name: 'generalOnly', in: 'query', schema: { type: 'boolean' } },
+        ],
+        responses: { '200': { description: 'Expenses report JSON' } },
+      },
+    },
+    '/reports/expenses/excel': {
+      get: {
+        tags: ['Reports'],
+        summary: 'تصدير تقرير المصروفات المؤكدة إلى ملف Excel (.xlsx) عربي RTL',
+        parameters: [
+          { name: 'fromDate', in: 'query', schema: { type: 'string', format: 'date' } },
+          { name: 'toDate', in: 'query', schema: { type: 'string', format: 'date' } },
+          { name: 'projectId', in: 'query', schema: { type: 'integer' } },
+          { name: 'costCenterCode', in: 'query', schema: { type: 'string' } },
+          { name: 'expenseCategoryId', in: 'query', schema: { type: 'integer' } },
+          { name: 'paymentMethod', in: 'query', schema: { type: 'string', enum: ['cash', 'bank_transfer', 'cheque'] } },
+          { name: 'generalOnly', in: 'query', schema: { type: 'boolean' } },
+        ],
+        responses: {
+          '200': {
+            description: 'XLSX workbook',
+            content: {
+              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': {
+                schema: { type: 'string', format: 'binary' },
+              },
+            },
+          },
+        },
+      },
+    },
   },
 };

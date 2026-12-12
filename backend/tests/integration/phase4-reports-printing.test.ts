@@ -351,4 +351,109 @@ describe('Phase 4: Project P&L, Daily Journal & Chromium Arabic PDF Printing', (
     expect(j2.body.data.sections.chequeSettlements[0].chequeNo).toBe('CHQ-2026-77');
     expect(j2.body.data.sections.chequeSettlements[0].originalVoucher.voucherNo).toBe(chqVoucherNo);
   });
+
+  it('renders cash voucher PDFs in A5 landscape (210mm x 148mm) on 1 page normally and paginates cleanly for long multi-line vouchers', async () => {
+    const admin = await seedTestAdmin();
+    await seedCustodyWithOpening(admin.id, '100000.00');
+    const project = await Project.create({ cost_center_code: '111', name: 'مشروع 111' });
+    const cat = await ExpenseCategory.create({ name: 'مواد بناء' });
+
+    const agent = buildTestAgent();
+    const token = await loginTestAdmin(agent);
+
+    const extractMediaBoxes = (buf: Buffer) => {
+      const latin1 = buf.toString('latin1');
+      const matches = Array.from(
+        latin1.matchAll(/\/MediaBox\s*\[\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\]/g),
+      );
+      return matches.map((m) => ({
+        width: Number(m[3]) - Number(m[1]),
+        height: Number(m[4]) - Number(m[2]),
+      }));
+    };
+
+    const fetchPdfBuffer = async (voucherId: number) => {
+      const res = await agent
+        .get(`/api/v1/vouchers/${voucherId}/pdf`)
+        .set('Authorization', `Bearer ${token}`)
+        .buffer(true)
+        .parse((r, cb) => {
+          const chunks: Buffer[] = [];
+          r.on('data', (c: Buffer) => chunks.push(c));
+          r.on('end', () => cb(null, Buffer.concat(chunks)));
+        });
+      expect(res.status).toBe(200);
+      const buf = res.body as Buffer;
+      expect(buf.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+      return buf;
+    };
+
+    // 1. Normal 1-line cash receipt voucher -> 1 A5 landscape page (~595 x 420 pt)
+    const normalDraft = await agent
+      .post('/api/v1/vouchers')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        direction: 'receipt',
+        purpose: 'client_receipt',
+        paymentMethod: 'cash',
+        amount: '5000.00',
+        voucherDate: '2026-03-01',
+        partyName: 'عميل مشروع 111',
+        description: 'دفعة نقدية أولى من العميل',
+        lines: [{ amount: '5000.00', projectId: project.id, description: 'دفعة نقدية' }],
+      });
+    expect(normalDraft.status).toBe(201);
+    const normalConfirm = await agent
+      .post(`/api/v1/vouchers/${normalDraft.body.data.id}/confirm`)
+      .set('Authorization', `Bearer ${token}`)
+      .send();
+    expect(normalConfirm.status).toBe(200);
+
+    const normalPdf = await fetchPdfBuffer(normalDraft.body.data.id as number);
+    const normalBoxes = extractMediaBoxes(normalPdf);
+    expect(normalBoxes.length).toBe(1);
+    expect(normalBoxes[0].width).toBeGreaterThan(590);
+    expect(normalBoxes[0].width).toBeLessThan(600);
+    expect(normalBoxes[0].height).toBeGreaterThan(415);
+    expect(normalBoxes[0].height).toBeLessThan(425);
+    expect(normalBoxes[0].width).toBeGreaterThan(normalBoxes[0].height);
+
+    // 2. Long description + 12-line cash disbursement -> multi-page A5 landscape PDF
+    const longLines = Array.from({ length: 12 }, (_, idx) => ({
+      amount: '100.00',
+      projectId: project.id,
+      expenseCategoryId: cat.id,
+      description: `بند تفصيلي رقم ${idx + 1} - توريد مواد بناء وأعمال موقعية للمشروع 111`,
+    }));
+    const longDraft = await agent
+      .post('/api/v1/vouchers')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        direction: 'disbursement',
+        purpose: 'direct_expense',
+        paymentMethod: 'cash',
+        amount: '1200.00',
+        voucherDate: '2026-03-02',
+        partyName: 'مؤسسة التوريدات المتعددة',
+        description:
+          'سند صرف متعدد السطور لتغطية مشتريات مواد البناء والنقل والتركيب ومستلزمات الموقع خلال المرحلة الأولى من تنفيذ المشروع السكني.',
+        lines: longLines,
+      });
+    expect(longDraft.status).toBe(201);
+    const longConfirm = await agent
+      .post(`/api/v1/vouchers/${longDraft.body.data.id}/confirm`)
+      .set('Authorization', `Bearer ${token}`)
+      .send();
+    expect(longConfirm.status).toBe(200);
+
+    const longPdf = await fetchPdfBuffer(longDraft.body.data.id as number);
+    const longBoxes = extractMediaBoxes(longPdf);
+    expect(longBoxes.length).toBeGreaterThanOrEqual(2);
+    for (const box of longBoxes) {
+      expect(box.width).toBeGreaterThan(590);
+      expect(box.width).toBeLessThan(600);
+      expect(box.height).toBeGreaterThan(415);
+      expect(box.height).toBeLessThan(425);
+    }
+  });
 });

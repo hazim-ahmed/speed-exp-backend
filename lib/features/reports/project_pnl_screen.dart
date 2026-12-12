@@ -28,6 +28,7 @@ class _ProjectPnlScreenState extends State<ProjectPnlScreen> {
 
   String? _asOfDate;
   bool _loadingReport = false;
+  bool _isExporting = false;
   String? _reportError;
   ProjectPnlReport? _report;
 
@@ -102,6 +103,57 @@ class _ProjectPnlScreenState extends State<ProjectPnlScreen> {
         _reportError = 'تعذر تحميل تقرير أرباح وخسائر المشروع: $e';
         _loadingReport = false;
       });
+    }
+  }
+
+  Future<void> _onExportExcel() async {
+    final project = _selectedProject;
+    if (project == null || _isExporting) return;
+    setState(() => _isExporting = true);
+    try {
+      final file = await widget.apiService.downloadProjectPnlExcel(
+        project.id,
+        asOfDate: _asOfDate,
+      );
+      if (!mounted) return;
+      final rawName = file.filename?.trim();
+      final filename = (rawName != null && rawName.isNotEmpty)
+          ? rawName
+          : 'project-${project.costCenterCode}-pnl.xlsx';
+      if (!WebFileHelper.isSupported) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'تم تجهيز ملف Excel ($filename). التنزيل المباشر متاح على متصفح الويب.',
+            ),
+          ),
+        );
+        return;
+      }
+      WebFileHelper.downloadBytes(
+        file.bytes,
+        filename: filename,
+        mimeType: file.contentType.isNotEmpty
+            ? file.contentType
+            : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تم تصدير ملف Excel بنجاح: $filename')),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذر تصدير ملف Excel: ${e.message}')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('حدث خطأ أثناء تصدير ملف Excel: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isExporting = false);
+      }
     }
   }
 
@@ -225,6 +277,22 @@ class _ProjectPnlScreenState extends State<ProjectPnlScreen> {
                           _loadingReport ? null : () => _loadReport(selected.id),
                       icon: const Icon(Icons.refresh, size: 18),
                       label: const Text('تحديث التقرير'),
+                    ),
+                    FilledButton.icon(
+                      onPressed: _isExporting ? null : _onExportExcel,
+                      icon: _isExporting
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.table_view_outlined, size: 18),
+                      label: Text(
+                        _isExporting ? 'جاري التصدير...' : 'تصدير Excel',
+                      ),
                     ),
                   ],
                 ),

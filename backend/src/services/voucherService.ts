@@ -1,6 +1,7 @@
 import Decimal from 'decimal.js';
 import { Op, QueryTypes, Transaction } from 'sequelize';
 import { sequelize } from '../config/database';
+import { redisCache } from '../config/redis';
 import { AppError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/errorCodes';
 import {
@@ -26,7 +27,7 @@ import {
 } from '../models';
 import { formatMoney, sumMoney, toDecimal } from '../utils/decimal';
 import { computeContractorAccountStatement } from './contractorService';
-import { lockUserCustodyAndGetBalance } from './custodyService';
+import { assertCustodyOutflowAllowed, lockUserCustodyAndGetBalance } from './custodyService';
 
 export interface VoucherLineInput {
   amount: string;
@@ -841,17 +842,8 @@ async function confirmVoucherInternal(
         { transaction },
       );
     } else {
-      // Custody return to bank: check custody balance first
-      if (balance.lessThan(voucherAmt)) {
-        throw AppError.conflict(
-          ErrorCodes.INSUFFICIENT_CUSTODY_BALANCE,
-          'رصيد العهدة النقدية غير كافٍ لإعادة المبلغ إلى البنك',
-          {
-            availableBalance: formatMoney(balance),
-            requestedAmount: voucher.amount,
-          },
-        );
-      }
+      // Custody return to bank: check chronological custody balance (same-date outflows ordered after existing movements)
+      await assertCustodyOutflowAllowed(custody, voucherAmt, effectiveDate, transaction);
 
       await CashMovement.create(
         {
@@ -881,19 +873,11 @@ async function confirmVoucherInternal(
       );
     }
   } else if (voucher.payment_method === 'cash') {
-    const { custody, balance } = await lockUserCustodyAndGetBalance(actorUserId, transaction);
+    const { custody } = await lockUserCustodyAndGetBalance(actorUserId, transaction);
 
     if (voucher.direction === 'disbursement') {
-      if (balance.lessThan(voucherAmt)) {
-        throw AppError.conflict(
-          ErrorCodes.INSUFFICIENT_CUSTODY_BALANCE,
-          'رصيد العهدة النقدية غير كافٍ لتنفيذ الصرف',
-          {
-            availableBalance: formatMoney(balance),
-            requestedAmount: voucher.amount,
-          },
-        );
-      }
+      // Same-date ordering rule: effective_date ASC, id ASC (new outflow placed after existing movements on voucher_date)
+      await assertCustodyOutflowAllowed(custody, voucherAmt, voucher.voucher_date, transaction);
       await CashMovement.create(
         {
           custody_id: custody.id,
@@ -1033,9 +1017,11 @@ export async function confirmVoucher(
   actorUserId: number,
   confirmInput?: ConfirmVoucherInput,
 ) {
-  return sequelize.transaction(async (transaction) => {
+  const result = await sequelize.transaction(async (transaction) => {
     return confirmVoucherInternal(voucherId, actorUserId, confirmInput, transaction);
   });
+  await redisCache.invalidateAllAccounting();
+  return result;
 }
 
 export async function correctVoucher(

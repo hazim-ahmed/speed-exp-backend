@@ -1,5 +1,9 @@
 import { Request, Response } from 'express';
+import * as excelReportService from '../services/excelReportService';
 import * as reportService from '../services/reportService';
+
+const XLSX_MIME =
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 export async function createProjectRevenue(req: Request, res: Response): Promise<void> {
   const rev = await reportService.createProjectRevenue(
@@ -34,4 +38,38 @@ export async function getProjectPnl(req: Request, res: Response): Promise<void> 
     req.query) as { asOfDate?: string };
   const report = await reportService.getProjectPnlReport(Number(req.params.id), q.asOfDate);
   res.json({ success: true, data: report });
+}
+
+export async function downloadProjectPnlExcel(req: Request, res: Response): Promise<void> {
+  const q = ((req as Request & { validatedQuery?: Record<string, unknown> }).validatedQuery ??
+    req.query) as { asOfDate?: string };
+  const { buffer, filename } = await excelReportService.buildProjectPnlWorkbook(
+    Number(req.params.id),
+    q.asOfDate,
+  );
+  res.setHeader('Content-Type', XLSX_MIME);
+  res.setHeader(
+    'Content-Disposition',
+    `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
+  );
+  res.send(buffer);
+}
+
+export async function getExpensesReport(req: Request, res: Response): Promise<void> {
+  const q = ((req as Request & { validatedQuery?: Record<string, unknown> }).validatedQuery ??
+    req.query) as excelReportService.ExpensesReportFilters;
+  const data = await excelReportService.getExpensesReportData(q);
+  res.json({ success: true, data });
+}
+
+export async function downloadExpensesExcel(req: Request, res: Response): Promise<void> {
+  const q = ((req as Request & { validatedQuery?: Record<string, unknown> }).validatedQuery ??
+    req.query) as excelReportService.ExpensesReportFilters;
+  const { buffer, filename } = await excelReportService.buildExpensesWorkbook(q);
+  res.setHeader('Content-Type', XLSX_MIME);
+  res.setHeader(
+    'Content-Disposition',
+    `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
+  );
+  res.send(buffer);
 }

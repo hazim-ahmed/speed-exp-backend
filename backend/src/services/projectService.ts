@@ -1,4 +1,5 @@
 import { Op } from 'sequelize';
+import { redisCache } from '../config/redis';
 import { AppError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/errorCodes';
 import { ExpenseCategory, Project, ProjectStatus } from '../models';
@@ -18,14 +19,20 @@ export async function createProject(input: {
     );
   }
 
-  return Project.create({
+  const project = await Project.create({
     cost_center_code: input.costCenterCode,
     name: input.name,
     status: input.status ?? 'active',
   });
+  await redisCache.invalidatePrefix('projects:');
+  return project;
 }
 
 export async function listProjects(filters: { status?: ProjectStatus; search?: string }) {
+  const cacheKey = `projects:list:${filters.status ?? 'all'}:${filters.search ?? ''}`;
+  const cached = await redisCache.getJson<Project[]>(cacheKey);
+  if (cached) return cached;
+
   const where: Record<string, unknown> = {};
   if (filters.status) {
     where.status = filters.status;
@@ -36,10 +43,12 @@ export async function listProjects(filters: { status?: ProjectStatus; search?: s
       { name: { [Op.iLike]: `%${filters.search}%` } },
     ];
   }
-  return Project.findAll({
+  const rows = await Project.findAll({
     where,
     order: [['cost_center_code', 'ASC']],
   });
+  await redisCache.setJson(cacheKey, rows, 120);
+  return rows;
 }
 
 export async function getProjectById(projectId: number) {
@@ -62,6 +71,7 @@ export async function updateProject(
     project.status = input.status;
   }
   await project.save();
+  await redisCache.invalidatePrefix('projects:');
   return project;
 }
 
@@ -70,11 +80,18 @@ export async function createExpenseCategory(name: string) {
   if (existing) {
     throw AppError.conflict(ErrorCodes.DUPLICATE_RECORD, `بند المصروف "${name}" مسجل مسبقًا`);
   }
-  return ExpenseCategory.create({ name, is_active: true });
+  const cat = await ExpenseCategory.create({ name, is_active: true });
+  await redisCache.invalidatePrefix('expense_categories:');
+  return cat;
 }
 
 export async function listExpenseCategories() {
-  return ExpenseCategory.findAll({ order: [['name', 'ASC']] });
+  const cacheKey = 'expense_categories:list';
+  const cached = await redisCache.getJson<ExpenseCategory[]>(cacheKey);
+  if (cached) return cached;
+  const rows = await ExpenseCategory.findAll({ order: [['name', 'ASC']] });
+  await redisCache.setJson(cacheKey, rows, 120);
+  return rows;
 }
 
 export async function updateExpenseCategory(

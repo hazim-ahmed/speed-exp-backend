@@ -1,6 +1,7 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'core/api_client.dart';
 import 'core/auth_controller.dart';
@@ -37,8 +38,8 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
   late final ApiService _apiService;
   late final AuthController _authController;
   late final List<AppDestination> _destinations;
-
-  int _selectedIndex = 0;
+  late final List<String> _routePaths;
+  late final GoRouter _router;
 
   @override
   void initState() {
@@ -47,6 +48,17 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
     _apiClient = widget.apiClient ?? ApiClient();
     _apiService = ApiService(client: _apiClient);
     _authController = AuthController(apiService: _apiService);
+
+    _routePaths = const [
+      '/journal',
+      '/vouchers',
+      '/custody',
+      '/projects',
+      '/contractors',
+      '/banks',
+      '/cheques',
+      '/reports',
+    ];
 
     _destinations = [
       AppDestination(
@@ -107,11 +119,79 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
       ),
     ];
 
+    _router = GoRouter(
+      initialLocation: '/journal',
+      refreshListenable: _authController,
+      redirect: (context, state) {
+        if (_authController.isInitializing) return null;
+        final path = state.uri.path;
+        final isLoggedIn = _authController.isAuthenticated;
+
+        if (!isLoggedIn) {
+          return path == '/login' ? null : '/login';
+        }
+        if (path == '/login' || path == '/') {
+          return '/journal';
+        }
+        return null;
+      },
+      routes: [
+        GoRoute(
+          path: '/login',
+          builder: (context, state) {
+            if (_authController.isInitializing) {
+              return const Scaffold(
+                body: LoadingView(message: 'جاري التحقق من الجلسة...'),
+              );
+            }
+            return LoginScreen(authController: _authController);
+          },
+        ),
+        ShellRoute(
+          builder: (context, state, child) {
+            if (_authController.isInitializing) {
+              return const Scaffold(
+                body: LoadingView(message: 'جاري التحقق من الجلسة...'),
+              );
+            }
+            final user = _authController.currentUser;
+            if (user == null) {
+              return LoginScreen(authController: _authController);
+            }
+            final idx = _routePaths.indexWhere(
+              (p) => state.uri.path.startsWith(p),
+            );
+            final selectedIndex = idx >= 0 ? idx : 0;
+
+            return AppShell(
+              destinations: _destinations,
+              selectedIndex: selectedIndex,
+              onSelect: (index) {
+                context.go(_routePaths[index]);
+              },
+              currentUser: user,
+              onLogout: () async {
+                await _authController.logout();
+              },
+            );
+          },
+          routes: List.generate(
+            _routePaths.length,
+            (i) => GoRoute(
+              path: _routePaths[i],
+              builder: (context, state) => _destinations[i].builder(context),
+            ),
+          ),
+        ),
+      ],
+    );
+
     _authController.initialize();
   }
 
   @override
   void dispose() {
+    _router.dispose();
     _authController.dispose();
     if (_ownsApiClient) {
       _apiClient.dispose();
@@ -121,57 +201,23 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return MaterialApp.router(
       title: AppConfig.appTitle,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       locale: const Locale('ar'),
-      supportedLocales: const [
-        Locale('ar'),
-        Locale('en'),
-      ],
+      supportedLocales: const [Locale('ar')],
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
       ],
+      routerConfig: _router,
       builder: (context, child) {
         return Directionality(
           textDirection: TextDirection.rtl,
           child: child ?? const SizedBox.shrink(),
         );
       },
-      home: AnimatedBuilder(
-        animation: _authController,
-        builder: (context, _) {
-          if (_authController.isInitializing) {
-            return const Scaffold(
-              body: LoadingView(message: 'جاري التحقق من الجلسة...'),
-            );
-          }
-
-          final user = _authController.currentUser;
-          if (user == null) {
-            return LoginScreen(authController: _authController);
-          }
-
-          return AppShell(
-            destinations: _destinations,
-            selectedIndex: _selectedIndex,
-            onSelect: (index) {
-              setState(() {
-                _selectedIndex = index;
-              });
-            },
-            currentUser: user,
-            onLogout: () async {
-              setState(() {
-                _selectedIndex = 0;
-              });
-              await _authController.logout();
-            },
-          );
-        },
-      ),
     );
   }
 }

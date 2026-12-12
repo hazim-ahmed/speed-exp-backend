@@ -23,6 +23,7 @@ export interface AppConfig {
     dir: string;
     maxUploadBytes: number;
   };
+  redisUrl?: string;
   chromiumPath?: string;
 }
 
@@ -54,6 +55,7 @@ export function loadConfig(): AppConfig {
       dir: path.resolve(process.cwd(), process.env.STORAGE_DIR || './storage/attachments'),
       maxUploadBytes: Number(process.env.MAX_UPLOAD_BYTES || 10 * 1024 * 1024),
     },
+    redisUrl: process.env.REDIS_URL || undefined,
     chromiumPath: process.env.CHROMIUM_PATH || undefined,
   };
 }

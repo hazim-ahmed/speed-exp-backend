@@ -69,6 +69,90 @@ export async function lockUserCustodyAndGetBalance(
   return { custody, balance };
 }
 
+/**
+ * Validates that an outflow of `amount` on `effectiveDate` will not:
+ * 1) precede `custody.opened_on`, or
+ * 2) cause the chronological running balance to drop below 0 on `effectiveDate`
+ *    or any subsequent date.
+ *
+ * Ordering rule (matches `getCustodyStatement`):
+ * Movements are ordered by `effective_date ASC, id ASC`. A new movement on
+ * `effectiveDate` is placed after all existing movements on `effectiveDate`
+ * and before any movements with `effective_date > effectiveDate`.
+ */
+export async function assertCustodyOutflowAllowed(
+  custody: CashCustody,
+  amount: Decimal,
+  effectiveDate: string,
+  transaction: Transaction,
+): Promise<void> {
+  if (effectiveDate < custody.opened_on) {
+    throw AppError.conflict(
+      ErrorCodes.INSUFFICIENT_CUSTODY_BALANCE,
+      `لا يمكن تأكيد صرف بتاريخ (${effectiveDate}) يسبق تاريخ افتتاح العهدة (${custody.opened_on})`,
+      {
+        effectiveDate,
+        openedOn: custody.opened_on,
+        requestedAmount: formatMoney(amount),
+      },
+    );
+  }
+
+  const movements = await CashMovement.findAll({
+    where: { custody_id: custody.id },
+    order: [
+      ['effective_date', 'ASC'],
+      ['id', 'ASC'],
+    ],
+    transaction,
+  });
+
+  const throwDeficit = (deficitDate: string, running: Decimal): never => {
+    const deficit = formatMoney(running.abs());
+    throw AppError.conflict(
+      ErrorCodes.INSUFFICIENT_CUSTODY_BALANCE,
+      `لا يمكن تأكيد الصرف لأن رصيد العهدة يصبح سالبًا بمقدار ${deficit} ريال بتاريخ ${deficitDate}`,
+      {
+        deficitDate,
+        deficitAmount: deficit,
+        requestedAmount: formatMoney(amount),
+        effectiveDate,
+      },
+    );
+  };
+
+  let running = new Decimal(0);
+  let outflowApplied = false;
+
+  for (const m of movements) {
+    if (!outflowApplied && m.effective_date > effectiveDate) {
+      running = running.minus(amount);
+      outflowApplied = true;
+      if (running.lessThan(0)) {
+        throwDeficit(effectiveDate, running);
+      }
+    }
+
+    const amt = toDecimal(m.amount);
+    if (m.movement_type === 'opening' || m.movement_type === 'inflow') {
+      running = running.plus(amt);
+    } else if (m.movement_type === 'outflow') {
+      running = running.minus(amt);
+    }
+
+    if (outflowApplied && running.lessThan(0)) {
+      throwDeficit(m.effective_date, running);
+    }
+  }
+
+  if (!outflowApplied) {
+    running = running.minus(amount);
+    if (running.lessThan(0)) {
+      throwDeficit(effectiveDate, running);
+    }
+  }
+}
+
 export async function createCustody(input: {
   holderUserId: number;
   name: string;

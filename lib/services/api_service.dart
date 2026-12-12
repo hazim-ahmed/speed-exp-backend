@@ -632,4 +632,38 @@ class ApiService {
     );
     return ProjectPnlReport.fromJson(asJsonMap(res['data']) ?? const {});
   }
+
+  Future<DownloadedFile> downloadProjectPnlExcel(
+    int projectId, {
+    String? asOfDate,
+  }) {
+    return client.downloadBytes(
+      '/reports/projects/$projectId/pnl/excel',
+      queryParameters: {
+        if (asOfDate != null && asOfDate.isNotEmpty) 'asOfDate': asOfDate,
+      },
+    );
+  }
+
+  Future<DownloadedFile> downloadExpensesExcel({
+    String? fromDate,
+    String? toDate,
+    int? projectId,
+    int? expenseCategoryId,
+    String? paymentMethod,
+    bool? generalOnly,
+  }) {
+    return client.downloadBytes(
+      '/reports/expenses/excel',
+      queryParameters: {
+        if (fromDate != null && fromDate.isNotEmpty) 'fromDate': fromDate,
+        if (toDate != null && toDate.isNotEmpty) 'toDate': toDate,
+        'projectId': ?projectId,
+        'expenseCategoryId': ?expenseCategoryId,
+        if (paymentMethod != null && paymentMethod.isNotEmpty)
+          'paymentMethod': paymentMethod,
+        if (generalOnly == true) 'generalOnly': 'true',
+      },
+    );
+  }
 }

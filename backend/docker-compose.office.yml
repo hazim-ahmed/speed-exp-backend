@@ -20,6 +20,17 @@ services:
       timeout: 5s
       retries: 10
 
+  redis_office:
+    image: redis:7-alpine
+    container_name: speed-exp-redis-office
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
   backend_office:
     build:
       context: .
@@ -28,6 +39,8 @@ services:
     restart: unless-stopped
     depends_on:
       postgres_office:
+        condition: service_healthy
+      redis_office:
         condition: service_healthy
     env_file:
       - path: .env.office

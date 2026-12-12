@@ -118,6 +118,21 @@ class _DailyJournalScreenState extends State<DailyJournalScreen> {
     );
   }
 
+  Future<void> _openExpensesExcelDialog() async {
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => _ExpensesExcelExportDialog(
+        apiService: widget.apiService,
+        projects: _projects,
+        initialFromDate: _useDateRange ? _fromDate : _selectedDate,
+        initialToDate: _useDateRange ? _toDate : _selectedDate,
+        initialProjectId: _selectedProjectId,
+        initialPaymentMethod: _selectedPaymentMethod,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -218,10 +233,21 @@ class _DailyJournalScreenState extends State<DailyJournalScreen> {
             ),
           ],
         ),
-        OutlinedButton.icon(
-          onPressed: _isLoading ? null : _loadJournal,
-          icon: const Icon(Icons.refresh_rounded, size: 18),
-          label: const Text('تحديث'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton.tonalIcon(
+              onPressed: _openExpensesExcelDialog,
+              icon: const Icon(Icons.table_view_outlined, size: 18),
+              label: const Text('تصدير Excel للمصروفات'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _isLoading ? null : _loadJournal,
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text('تحديث'),
+            ),
+          ],
         ),
       ],
     );
@@ -944,6 +970,298 @@ class _VoucherQuickPreviewDialogState
           ),
         ],
       ),
+    );
+  }
+}
+
+class _ExpensesExcelExportDialog extends StatefulWidget {
+  const _ExpensesExcelExportDialog({
+    required this.apiService,
+    required this.projects,
+    this.initialFromDate,
+    this.initialToDate,
+    this.initialProjectId,
+    this.initialPaymentMethod,
+  });
+
+  final ApiService apiService;
+  final List<ProjectModel> projects;
+  final String? initialFromDate;
+  final String? initialToDate;
+  final int? initialProjectId;
+  final String? initialPaymentMethod;
+
+  @override
+  State<_ExpensesExcelExportDialog> createState() =>
+      _ExpensesExcelExportDialogState();
+}
+
+class _ExpensesExcelExportDialogState
+    extends State<_ExpensesExcelExportDialog> {
+  String? _fromDate;
+  String? _toDate;
+  int? _projectId;
+  int? _expenseCategoryId;
+  String? _paymentMethod;
+  bool _generalOnly = false;
+
+  List<ExpenseCategoryModel> _categories = const [];
+  bool _loadingCategories = true;
+  bool _isExporting = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _fromDate = widget.initialFromDate;
+    _toDate = widget.initialToDate;
+    _projectId = widget.initialProjectId;
+    _paymentMethod = widget.initialPaymentMethod;
+    _loadCategories();
+  }
+
+  Future<void> _loadCategories() async {
+    try {
+      final list = await widget.apiService.listExpenseCategories();
+      if (!mounted) return;
+      setState(() {
+        _categories = list;
+        _loadingCategories = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadingCategories = false);
+    }
+  }
+
+  Future<void> _export() async {
+    if (_isExporting) return;
+    setState(() {
+      _isExporting = true;
+      _error = null;
+    });
+    try {
+      final file = await widget.apiService.downloadExpensesExcel(
+        fromDate: _fromDate,
+        toDate: _toDate,
+        projectId: _generalOnly ? null : _projectId,
+        expenseCategoryId: _expenseCategoryId,
+        paymentMethod: _paymentMethod,
+        generalOnly: _generalOnly ? true : null,
+      );
+      if (!mounted) return;
+      final rawName = file.filename?.trim();
+      final filename = (rawName != null && rawName.isNotEmpty)
+          ? rawName
+          : 'expenses_report.xlsx';
+      if (!WebFileHelper.isSupported) {
+        Navigator.of(context).pop();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'تم تجهيز ملف Excel ($filename). التنزيل المباشر متاح على متصفح الويب.',
+            ),
+          ),
+        );
+        return;
+      }
+      WebFileHelper.downloadBytes(
+        file.bytes,
+        filename: filename,
+        mimeType: file.contentType.isNotEmpty
+            ? file.contentType
+            : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تم تصدير تقرير المصروفات بنجاح: $filename')),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.message;
+        _isExporting = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'تعذر تصدير تقرير المصروفات: $e';
+        _isExporting = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('تصدير تقرير المصروفات (Excel)'),
+      content: SizedBox(
+        width: 500,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'اختر نطاق التصفية لتصدير المصروفات المؤكدة إلى ملف Excel (.xlsx).',
+                style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
+              ),
+              const SizedBox(height: 12),
+              if (_error != null) ...[
+                ErrorBanner(
+                  message: _error!,
+                  onDismiss: () => setState(() => _error = null),
+                ),
+                const SizedBox(height: 12),
+              ],
+              Row(
+                children: [
+                  Expanded(
+                    child: DateField(
+                      label: 'من تاريخ',
+                      value: _fromDate,
+                      allowClear: true,
+                      enabled: !_isExporting,
+                      onChanged: (v) => setState(() => _fromDate = v),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: DateField(
+                      label: 'إلى تاريخ',
+                      value: _toDate,
+                      allowClear: true,
+                      enabled: !_isExporting,
+                      onChanged: (v) => setState(() => _toDate = v),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _generalOnly,
+                onChanged: _isExporting
+                    ? null
+                    : (v) {
+                        setState(() {
+                          _generalOnly = v ?? false;
+                          if (_generalOnly) {
+                            _projectId = null;
+                          }
+                        });
+                      },
+                title: const Text(
+                  'مصاريف المكتب العامة فقط (غير مرتبطة بمشروع)',
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                ),
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<int?>(
+                initialValue: _generalOnly ? null : _projectId,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'المشروع / مركز التكلفة',
+                ),
+                items: [
+                  const DropdownMenuItem<int?>(
+                    value: null,
+                    child: Text('جميع المشاريع'),
+                  ),
+                  ...widget.projects.map(
+                    (p) => DropdownMenuItem<int?>(
+                      value: p.id,
+                      child: Text(
+                        p.displayName,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ],
+                onChanged: (_isExporting || _generalOnly)
+                    ? null
+                    : (v) => setState(() => _projectId = v),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<int?>(
+                initialValue: _expenseCategoryId,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: _loadingCategories
+                      ? 'بند المصروف (جاري التحميل...)'
+                      : 'بند المصروف (اختياري)',
+                ),
+                items: [
+                  const DropdownMenuItem<int?>(
+                    value: null,
+                    child: Text('جميع بنود المصروف'),
+                  ),
+                  ..._categories.map(
+                    (c) => DropdownMenuItem<int?>(
+                      value: c.id,
+                      child: Text(
+                        c.name,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ],
+                onChanged: (_isExporting || _loadingCategories)
+                    ? null
+                    : (v) => setState(() => _expenseCategoryId = v),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String?>(
+                initialValue: _paymentMethod,
+                decoration: const InputDecoration(
+                  labelText: 'طريقة الدفع (اختياري)',
+                ),
+                items: const [
+                  DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text('جميع طرق الدفع'),
+                  ),
+                  DropdownMenuItem<String?>(
+                    value: 'cash',
+                    child: Text('نقدي (عهدة)'),
+                  ),
+                  DropdownMenuItem<String?>(
+                    value: 'bank_transfer',
+                    child: Text('تحويل بنكي'),
+                  ),
+                  DropdownMenuItem<String?>(
+                    value: 'cheque',
+                    child: Text('شيك'),
+                  ),
+                ],
+                onChanged: _isExporting
+                    ? null
+                    : (v) => setState(() => _paymentMethod = v),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _isExporting ? null : () => Navigator.of(context).pop(),
+          child: const Text('إلغاء'),
+        ),
+        FilledButton.icon(
+          onPressed: _isExporting ? null : _export,
+          icon: _isExporting
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Icon(Icons.download_rounded, size: 18),
+          label: Text(_isExporting ? 'جاري التصدير...' : 'تصدير Excel'),
+        ),
+      ],
     );
   }
 }

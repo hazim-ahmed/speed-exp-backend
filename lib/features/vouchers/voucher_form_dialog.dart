@@ -75,6 +75,19 @@ class _PickedAttachment {
 
 class _VoucherFormDialogState extends State<VoucherFormDialog> {
   final _formKey = GlobalKey<FormState>();
+  final _scrollController = ScrollController();
+
+  final _partyNameKey = GlobalKey();
+  final _amountKey = GlobalKey();
+  final _bankRefKey = GlobalKey();
+  final _chequeNoKey = GlobalKey();
+
+  final _partyNameFocus = FocusNode();
+  final _amountFocus = FocusNode();
+  final _bankRefFocus = FocusNode();
+  final _chequeNoFocus = FocusNode();
+
+  bool _submittedOnce = false;
 
   late String _direction;
   late String _purpose;
@@ -163,6 +176,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       _purpose = 'contractor_payment';
       _paymentMethod = 'cash';
       _voucherDate = AppFormatters.todayIso();
+      _bankExecutionDate = AppFormatters.todayIso();
       _lines.add(_DraftLineState());
     }
   }
@@ -266,6 +280,11 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
 
   @override
   void dispose() {
+    _scrollController.dispose();
+    _partyNameFocus.dispose();
+    _amountFocus.dispose();
+    _bankRefFocus.dispose();
+    _chequeNoFocus.dispose();
     _partyNameController.dispose();
     _amountController.dispose();
     _descriptionController.dispose();
@@ -370,11 +389,55 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
     }
   }
 
+  void _focusAndScrollTo(GlobalKey key, [FocusNode? focusNode]) {
+    focusNode?.requestFocus();
+    final ctx = key.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+        alignment: 0.15,
+      );
+    }
+  }
+
+  void _scrollToTop() {
+    if (_scrollController.hasClients) {
+      _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+      );
+    }
+  }
+
   Future<void> _saveDraft() async {
     if (_isSaving) return;
-    setState(() => _errorMessage = null);
+    setState(() {
+      _submittedOnce = true;
+      _errorMessage = null;
+    });
 
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      setState(() {
+        _errorMessage = 'يرجى مراجعة الحقول المطلوبة المميزة باللون الأحمر.';
+      });
+      if (_partyNameController.text.trim().isEmpty) {
+        _focusAndScrollTo(_partyNameKey, _partyNameFocus);
+      } else if (!_autoSumLines && !MoneyMath.isPositive(_amountController.text.trim())) {
+        _focusAndScrollTo(_amountKey, _amountFocus);
+      } else if (_paymentMethod == 'bank_transfer' &&
+          _bankReferenceController.text.trim().isEmpty) {
+        _focusAndScrollTo(_bankRefKey, _bankRefFocus);
+      } else if (_paymentMethod == 'cheque' &&
+          _chequeNoController.text.trim().isEmpty) {
+        _focusAndScrollTo(_chequeNoKey, _chequeNoFocus);
+      } else {
+        _scrollToTop();
+      }
+      return;
+    }
 
     if (_autoSumLines) {
       _syncAmountFromLines();
@@ -587,9 +650,13 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
             // Form Body
             Flexible(
               child: SingleChildScrollView(
+                controller: _scrollController,
                 padding: const EdgeInsets.all(20),
                 child: Form(
                   key: _formKey,
+                  autovalidateMode: _submittedOnce
+                      ? AutovalidateMode.onUserInteraction
+                      : AutovalidateMode.disabled,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -704,9 +771,11 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                         crossAxisAlignment: WrapCrossAlignment.start,
                         children: [
                           SizedBox(
+                            key: _partyNameKey,
                             width: 280,
                             child: TextFormField(
                               controller: _partyNameController,
+                              focusNode: _partyNameFocus,
                               enabled: !_isSaving,
                               decoration: const InputDecoration(
                                 labelText: 'اسم الطرف (المستفيد / الدافع) *',
@@ -718,9 +787,11 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                             ),
                           ),
                           SizedBox(
+                            key: _amountKey,
                             width: 220,
                             child: TextFormField(
                               controller: _amountController,
+                              focusNode: _amountFocus,
                               enabled: !_isSaving && !_autoSumLines,
                               textDirection: TextDirection.ltr,
                               keyboardType:

@@ -26,45 +26,61 @@ class ErrorBanner extends StatelessWidget {
           color: AppTheme.negativeColor.withValues(alpha: 0.35),
         ),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
-            Icons.error_outline_rounded,
-            color: AppTheme.negativeColor,
-            size: 22,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              message,
-              style: const TextStyle(
-                color: AppTheme.negativeColor,
-                fontWeight: FontWeight.w600,
-                fontSize: 13.5,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(top: 2),
+                child: Icon(
+                  Icons.error_outline_rounded,
+                  color: AppTheme.negativeColor,
+                  size: 20,
+                ),
               ),
-            ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  message,
+                  style: const TextStyle(
+                    color: AppTheme.negativeColor,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13.5,
+                  ),
+                ),
+              ),
+              if (onDismiss != null)
+                IconButton(
+                  tooltip: 'إغلاق',
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                  onPressed: onDismiss,
+                  icon: const Icon(
+                    Icons.close,
+                    size: 18,
+                    color: AppTheme.negativeColor,
+                  ),
+                ),
+            ],
           ),
           if (onRetry != null) ...[
-            const SizedBox(width: 8),
-            TextButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh, size: 18),
-              label: const Text('إعادة المحاولة'),
-              style: TextButton.styleFrom(
-                foregroundColor: AppTheme.negativeColor,
+            const SizedBox(height: 6),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: TextButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh, size: 18),
+                label: const Text('إعادة المحاولة'),
+                style: TextButton.styleFrom(
+                  foregroundColor: AppTheme.negativeColor,
+                  visualDensity: VisualDensity.compact,
+                ),
               ),
             ),
           ],
-          if (onDismiss != null)
-            IconButton(
-              tooltip: 'إغلاق',
-              onPressed: onDismiss,
-              icon: const Icon(
-                Icons.close,
-                size: 18,
-                color: AppTheme.negativeColor,
-              ),
-            ),
         ],
       ),
     );
