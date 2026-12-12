@@ -6,7 +6,7 @@ class AppConfig {
   /// `--dart-define=API_BASE_URL=https://api.example.com/api/v1`
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://localhost:3000/api/v1',
+    defaultValue: 'https://speed-exp-backend.onrender.com/api/v1',
   );
 
   static const String tokenStorageKey = 'speed_exp_jwt_token';
