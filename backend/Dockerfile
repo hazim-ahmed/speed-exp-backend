@@ -27,4 +27,4 @@ RUN mkdir -p /app/storage/attachments
 
 EXPOSE 3000
 
-CMD ["sh", "-c", "npm run migrate && npm run start"]
+CMD ["sh", "-c", "npm run migrate && if [ -n \"$ADMIN_PASSWORD\" ]; then npm run seed:admin || echo 'Admin seed skipped'; fi && npm run start"]
