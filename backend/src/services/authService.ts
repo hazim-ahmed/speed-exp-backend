@@ -62,3 +62,26 @@ export async function getCurrentUserProfile(userId: number) {
   }
   return user;
 }
+
+export async function changePassword(
+  userId: number,
+  currentPassword: string,
+  newPassword: string,
+): Promise<void> {
+  const user = await User.findByPk(userId);
+  if (!user) {
+    throw AppError.notFound('المستخدم غير موجود');
+  }
+
+  const valid = await bcrypt.compare(currentPassword, user.password_hash);
+  if (!valid) {
+    throw new AppError(
+      400,
+      ErrorCodes.INVALID_CREDENTIALS,
+      'كلمة المرور الحالية غير صحيحة',
+    );
+  }
+
+  user.password_hash = await bcrypt.hash(newPassword, 12);
+  await user.save();
+}

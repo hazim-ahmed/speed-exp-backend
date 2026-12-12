@@ -38,6 +38,19 @@ class ApiService {
     return UserProfileModel.fromJson(asJsonMap(res['data']) ?? const {});
   }
 
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    await client.post(
+      '/auth/change-password',
+      body: {
+        'currentPassword': currentPassword,
+        'newPassword': newPassword,
+      },
+    );
+  }
+
   // ===========================================================================
   // Projects (Cost Centers), Revenues & Costs
   // ===========================================================================

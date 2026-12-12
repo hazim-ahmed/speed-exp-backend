@@ -15,6 +15,7 @@ import 'features/custody/custody_screen.dart';
 import 'features/journal/daily_journal_screen.dart';
 import 'features/projects/projects_screen.dart';
 import 'features/reports/project_pnl_screen.dart';
+import 'features/settings/settings_screen.dart';
 import 'features/vouchers/vouchers_screen.dart';
 import 'services/api_service.dart';
 import 'widgets/app_shell.dart';
@@ -58,6 +59,7 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
       '/banks',
       '/cheques',
       '/reports',
+      '/settings',
     ];
 
     _destinations = [
@@ -116,6 +118,16 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
         icon: Icons.analytics_outlined,
         selectedIcon: Icons.analytics_rounded,
         builder: (_) => ProjectPnlScreen(apiService: _apiService),
+      ),
+      AppDestination(
+        id: 'settings',
+        label: 'الإعدادات',
+        icon: Icons.settings_outlined,
+        selectedIcon: Icons.settings_rounded,
+        builder: (_) => SettingsScreen(
+          apiService: _apiService,
+          authController: _authController,
+        ),
       ),
     ];
 

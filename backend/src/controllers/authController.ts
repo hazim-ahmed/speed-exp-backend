@@ -10,3 +10,12 @@ export async function me(req: Request, res: Response): Promise<void> {
   const user = await authService.getCurrentUserProfile(req.user!.id);
   res.json({ success: true, data: user });
 }
+
+export async function changePassword(req: Request, res: Response): Promise<void> {
+  await authService.changePassword(
+    req.user!.id,
+    req.body.currentPassword,
+    req.body.newPassword,
+  );
+  res.json({ success: true, message: 'تم تغيير كلمة المرور بنجاح' });
+}
