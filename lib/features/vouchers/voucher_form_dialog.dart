@@ -513,10 +513,11 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
               : l.projectId,
           contractorAccountId:
               _purpose == 'contractor_payment' ? l.contractorAccountId : null,
-          expenseCategoryId:
-              (_purpose == 'direct_expense' || _purpose == 'other')
-                  ? l.expenseCategoryId
-                  : null,
+          expenseCategoryId: (_purpose == 'direct_expense' ||
+                  _purpose == 'contractor_payment' ||
+                  _purpose == 'other')
+              ? l.expenseCategoryId
+              : null,
           costEntryId: _purpose == 'direct_expense' ? l.costEntryId : null,
           revenueEntryId:
               _purpose == 'client_receipt' ? l.revenueEntryId : null,
@@ -1364,7 +1365,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                                 : null,
                             isExpanded: true,
                             decoration: const InputDecoration(
-                              labelText: 'حساب المشروع للمقاول *',
+                              labelText: 'حساب المشروع / البند للمقاول *',
                             ),
                             items: (contractorDetail?.projectAccounts ??
                                     const <ContractorAccountStatement>[])
@@ -1372,7 +1373,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                                   (a) => DropdownMenuItem<int?>(
                                     value: a.accountId,
                                     child: Text(
-                                      '${a.costCenterCode} - ${a.projectName} (المتاح: ${AppFormatters.formatMoney(a.availableToPay)})',
+                                      '${a.costCenterCode} - ${a.projectName} • ${a.expenseCategoryName ?? a.workDescription} (المتاح: ${AppFormatters.formatMoney(a.availableToPay)})',
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
@@ -1387,6 +1388,8 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                                     setState(() {
                                       line.contractorAccountId = accId;
                                       line.projectId = acc?.projectId;
+                                      line.expenseCategoryId =
+                                          acc?.expenseCategoryId;
                                       if (acc != null) {
                                         _accountStatementCache[acc.accountId] =
                                             acc;
@@ -1394,6 +1397,38 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                                     });
                                   },
                           ),
+                  ),
+                  SizedBox(
+                    width: 210,
+                    child: DropdownButtonFormField<int?>(
+                      initialValue: widget.expenseCategories.any(
+                                (c) => c.id == line.expenseCategoryId,
+                              )
+                          ? line.expenseCategoryId
+                          : null,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'البند / تصنيف المصروف',
+                      ),
+                      items: [
+                        const DropdownMenuItem<int?>(
+                          value: null,
+                          child: Text('تلقائي من العقد / بدون تصنيف'),
+                        ),
+                        ...widget.expenseCategories.map(
+                          (cat) => DropdownMenuItem<int?>(
+                            value: cat.id,
+                            child: Text(
+                              cat.name,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ],
+                      onChanged: _isSaving
+                          ? null
+                          : (v) => setState(() => line.expenseCategoryId = v),
+                    ),
                   ),
                 ],
               ),

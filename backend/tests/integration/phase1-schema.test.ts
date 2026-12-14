@@ -4,6 +4,7 @@ import { sequelize } from '../../src/config/database';
 import {
   Contractor,
   ContractorProjectAccount,
+  ExpenseCategory,
   Project,
 } from '../../src/models';
 import { ensureTestDbReady, resetTestData, seedTestAdmin } from '../helpers/testDb';
@@ -19,7 +20,7 @@ describe('Phase 1: Database Schema, Migrations & Constraints', () => {
 
   it('registers all migrations in sequelize_meta and enforces project cost_center_code uniqueness', async () => {
     const [metaRows] = await sequelize.query('SELECT name FROM sequelize_meta ORDER BY name');
-    expect((metaRows as Array<{ name: string }>).length).toBe(6);
+    expect((metaRows as Array<{ name: string }>).length).toBe(7);
 
     const p1 = await Project.create({
       cost_center_code: '111',
@@ -67,6 +68,41 @@ describe('Phase 1: Database Schema, Migrations & Constraints', () => {
         original_agreed_amount: '15000.00',
         agreed_on: '2026-01-06',
         work_description: 'اتفاق مكرر',
+      }),
+    ).rejects.toThrow(UniqueConstraintError);
+
+    // Separate agreements per expense category in the same project are allowed
+    const catPlaster = await ExpenseCategory.create({ name: 'أعمال لياسة' });
+    const catTile = await ExpenseCategory.create({ name: 'أعمال بلاط' });
+
+    const accPlaster = await ContractorProjectAccount.create({
+      contractor_id: contractor.id,
+      project_id: project.id,
+      expense_category_id: catPlaster.id,
+      original_agreed_amount: '20000.00',
+      agreed_on: '2026-01-07',
+      work_description: 'عقد لياسة منفصل',
+    });
+    const accTile = await ContractorProjectAccount.create({
+      contractor_id: contractor.id,
+      project_id: project.id,
+      expense_category_id: catTile.id,
+      original_agreed_amount: '25000.00',
+      agreed_on: '2026-01-08',
+      work_description: 'عقد بلاط منفصل',
+    });
+    expect(accPlaster.expense_category_id).toBe(catPlaster.id);
+    expect(accTile.expense_category_id).toBe(catTile.id);
+
+    // Duplicate on the exact same (contractor, project, category) is still blocked
+    await expect(
+      ContractorProjectAccount.create({
+        contractor_id: contractor.id,
+        project_id: project.id,
+        expense_category_id: catPlaster.id,
+        original_agreed_amount: '10000.00',
+        agreed_on: '2026-01-09',
+        work_description: 'عقد لياسة مكرر',
       }),
     ).rejects.toThrow(UniqueConstraintError);
   });

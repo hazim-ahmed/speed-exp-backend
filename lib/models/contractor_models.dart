@@ -38,7 +38,9 @@ class ContractorProjectAccountModel {
     required this.id,
     required this.contractorId,
     required this.projectId,
+    this.expenseCategoryId,
     required this.originalAgreedAmount,
+    this.openingPaidAmount = '0.00',
     required this.agreedOn,
     required this.workDescription,
     this.agreementReference,
@@ -50,7 +52,9 @@ class ContractorProjectAccountModel {
   final int id;
   final int contractorId;
   final int projectId;
+  final int? expenseCategoryId;
   final String originalAgreedAmount;
+  final String openingPaidAmount;
   final String agreedOn;
   final String workDescription;
   final String? agreementReference;
@@ -63,8 +67,14 @@ class ContractorProjectAccountModel {
       id: parseInt(json['id']),
       contractorId: parseInt(json['contractor_id'] ?? json['contractorId']),
       projectId: parseInt(json['project_id'] ?? json['projectId']),
+      expenseCategoryId: parseNullableInt(
+        json['expense_category_id'] ?? json['expenseCategoryId'],
+      ),
       originalAgreedAmount: parseMoneyString(
         json['original_agreed_amount'] ?? json['originalAgreedAmount'],
+      ),
+      openingPaidAmount: parseMoneyString(
+        json['opening_paid_amount'] ?? json['openingPaidAmount'] ?? '0.00',
       ),
       agreedOn: parseString(json['agreed_on'] ?? json['agreedOn']),
       workDescription:
@@ -128,11 +138,14 @@ class ContractorAccountStatement {
     required this.projectId,
     required this.costCenterCode,
     required this.projectName,
+    this.expenseCategoryId,
+    this.expenseCategoryName,
     required this.agreedOn,
     required this.workDescription,
     this.agreementReference,
     required this.status,
     required this.originalAgreedAmount,
+    this.openingPaidAmount = '0.00',
     required this.totalIncreases,
     required this.totalDecreases,
     required this.currentAgreedAmount,
@@ -154,11 +167,14 @@ class ContractorAccountStatement {
   final int projectId;
   final String costCenterCode;
   final String projectName;
+  final int? expenseCategoryId;
+  final String? expenseCategoryName;
   final String agreedOn;
   final String workDescription;
   final String? agreementReference;
   final String status;
   final String originalAgreedAmount;
+  final String openingPaidAmount;
   final String totalIncreases;
   final String totalDecreases;
   final String currentAgreedAmount;
@@ -181,11 +197,15 @@ class ContractorAccountStatement {
       projectId: parseInt(json['projectId']),
       costCenterCode: parseString(json['costCenterCode']),
       projectName: parseString(json['projectName']),
+      expenseCategoryId: parseNullableInt(json['expenseCategoryId']),
+      expenseCategoryName: parseNullableString(json['expenseCategoryName']),
       agreedOn: parseString(json['agreedOn']),
       workDescription: parseString(json['workDescription']),
       agreementReference: parseNullableString(json['agreementReference']),
       status: parseString(json['status'], 'active'),
       originalAgreedAmount: parseMoneyString(json['originalAgreedAmount']),
+      openingPaidAmount:
+          parseMoneyString(json['openingPaidAmount'] ?? '0.00'),
       totalIncreases: parseMoneyString(json['totalIncreases']),
       totalDecreases: parseMoneyString(json['totalDecreases']),
       currentAgreedAmount: parseMoneyString(json['currentAgreedAmount']),

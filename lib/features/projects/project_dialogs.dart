@@ -768,7 +768,7 @@ class _ProjectCostEntryDialogState extends State<_ProjectCostEntryDialog> {
                             (c) => DropdownMenuItem<int>(
                               value: c.accountId,
                               child: Text(
-                                '${c.contractorName} — ${c.workDescription} (اتفاق: ${AppFormatters.formatMoney(c.currentAgreedAmount)})',
+                                '${c.contractorName} — ${c.expenseCategoryName != null ? "[${c.expenseCategoryName}] " : ""}${c.workDescription} (اتفاق: ${AppFormatters.formatMoney(c.currentAgreedAmount)})',
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),

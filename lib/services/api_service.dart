@@ -261,7 +261,10 @@ class ApiService {
   Future<ContractorProjectAccountModel> createContractorAccount({
     required int contractorId,
     required int projectId,
+    int? expenseCategoryId,
     required String originalAgreedAmount,
+    String? openingPaidAmount,
+    String? openingPaidNote,
     required String agreedOn,
     required String workDescription,
     String? agreementReference,
@@ -271,7 +274,12 @@ class ApiService {
       body: {
         'contractorId': contractorId,
         'projectId': projectId,
+        'expenseCategoryId': ?expenseCategoryId,
         'originalAgreedAmount': originalAgreedAmount.trim(),
+        if (openingPaidAmount != null && openingPaidAmount.trim().isNotEmpty)
+          'openingPaidAmount': openingPaidAmount.trim(),
+        if (openingPaidNote != null && openingPaidNote.trim().isNotEmpty)
+          'openingPaidNote': openingPaidNote.trim(),
         'agreedOn': agreedOn.trim(),
         'workDescription': workDescription.trim(),
         if (agreementReference != null && agreementReference.trim().isNotEmpty)

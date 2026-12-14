@@ -17,6 +17,7 @@ export const updateContractorSchema = z.object({
 export const createContractorAccountSchema = z.object({
   contractorId: z.number().int().positive('معرف المقاول مطلوب'),
   projectId: z.number().int().positive('معرف المشروع مطلوب'),
+  expenseCategoryId: z.number().int().positive().optional().nullable(),
   originalAgreedAmount: nonNegativeMoneySchema,
   openingPaidAmount: nonNegativeMoneySchema.optional(),
   openingPaidNote: z.string().trim().max(500).optional().nullable(),

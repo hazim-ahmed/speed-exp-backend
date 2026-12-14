@@ -211,7 +211,7 @@ async function validateAndNormalizeLines(
   for (const line of input.lines) {
     let projectId = line.projectId ?? null;
     const contractorAccountId = line.contractorAccountId ?? null;
-    const expenseCategoryId = line.expenseCategoryId ?? null;
+    let expenseCategoryId = line.expenseCategoryId ?? null;
     const revenueEntryId = line.revenueEntryId ?? null;
     const costEntryId = line.costEntryId ?? null;
     const relatedLineId = line.relatedLineId ?? null;
@@ -254,6 +254,14 @@ async function validateAndNormalizeLines(
         );
       }
       projectId = account.project_id;
+      if (expenseCategoryId) {
+        const cat = await ExpenseCategory.findByPk(expenseCategoryId, { transaction });
+        if (!cat) {
+          throw AppError.notFound('بند المصروف غير موجود');
+        }
+      } else {
+        expenseCategoryId = account.expense_category_id ?? null;
+      }
     } else if (input.purpose === 'direct_expense') {
       if (!projectId) {
         throw AppError.badRequest(

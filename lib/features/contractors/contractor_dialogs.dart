@@ -193,6 +193,7 @@ Future<ContractorProjectAccountModel?> showCreateContractorAccountDialog(
   required ApiService apiService,
   required ContractorModel contractor,
   required List<ProjectModel> projects,
+  List<ExpenseCategoryModel> expenseCategories = const [],
 }) {
   return showDialog<ContractorProjectAccountModel>(
     context: context,
@@ -201,6 +202,7 @@ Future<ContractorProjectAccountModel?> showCreateContractorAccountDialog(
       apiService: apiService,
       contractor: contractor,
       projects: projects,
+      initialCategories: expenseCategories,
     ),
   );
 }
@@ -210,11 +212,13 @@ class _CreateContractorAccountDialog extends StatefulWidget {
     required this.apiService,
     required this.contractor,
     required this.projects,
+    required this.initialCategories,
   });
 
   final ApiService apiService;
   final ContractorModel contractor;
   final List<ProjectModel> projects;
+  final List<ExpenseCategoryModel> initialCategories;
 
   @override
   State<_CreateContractorAccountDialog> createState() =>
@@ -225,10 +229,13 @@ class _CreateContractorAccountDialogState
     extends State<_CreateContractorAccountDialog> {
   final _formKey = GlobalKey<FormState>();
   final _amountController = TextEditingController();
+  final _openingPaidController = TextEditingController();
   final _workDescController = TextEditingController();
   final _refController = TextEditingController();
 
+  late List<ExpenseCategoryModel> _categories;
   int? _selectedProjectId;
+  int? _selectedCategoryId;
   String _agreedOn = AppFormatters.todayIso();
   bool _submitting = false;
   String? _error;
@@ -236,14 +243,40 @@ class _CreateContractorAccountDialogState
   @override
   void initState() {
     super.initState();
+    _categories = List<ExpenseCategoryModel>.from(widget.initialCategories);
     if (widget.projects.isNotEmpty) {
       _selectedProjectId = widget.projects.first.id;
+    }
+    if (_categories.isEmpty) {
+      _reloadCategories();
+    }
+  }
+
+  Future<void> _reloadCategories() async {
+    try {
+      final list = await widget.apiService.listExpenseCategories();
+      if (!mounted) return;
+      setState(() => _categories = list);
+    } catch (_) {}
+  }
+
+  Future<void> _onQuickAddCategory() async {
+    final created = await showExpenseCategoryDialog(
+      context,
+      apiService: widget.apiService,
+    );
+    if (created != null && mounted) {
+      setState(() {
+        _categories = [..._categories, created];
+        _selectedCategoryId = created.id;
+      });
     }
   }
 
   @override
   void dispose() {
     _amountController.dispose();
+    _openingPaidController.dispose();
     _workDescController.dispose();
     _refController.dispose();
     super.dispose();
@@ -260,10 +293,13 @@ class _CreateContractorAccountDialogState
       _error = null;
     });
     try {
+      final openingPaid = _openingPaidController.text.trim();
       final account = await widget.apiService.createContractorAccount(
         contractorId: widget.contractor.id,
         projectId: _selectedProjectId!,
+        expenseCategoryId: _selectedCategoryId,
         originalAgreedAmount: _amountController.text.trim(),
+        openingPaidAmount: openingPaid.isEmpty ? null : openingPaid,
         agreedOn: _agreedOn,
         workDescription: _workDescController.text.trim(),
         agreementReference: _refController.text.trim().isEmpty
@@ -347,6 +383,56 @@ class _CreateContractorAccountDialogState
                   ),
                 const SizedBox(height: 12),
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<int?>(
+                        initialValue: _categories.any(
+                                  (c) => c.id == _selectedCategoryId,
+                                )
+                            ? _selectedCategoryId
+                            : null,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'البند / تصنيف الأعمال',
+                          helperText:
+                              'اختر البند لفتح أكثر من عقد منفصل لنفس المقاول في المشروع',
+                        ),
+                        items: [
+                          const DropdownMenuItem<int?>(
+                            value: null,
+                            child: Text('بدون بند محدد (عقد عام)'),
+                          ),
+                          ..._categories
+                              .where((c) => c.isActive)
+                              .map(
+                                (c) => DropdownMenuItem<int?>(
+                                  value: c.id,
+                                  child: Text(
+                                    c.name,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                        ],
+                        onChanged: _submitting
+                            ? null
+                            : (v) => setState(() => _selectedCategoryId = v),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: IconButton.outlined(
+                        tooltip: 'إضافة بند جديد',
+                        onPressed: _submitting ? null : _onQuickAddCategory,
+                        icon: const Icon(Icons.add_rounded),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
                   children: [
                     Expanded(
                       child: TextFormField(
@@ -388,6 +474,21 @@ class _CreateContractorAccountDialogState
                   validator: (v) => (v == null || v.trim().isEmpty)
                       ? 'يرجى إدخال وصف الأعمال'
                       : null,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _openingPaidController,
+                  enabled: !_submitting,
+                  textDirection: TextDirection.ltr,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'المدفوع السابق قبل النظام (اختياري)',
+                    hintText: '0.00',
+                    helperText:
+                        'يُخصم من المتبقي في العقد دون التأثير على رصيد العهدة الحالية',
+                  ),
                 ),
                 const SizedBox(height: 12),
                 TextFormField(

@@ -25,6 +25,7 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
   String? _listError;
   List<ContractorModel> _contractors = const [];
   List<ProjectModel> _projects = const [];
+  List<ExpenseCategoryModel> _expenseCategories = const [];
 
   ContractorModel? _selectedContractor;
   bool _loadingDetail = false;
@@ -52,10 +53,12 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
       final results = await Future.wait([
         widget.apiService.listContractors(),
         widget.apiService.listProjects(),
+        widget.apiService.listExpenseCategories(),
       ]);
       if (!mounted) return;
       final list = results[0] as List<ContractorModel>;
       final projects = results[1] as List<ProjectModel>;
+      final categories = results[2] as List<ExpenseCategoryModel>;
       final targetId = keepSelectedId ?? _selectedContractor?.id;
       ContractorModel? nextSelected;
       if (targetId != null) {
@@ -70,6 +73,7 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
       setState(() {
         _contractors = list;
         _projects = projects;
+        _expenseCategories = categories;
         _selectedContractor = nextSelected;
         _loadingList = false;
       });
@@ -165,6 +169,7 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
       apiService: widget.apiService,
       contractor: contractor,
       projects: _projects,
+      expenseCategories: _expenseCategories,
     );
     if (created != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -554,12 +559,41 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        acc.projectName,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 15,
-                        ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            acc.projectName,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15,
+                            ),
+                          ),
+                          if (acc.expenseCategoryName != null &&
+                              acc.expenseCategoryName!.isNotEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppTheme.primaryColor.withValues(
+                                  alpha: 0.10,
+                                ),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                'بند: ${acc.expenseCategoryName}',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.primaryColor,
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                       Text(
                         acc.workDescription,

@@ -53,6 +53,15 @@ export function initModels(sequelize: Sequelize) {
   Project.hasMany(ContractorProjectAccount, { foreignKey: 'project_id', as: 'contractorAccounts' });
   ContractorProjectAccount.belongsTo(Project, { foreignKey: 'project_id', as: 'project' });
 
+  ExpenseCategory.hasMany(ContractorProjectAccount, {
+    foreignKey: 'expense_category_id',
+    as: 'contractorAccounts',
+  });
+  ContractorProjectAccount.belongsTo(ExpenseCategory, {
+    foreignKey: 'expense_category_id',
+    as: 'expenseCategory',
+  });
+
   ContractorProjectAccount.hasMany(ContractorAccountAdjustment, {
     foreignKey: 'account_id',
     as: 'adjustments',

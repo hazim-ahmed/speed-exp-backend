@@ -16,6 +16,7 @@ export class ContractorProjectAccount extends Model<
   declare id: CreationOptional<number>;
   declare contractor_id: number;
   declare project_id: number;
+  declare expense_category_id: CreationOptional<number | null>;
   declare original_agreed_amount: string;
   declare opening_paid_amount: CreationOptional<string>;
   declare opening_paid_note: CreationOptional<string | null>;
@@ -36,6 +37,7 @@ export function initContractorProjectAccountModel(
       id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
       contractor_id: { type: DataTypes.INTEGER, allowNull: false },
       project_id: { type: DataTypes.INTEGER, allowNull: false },
+      expense_category_id: { type: DataTypes.INTEGER, allowNull: true },
       original_agreed_amount: { type: DataTypes.DECIMAL(14, 2), allowNull: false },
       opening_paid_amount: {
         type: DataTypes.DECIMAL(14, 2),

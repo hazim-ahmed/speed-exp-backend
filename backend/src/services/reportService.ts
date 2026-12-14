@@ -97,6 +97,7 @@ export async function createProjectCostEntry(
     throw AppError.notFound('المشروع غير موجود');
   }
 
+  let resolvedCategoryId = input.expenseCategoryId ?? null;
   if (input.costType === 'contractor_work') {
     if (!input.contractorAccountId) {
       throw AppError.badRequest(
@@ -111,6 +112,12 @@ export async function createProjectCostEntry(
         'حساب المقاول المحدد لا ينتمي لهذا المشروع',
       );
     }
+    if (resolvedCategoryId) {
+      const cat = await ExpenseCategory.findByPk(resolvedCategoryId);
+      if (!cat) throw AppError.notFound('بند المصروف غير موجود');
+    } else {
+      resolvedCategoryId = account.expense_category_id ?? null;
+    }
   } else {
     if (input.contractorAccountId) {
       throw AppError.badRequest(
@@ -118,8 +125,8 @@ export async function createProjectCostEntry(
         'المصروف المباشر لا يرتبط بحساب مقاول',
       );
     }
-    if (input.expenseCategoryId) {
-      const cat = await ExpenseCategory.findByPk(input.expenseCategoryId);
+    if (resolvedCategoryId) {
+      const cat = await ExpenseCategory.findByPk(resolvedCategoryId);
       if (!cat) throw AppError.notFound('بند المصروف غير موجود');
     }
   }
@@ -142,7 +149,7 @@ export async function createProjectCostEntry(
   return ProjectCostEntry.create({
     project_id: projectId,
     contractor_account_id: input.costType === 'contractor_work' ? input.contractorAccountId! : null,
-    expense_category_id: input.expenseCategoryId ?? null,
+    expense_category_id: resolvedCategoryId,
     cost_type: input.costType,
     amount: input.amount,
     effective_date: input.effectiveDate,

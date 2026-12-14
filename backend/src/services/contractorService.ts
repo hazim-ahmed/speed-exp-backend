@@ -12,6 +12,7 @@ import {
   Contractor,
   ContractorAccountAdjustment,
   ContractorProjectAccount,
+  ExpenseCategory,
   Project,
   ProjectCostEntry,
   Voucher,
@@ -47,6 +48,8 @@ export interface ContractorAccountStatement {
   projectId: number;
   costCenterCode: string;
   projectName: string;
+  expenseCategoryId: number | null;
+  expenseCategoryName: string | null;
   agreedOn: string;
   workDescription: string;
   agreementReference: string | null;
@@ -81,6 +84,7 @@ export async function computeContractorAccountStatement(
     include: [
       { model: Contractor, as: 'contractor' },
       { model: Project, as: 'project' },
+      { model: ExpenseCategory, as: 'expenseCategory', required: false },
     ],
     transaction,
   });
@@ -89,8 +93,14 @@ export async function computeContractorAccountStatement(
     throw AppError.notFound('حساب المقاول في المشروع غير موجود');
   }
 
-  const contractor = (account as ContractorProjectAccount & { contractor?: Contractor }).contractor!;
-  const project = (account as ContractorProjectAccount & { project?: Project }).project!;
+  const hydrated = account as ContractorProjectAccount & {
+    contractor?: Contractor;
+    project?: Project;
+    expenseCategory?: ExpenseCategory | null;
+  };
+  const contractor = hydrated.contractor!;
+  const project = hydrated.project!;
+  const expenseCategory = hydrated.expenseCategory ?? null;
 
   const adjWhere: Record<string, unknown> = { account_id: accountId };
   if (asOfDate) {
@@ -218,6 +228,8 @@ export async function computeContractorAccountStatement(
     projectId: project.id,
     costCenterCode: project.cost_center_code,
     projectName: project.name,
+    expenseCategoryId: account.expense_category_id ?? null,
+    expenseCategoryName: expenseCategory?.name ?? null,
     agreedOn: account.agreed_on,
     workDescription: account.work_description,
     agreementReference: account.agreement_reference,
@@ -336,6 +348,7 @@ export async function updateContractor(
 export async function createContractorProjectAccount(input: {
   contractorId: number;
   projectId: number;
+  expenseCategoryId?: number | null;
   originalAgreedAmount: string;
   openingPaidAmount?: string;
   openingPaidNote?: string | null;
@@ -353,9 +366,11 @@ export async function createContractorProjectAccount(input: {
     );
   }
 
-  const [contractor, project] = await Promise.all([
+  const categoryId = input.expenseCategoryId ?? null;
+  const [contractor, project, category] = await Promise.all([
     Contractor.findByPk(input.contractorId),
     Project.findByPk(input.projectId),
+    categoryId ? ExpenseCategory.findByPk(categoryId) : Promise.resolve(null),
   ]);
   if (!contractor) {
     throw AppError.notFound('المقاول غير موجود');
@@ -363,20 +378,30 @@ export async function createContractorProjectAccount(input: {
   if (!project) {
     throw AppError.notFound('المشروع غير موجود');
   }
+  if (categoryId && !category) {
+    throw AppError.notFound('بند المصروف المحدد غير موجود');
+  }
 
   const existing = await ContractorProjectAccount.findOne({
-    where: { contractor_id: input.contractorId, project_id: input.projectId },
+    where: {
+      contractor_id: input.contractorId,
+      project_id: input.projectId,
+      expense_category_id: categoryId,
+    },
   });
   if (existing) {
     throw AppError.conflict(
       ErrorCodes.DUPLICATE_RECORD,
-      'يوجد للمقاول حساب اتفاق قائم بالفعل داخل هذا المشروع',
+      categoryId
+        ? 'يوجد للمقاول حساب اتفاق قائم بالفعل لهذا البند داخل المشروع'
+        : 'يوجد للمقاول حساب اتفاق عام قائم بالفعل داخل هذا المشروع؛ حدد بندًا منفصلًا لفتح عقد إضافي',
     );
   }
 
   return ContractorProjectAccount.create({
     contractor_id: input.contractorId,
     project_id: input.projectId,
+    expense_category_id: categoryId,
     original_agreed_amount: input.originalAgreedAmount,
     opening_paid_amount: formatMoney(openingPaid),
     opening_paid_note: input.openingPaidNote ?? null,
