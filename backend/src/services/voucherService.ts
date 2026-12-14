@@ -326,6 +326,13 @@ async function validateAndNormalizeLines(
       }
     }
 
+    if (input.purpose === 'other' && expenseCategoryId) {
+      const cat = await ExpenseCategory.findByPk(expenseCategoryId, { transaction });
+      if (!cat) {
+        throw AppError.notFound('بند المصروف غير موجود');
+      }
+    }
+
     normalized.push({
       amount: line.amount,
       projectId,

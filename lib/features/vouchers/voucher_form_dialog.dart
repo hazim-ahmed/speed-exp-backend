@@ -335,6 +335,9 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       line.expenseCategoryId = null;
       line.costEntryId = null;
       line.revenueEntryId = null;
+      if (_purpose == 'custody_funding' || _purpose == 'custody_return') {
+        line.projectId = null;
+      }
     }
   }
 
@@ -504,11 +507,16 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       lineInputs.add(
         VoucherLineInput(
           amount: amt,
-          projectId: l.projectId,
+          projectId: (_purpose == 'custody_funding' ||
+                  _purpose == 'custody_return')
+              ? null
+              : l.projectId,
           contractorAccountId:
               _purpose == 'contractor_payment' ? l.contractorAccountId : null,
           expenseCategoryId:
-              _purpose == 'direct_expense' ? l.expenseCategoryId : null,
+              (_purpose == 'direct_expense' || _purpose == 'other')
+                  ? l.expenseCategoryId
+                  : null,
           costEntryId: _purpose == 'direct_expense' ? l.costEntryId : null,
           revenueEntryId:
               _purpose == 'client_receipt' ? l.revenueEntryId : null,
@@ -1584,8 +1592,61 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                 ],
               ),
               const SizedBox(height: 12),
+            ] else if (_purpose == 'custody_funding' ||
+                _purpose == 'custody_return') ...[
+              // Internal bank <-> custody transfer: never tied to a project.
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.swap_horiz_rounded, size: 18),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'تحويل داخلي بين البنك والعهدة، لا يرتبط بمشروع.',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
             ] else ...[
-              // Other / custody_funding / custody_return: optional project
+              // Other / office expenses: optional project + expense category
+              if (_purpose == 'other' && _direction == 'disbursement') ...[
+                SizedBox(
+                  width: 280,
+                  child: DropdownButtonFormField<int?>(
+                    initialValue: line.expenseCategoryId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'تصنيف مصروف المكتب',
+                    ),
+                    items: [
+                      const DropdownMenuItem<int?>(
+                        value: null,
+                        child: Text('بدون تصنيف'),
+                      ),
+                      ...widget.expenseCategories.map(
+                        (cat) => DropdownMenuItem<int?>(
+                          value: cat.id,
+                          child: Text(
+                            cat.name,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
+                    onChanged: _isSaving
+                        ? null
+                        : (v) => setState(() => line.expenseCategoryId = v),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
               SizedBox(
                 width: 280,
                 child: DropdownButtonFormField<int?>(

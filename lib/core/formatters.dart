@@ -119,7 +119,7 @@ class AppFormatters {
       case 'correction':
         return 'تصحيح / استرجاع';
       case 'other':
-        return 'أخرى';
+        return 'مصروفات مكتب / أخرى';
       default:
         return purpose;
     }
