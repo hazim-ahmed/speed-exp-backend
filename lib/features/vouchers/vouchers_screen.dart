@@ -308,112 +308,94 @@ class _VouchersScreenState extends State<VouchersScreen> {
   Widget _buildFiltersCard() {
     return SectionCard(
       title: 'تصفية السندات',
-      child: Wrap(
-        spacing: 12,
-        runSpacing: 12,
-        crossAxisAlignment: WrapCrossAlignment.end,
-        children: [
-          SizedBox(
-            width: 155,
-            child: DropdownButtonFormField<String?>(
-              initialValue: _statusFilter,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'الحالة'),
-              items: const [
-                DropdownMenuItem<String?>(value: null, child: Text('الكل')),
-                DropdownMenuItem<String?>(value: 'draft', child: Text('مسودة')),
-                DropdownMenuItem<String?>(
-                  value: 'confirmed',
-                  child: Text('مؤكد'),
-                ),
-                DropdownMenuItem<String?>(
-                  value: 'cancelled',
-                  child: Text('ملغى'),
-                ),
-              ],
-              onChanged: (v) => setState(() => _statusFilter = v),
-            ),
+      child: ResponsiveFormGrid(
+        minColumnWidth: 200,
+        fields: [
+          DropdownButtonFormField<String?>(
+            initialValue: _statusFilter,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'الحالة'),
+            items: const [
+              DropdownMenuItem<String?>(value: null, child: Text('الكل')),
+              DropdownMenuItem<String?>(value: 'draft', child: Text('مسودة')),
+              DropdownMenuItem<String?>(
+                value: 'confirmed',
+                child: Text('مؤكد'),
+              ),
+              DropdownMenuItem<String?>(
+                value: 'cancelled',
+                child: Text('ملغى'),
+              ),
+            ],
+            onChanged: (v) => setState(() => _statusFilter = v),
           ),
-          SizedBox(
-            width: 165,
-            child: DropdownButtonFormField<String?>(
-              initialValue: _directionFilter,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'النوع'),
-              items: const [
-                DropdownMenuItem<String?>(value: null, child: Text('الكل')),
-                DropdownMenuItem<String?>(
-                  value: 'disbursement',
-                  child: Text('سند صرف'),
-                ),
-                DropdownMenuItem<String?>(
-                  value: 'receipt',
-                  child: Text('سند قبض'),
-                ),
-              ],
-              onChanged: (v) => setState(() => _directionFilter = v),
-            ),
+          DropdownButtonFormField<String?>(
+            initialValue: _directionFilter,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'النوع'),
+            items: const [
+              DropdownMenuItem<String?>(value: null, child: Text('الكل')),
+              DropdownMenuItem<String?>(
+                value: 'disbursement',
+                child: Text('سند صرف'),
+              ),
+              DropdownMenuItem<String?>(
+                value: 'receipt',
+                child: Text('سند قبض'),
+              ),
+            ],
+            onChanged: (v) => setState(() => _directionFilter = v),
           ),
-          SizedBox(
-            width: 180,
-            child: DropdownButtonFormField<String?>(
-              initialValue: _paymentMethodFilter,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'طريقة الدفع'),
-              items: const [
-                DropdownMenuItem<String?>(value: null, child: Text('الكل')),
-                DropdownMenuItem<String?>(
-                  value: 'cash',
-                  child: Text('نقدي (عهدة)'),
-                ),
-                DropdownMenuItem<String?>(
-                  value: 'bank_transfer',
-                  child: Text('تحويل بنكي'),
-                ),
-                DropdownMenuItem<String?>(value: 'cheque', child: Text('شيك')),
-              ],
-              onChanged: (v) => setState(() => _paymentMethodFilter = v),
-            ),
+          DropdownButtonFormField<String?>(
+            initialValue: _paymentMethodFilter,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'طريقة الدفع'),
+            items: const [
+              DropdownMenuItem<String?>(value: null, child: Text('الكل')),
+              DropdownMenuItem<String?>(
+                value: 'cash',
+                child: Text('نقدي (عهدة)'),
+              ),
+              DropdownMenuItem<String?>(
+                value: 'bank_transfer',
+                child: Text('تحويل بنكي'),
+              ),
+              DropdownMenuItem<String?>(value: 'cheque', child: Text('شيك')),
+            ],
+            onChanged: (v) => setState(() => _paymentMethodFilter = v),
           ),
-          SizedBox(
-            width: 220,
-            child: DropdownButtonFormField<int?>(
-              initialValue: _projectIdFilter,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'المشروع'),
-              items: [
-                const DropdownMenuItem<int?>(
-                  value: null,
-                  child: Text('جميع المشاريع'),
+          DropdownButtonFormField<int?>(
+            initialValue: _projectIdFilter,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'المشروع'),
+            items: [
+              const DropdownMenuItem<int?>(
+                value: null,
+                child: Text('جميع المشاريع'),
+              ),
+              ..._projects.map(
+                (p) => DropdownMenuItem<int?>(
+                  value: p.id,
+                  child: Text(p.displayName, overflow: TextOverflow.ellipsis),
                 ),
-                ..._projects.map(
-                  (p) => DropdownMenuItem<int?>(
-                    value: p.id,
-                    child: Text(p.displayName, overflow: TextOverflow.ellipsis),
-                  ),
-                ),
-              ],
-              onChanged: (v) => setState(() => _projectIdFilter = v),
-            ),
+              ),
+            ],
+            onChanged: (v) => setState(() => _projectIdFilter = v),
           ),
-          SizedBox(
-            width: 175,
-            child: DateField(
-              label: 'من تاريخ',
-              value: _fromDate,
-              allowClear: true,
-              onChanged: (v) => setState(() => _fromDate = v),
-            ),
+          DateField(
+            label: 'من تاريخ',
+            value: _fromDate,
+            allowClear: true,
+            onChanged: (v) => setState(() => _fromDate = v),
           ),
-          SizedBox(
-            width: 175,
-            child: DateField(
-              label: 'إلى تاريخ',
-              value: _toDate,
-              allowClear: true,
-              onChanged: (v) => setState(() => _toDate = v),
-            ),
+          DateField(
+            label: 'إلى تاريخ',
+            value: _toDate,
+            allowClear: true,
+            onChanged: (v) => setState(() => _toDate = v),
           ),
+        ],
+        actions: [
           FilledButton.icon(
             onPressed: _isLoading ? null : _loadVouchers,
             icon: const Icon(Icons.search_rounded, size: 18),

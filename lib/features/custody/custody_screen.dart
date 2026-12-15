@@ -447,29 +447,23 @@ class _CustodyScreenState extends State<CustodyScreen> {
   Widget _buildDateFilterCard() {
     return SectionCard(
       title: 'تصفية كشف الحركة حسب التاريخ',
-      child: Wrap(
-        spacing: 12,
-        runSpacing: 12,
-        crossAxisAlignment: WrapCrossAlignment.end,
-        children: [
-          SizedBox(
-            width: 220,
-            child: DateField(
-              label: 'من تاريخ',
-              value: _fromDate,
-              allowClear: true,
-              onChanged: (v) => setState(() => _fromDate = v),
-            ),
+      child: ResponsiveFormGrid(
+        minColumnWidth: 220,
+        fields: [
+          DateField(
+            label: 'من تاريخ',
+            value: _fromDate,
+            allowClear: true,
+            onChanged: (v) => setState(() => _fromDate = v),
           ),
-          SizedBox(
-            width: 220,
-            child: DateField(
-              label: 'إلى تاريخ',
-              value: _toDate,
-              allowClear: true,
-              onChanged: (v) => setState(() => _toDate = v),
-            ),
+          DateField(
+            label: 'إلى تاريخ',
+            value: _toDate,
+            allowClear: true,
+            onChanged: (v) => setState(() => _toDate = v),
           ),
+        ],
+        actions: [
           FilledButton.icon(
             onPressed: _isLoadingStatement || _overview == null
                 ? null

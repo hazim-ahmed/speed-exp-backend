@@ -280,138 +280,115 @@ class _DailyJournalScreenState extends State<DailyJournalScreen> {
           });
         },
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            crossAxisAlignment: WrapCrossAlignment.end,
-            children: [
-              if (!_useDateRange)
-                SizedBox(
-                  width: 210,
-                  child: DateField(
-                    label: 'التاريخ',
-                    value: _selectedDate,
-                    onChanged: (v) {
-                      if (v != null) {
-                        setState(() => _selectedDate = v);
-                      }
-                    },
-                  ),
-                )
-              else ...[
-                SizedBox(
-                  width: 200,
-                  child: DateField(
-                    label: 'من تاريخ',
-                    value: _fromDate,
-                    allowClear: true,
-                    onChanged: (v) => setState(() => _fromDate = v),
-                  ),
-                ),
-                SizedBox(
-                  width: 200,
-                  child: DateField(
-                    label: 'إلى تاريخ',
-                    value: _toDate,
-                    allowClear: true,
-                    onChanged: (v) => setState(() => _toDate = v),
-                  ),
-                ),
-              ],
-              SizedBox(
-                width: 240,
-                child: DropdownButtonFormField<int?>(
-                  initialValue: _selectedProjectId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'المشروع / مركز التكلفة',
-                  ),
-                  items: [
-                    const DropdownMenuItem<int?>(
-                      value: null,
-                      child: Text('جميع المشاريع'),
-                    ),
-                    ..._projects.map(
-                      (p) => DropdownMenuItem<int?>(
-                        value: p.id,
-                        child: Text(
-                          p.displayName,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ),
-                  ],
-                  onChanged: (v) => setState(() => _selectedProjectId = v),
-                ),
+      child: ResponsiveFormGrid(
+        minColumnWidth: 220,
+        fields: [
+          if (!_useDateRange)
+            DateField(
+              label: 'التاريخ',
+              value: _selectedDate,
+              onChanged: (v) {
+                if (v != null) {
+                  setState(() => _selectedDate = v);
+                }
+              },
+            )
+          else ...[
+            DateField(
+              label: 'من تاريخ',
+              value: _fromDate,
+              allowClear: true,
+              onChanged: (v) => setState(() => _fromDate = v),
+            ),
+            DateField(
+              label: 'إلى تاريخ',
+              value: _toDate,
+              allowClear: true,
+              onChanged: (v) => setState(() => _toDate = v),
+            ),
+          ],
+          DropdownButtonFormField<int?>(
+            initialValue: _selectedProjectId,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'المشروع / مركز التكلفة',
+            ),
+            items: [
+              const DropdownMenuItem<int?>(
+                value: null,
+                child: Text('جميع المشاريع'),
               ),
-              SizedBox(
-                width: 190,
-                child: DropdownButtonFormField<String?>(
-                  initialValue: _selectedPaymentMethod,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'طريقة الدفع',
+              ..._projects.map(
+                (p) => DropdownMenuItem<int?>(
+                  value: p.id,
+                  child: Text(
+                    p.displayName,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  items: const [
-                    DropdownMenuItem<String?>(
-                      value: null,
-                      child: Text('الكل'),
-                    ),
-                    DropdownMenuItem<String?>(
-                      value: 'cash',
-                      child: Text('نقدي (عهدة)'),
-                    ),
-                    DropdownMenuItem<String?>(
-                      value: 'bank_transfer',
-                      child: Text('تحويل بنكي'),
-                    ),
-                    DropdownMenuItem<String?>(
-                      value: 'cheque',
-                      child: Text('شيك'),
-                    ),
-                  ],
-                  onChanged: (v) => setState(() => _selectedPaymentMethod = v),
                 ),
-              ),
-              SizedBox(
-                width: 170,
-                child: DropdownButtonFormField<String?>(
-                  initialValue: _selectedDirection,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'نوع الحركة',
-                  ),
-                  items: const [
-                    DropdownMenuItem<String?>(
-                      value: null,
-                      child: Text('الكل'),
-                    ),
-                    DropdownMenuItem<String?>(
-                      value: 'receipt',
-                      child: Text('سند قبض'),
-                    ),
-                    DropdownMenuItem<String?>(
-                      value: 'disbursement',
-                      child: Text('سند صرف'),
-                    ),
-                  ],
-                  onChanged: (v) => setState(() => _selectedDirection = v),
-                ),
-              ),
-              FilledButton.icon(
-                onPressed: _isLoading ? null : _loadJournal,
-                icon: const Icon(Icons.filter_alt_outlined, size: 18),
-                label: const Text('تطبيق'),
-              ),
-              OutlinedButton.icon(
-                onPressed: _isLoading ? null : _clearFilters,
-                icon: const Icon(Icons.clear_all_rounded, size: 18),
-                label: const Text('إعادة تعيين'),
               ),
             ],
+            onChanged: (v) => setState(() => _selectedProjectId = v),
+          ),
+          DropdownButtonFormField<String?>(
+            initialValue: _selectedPaymentMethod,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'طريقة الدفع',
+            ),
+            items: const [
+              DropdownMenuItem<String?>(
+                value: null,
+                child: Text('الكل'),
+              ),
+              DropdownMenuItem<String?>(
+                value: 'cash',
+                child: Text('نقدي (عهدة)'),
+              ),
+              DropdownMenuItem<String?>(
+                value: 'bank_transfer',
+                child: Text('تحويل بنكي'),
+              ),
+              DropdownMenuItem<String?>(
+                value: 'cheque',
+                child: Text('شيك'),
+              ),
+            ],
+            onChanged: (v) => setState(() => _selectedPaymentMethod = v),
+          ),
+          DropdownButtonFormField<String?>(
+            initialValue: _selectedDirection,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'نوع الحركة',
+            ),
+            items: const [
+              DropdownMenuItem<String?>(
+                value: null,
+                child: Text('الكل'),
+              ),
+              DropdownMenuItem<String?>(
+                value: 'receipt',
+                child: Text('سند قبض'),
+              ),
+              DropdownMenuItem<String?>(
+                value: 'disbursement',
+                child: Text('سند صرف'),
+              ),
+            ],
+            onChanged: (v) => setState(() => _selectedDirection = v),
+          ),
+        ],
+        actions: [
+          FilledButton.icon(
+            onPressed: _isLoading ? null : _loadJournal,
+            icon: const Icon(Icons.filter_alt_outlined, size: 18),
+            label: const Text('تطبيق'),
+          ),
+          OutlinedButton.icon(
+            onPressed: _isLoading ? null : _clearFilters,
+            icon: const Icon(Icons.clear_all_rounded, size: 18),
+            label: const Text('إعادة تعيين'),
           ),
         ],
       ),

@@ -678,96 +678,87 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                       ],
 
                       // Row 1: Direction, Purpose, Payment Method, Date
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 12,
-                        children: [
-                          SizedBox(
-                            width: 190,
-                            child: DropdownButtonFormField<String>(
-                              initialValue: _direction,
-                              decoration: const InputDecoration(
-                                labelText: 'نوع السند *',
-                              ),
-                              items: const [
-                                DropdownMenuItem(
-                                  value: 'disbursement',
-                                  child: Text('سند صرف'),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'receipt',
-                                  child: Text('سند قبض'),
-                                ),
-                              ],
-                              onChanged: _isSaving ? null : _onDirectionChanged,
+                      ResponsiveFormGrid(
+                        minColumnWidth: 190,
+                        fields: [
+                          DropdownButtonFormField<String>(
+                            initialValue: _direction,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'نوع السند *',
                             ),
-                          ),
-                          SizedBox(
-                            width: 210,
-                            child: DropdownButtonFormField<String>(
-                              initialValue: allowedPurposes.contains(_purpose)
-                                  ? _purpose
-                                  : allowedPurposes.first,
-                              decoration: const InputDecoration(
-                                labelText: 'الغرض *',
+                            items: const [
+                              DropdownMenuItem(
+                                value: 'disbursement',
+                                child: Text('سند صرف'),
                               ),
-                              items: allowedPurposes
-                                  .map(
-                                    (p) => DropdownMenuItem(
-                                      value: p,
-                                      child: Text(
-                                        AppFormatters.voucherPurposeLabel(p),
-                                      ),
+                              DropdownMenuItem(
+                                value: 'receipt',
+                                child: Text('سند قبض'),
+                              ),
+                            ],
+                            onChanged: _isSaving ? null : _onDirectionChanged,
+                          ),
+                          DropdownButtonFormField<String>(
+                            initialValue: allowedPurposes.contains(_purpose)
+                                ? _purpose
+                                : allowedPurposes.first,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'الغرض *',
+                            ),
+                            items: allowedPurposes
+                                .map(
+                                  (p) => DropdownMenuItem(
+                                    value: p,
+                                    child: Text(
+                                      AppFormatters.voucherPurposeLabel(p),
+                                      overflow: TextOverflow.ellipsis,
                                     ),
-                                  )
-                                  .toList(),
-                              onChanged: _isSaving ? null : _onPurposeChanged,
-                            ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: _isSaving ? null : _onPurposeChanged,
                           ),
-                          SizedBox(
-                            width: 190,
-                            child: DropdownButtonFormField<String>(
-                              initialValue: _paymentMethod,
-                              decoration: const InputDecoration(
-                                labelText: 'طريقة الدفع *',
+                          DropdownButtonFormField<String>(
+                            initialValue: _paymentMethod,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'طريقة الدفع *',
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                value: 'cash',
+                                child: Text('نقدي (عهدة)'),
                               ),
-                              items: const [
-                                DropdownMenuItem(
-                                  value: 'cash',
-                                  child: Text('نقدي (عهدة)'),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'bank_transfer',
-                                  child: Text('تحويل بنكي'),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'cheque',
-                                  child: Text('شيك'),
-                                ),
-                              ],
-                              onChanged: _isSaving
-                                  ? null
-                                  : (v) {
-                                      if (v != null) {
-                                        setState(() => _paymentMethod = v);
-                                      }
-                                    },
-                            ),
+                              DropdownMenuItem(
+                                value: 'bank_transfer',
+                                child: Text('تحويل بنكي'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'cheque',
+                                child: Text('شيك'),
+                              ),
+                            ],
+                            onChanged: _isSaving
+                                ? null
+                                : (v) {
+                                    if (v != null) {
+                                      setState(() => _paymentMethod = v);
+                                    }
+                                  },
                           ),
-                          SizedBox(
-                            width: 190,
-                            child: DateField(
-                              label: 'تاريخ السند *',
-                              value: _voucherDate,
-                              enabled: !_isSaving,
-                              onChanged: (v) {
-                                if (v != null) {
-                                  setState(() => _voucherDate = v);
-                                }
-                              },
-                              validator: (v) =>
-                                  (v == null || v.isEmpty) ? 'مطلوب' : null,
-                            ),
+                          DateField(
+                            label: 'تاريخ السند *',
+                            value: _voucherDate,
+                            enabled: !_isSaving,
+                            onChanged: (v) {
+                              if (v != null) {
+                                setState(() => _voucherDate = v);
+                              }
+                            },
+                            validator: (v) =>
+                                (v == null || v.isEmpty) ? 'مطلوب' : null,
                           ),
                         ],
                       ),
@@ -1037,55 +1028,46 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
             ],
           ),
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              SizedBox(
-                width: 280,
-                child: DropdownButtonFormField<int?>(
-                  initialValue: _bankAccountId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'الحساب البنكي *',
-                  ),
-                  items: widget.bankAccounts
-                      .map(
-                        (b) => DropdownMenuItem<int?>(
-                          value: b.id,
-                          child: Text(
-                            b.displayName,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+          ResponsiveFormGrid(
+            minColumnWidth: 210,
+            maxColumns: 3,
+            fields: [
+              DropdownButtonFormField<int?>(
+                initialValue: _bankAccountId,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'الحساب البنكي *',
+                ),
+                items: widget.bankAccounts
+                    .map(
+                      (b) => DropdownMenuItem<int?>(
+                        value: b.id,
+                        child: Text(
+                          b.displayName,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                      )
-                      .toList(),
-                  onChanged: _isSaving
-                      ? null
-                      : (v) => setState(() => _bankAccountId = v),
-                  validator: (v) => v == null ? 'يرجى اختيار الحساب البنكي' : null,
+                      ),
+                    )
+                    .toList(),
+                onChanged: _isSaving
+                    ? null
+                    : (v) => setState(() => _bankAccountId = v),
+                validator: (v) => v == null ? 'يرجى اختيار الحساب البنكي' : null,
+              ),
+              TextFormField(
+                controller: _bankReferenceController,
+                enabled: !_isSaving,
+                decoration: const InputDecoration(
+                  labelText: 'المرجع البنكي',
+                  hintText: 'رقم الحوالة / المرجع',
                 ),
               ),
-              SizedBox(
-                width: 220,
-                child: TextFormField(
-                  controller: _bankReferenceController,
-                  enabled: !_isSaving,
-                  decoration: const InputDecoration(
-                    labelText: 'المرجع البنكي',
-                    hintText: 'رقم الحوالة / المرجع',
-                  ),
-                ),
-              ),
-              SizedBox(
-                width: 200,
-                child: DateField(
-                  label: 'تاريخ تنفيذ التحويل',
-                  value: _bankExecutionDate,
-                  allowClear: true,
-                  enabled: !_isSaving,
-                  onChanged: (v) => setState(() => _bankExecutionDate = v),
-                ),
+              DateField(
+                label: 'تاريخ تنفيذ التحويل',
+                value: _bankExecutionDate,
+                allowClear: true,
+                enabled: !_isSaving,
+                onChanged: (v) => setState(() => _bankExecutionDate = v),
               ),
             ],
           ),
