@@ -44,14 +44,16 @@ class AnimatedNotchedNavBar extends StatelessWidget {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final totalWidth = constraints.maxWidth;
-            final slotWidth = totalWidth / items.length;
+            const rowHorizontalPad = 10.0;
+            final innerWidth = totalWidth - rowHorizontalPad * 2;
+            final slotWidth = innerWidth / items.length;
             const cornerRadius = 18.0;
             const notchHalfWidth = 14.0;
             final minCenter = cornerRadius + notchHalfWidth + 1.0;
             final maxCenter = totalWidth - minCenter;
             final rawCenterX = isRtl
-                ? totalWidth - slotWidth * (clampedIndex + 0.5)
-                : slotWidth * (clampedIndex + 0.5);
+                ? totalWidth - rowHorizontalPad - slotWidth * (clampedIndex + 0.5)
+                : rowHorizontalPad + slotWidth * (clampedIndex + 0.5);
             final targetCenterX = rawCenterX.clamp(minCenter, maxCenter);
 
             return TweenAnimationBuilder<double>(
@@ -78,7 +80,12 @@ class AnimatedNotchedNavBar extends StatelessWidget {
                             borderColor: AppTheme.borderColor,
                           ),
                           child: Padding(
-                            padding: const EdgeInsets.only(top: 6),
+                            padding: const EdgeInsets.fromLTRB(
+                              rowHorizontalPad,
+                              6,
+                              rowHorizontalPad,
+                              0,
+                            ),
                             child: Row(
                               children: List.generate(items.length, (i) {
                                 final item = items[i];

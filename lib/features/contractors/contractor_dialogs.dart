@@ -432,8 +432,9 @@ class _CreateContractorAccountDialogState
                   ],
                 ),
                 const SizedBox(height: 12),
-                LayoutBuilder(
-                  builder: (context, constraints) {
+                Builder(
+                  builder: (context) {
+                    final isNarrow = MediaQuery.sizeOf(context).width < 480;
                     final amountField = TextFormField(
                       controller: _amountController,
                       enabled: !_submitting,
@@ -455,7 +456,7 @@ class _CreateContractorAccountDialogState
                         if (v != null) setState(() => _agreedOn = v);
                       },
                     );
-                    if (constraints.maxWidth < 380) {
+                    if (isNarrow) {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -685,8 +686,9 @@ class _ContractorAdjustmentDialogState
                       : (s) => setState(() => _adjustmentType = s.first),
                 ),
                 const SizedBox(height: 12),
-                LayoutBuilder(
-                  builder: (context, constraints) {
+                Builder(
+                  builder: (context) {
+                    final isNarrow = MediaQuery.sizeOf(context).width < 480;
                     final amountField = TextFormField(
                       controller: _amountController,
                       enabled: !_submitting,
@@ -708,7 +710,7 @@ class _ContractorAdjustmentDialogState
                         if (v != null) setState(() => _effectiveDate = v);
                       },
                     );
-                    if (constraints.maxWidth < 380) {
+                    if (isNarrow) {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
