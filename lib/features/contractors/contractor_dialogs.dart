@@ -109,8 +109,8 @@ class _ContractorFormDialogState extends State<_ContractorFormDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(_isEdit ? 'تعديل بيانات المقاول' : 'إضافة مقاول جديد'),
-      content: SizedBox(
-        width: 440,
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
         child: Form(
           key: _formKey,
           child: Column(
@@ -327,8 +327,8 @@ class _CreateContractorAccountDialogState
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('فتح حساب مشروع جديد للمقاول'),
-      content: SizedBox(
-        width: 500,
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 500),
         child: SingleChildScrollView(
           child: Form(
             key: _formKey,
@@ -432,35 +432,47 @@ class _CreateContractorAccountDialogState
                   ],
                 ),
                 const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: _amountController,
-                        enabled: !_submitting,
-                        textDirection: TextDirection.ltr,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: const InputDecoration(
-                          labelText: 'قيمة الاتفاق الأصلي *',
-                          hintText: '0.00',
-                        ),
-                        validator: validatePositiveMoneyString,
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final amountField = TextFormField(
+                      controller: _amountController,
+                      enabled: !_submitting,
+                      textDirection: TextDirection.ltr,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: DateField(
-                        label: 'تاريخ الاتفاق *',
-                        value: _agreedOn,
-                        enabled: !_submitting,
-                        onChanged: (v) {
-                          if (v != null) setState(() => _agreedOn = v);
-                        },
+                      decoration: const InputDecoration(
+                        labelText: 'قيمة الاتفاق الأصلي *',
+                        hintText: '0.00',
                       ),
-                    ),
-                  ],
+                      validator: validatePositiveMoneyString,
+                    );
+                    final dateField = DateField(
+                      label: 'تاريخ الاتفاق *',
+                      value: _agreedOn,
+                      enabled: !_submitting,
+                      onChanged: (v) {
+                        if (v != null) setState(() => _agreedOn = v);
+                      },
+                    );
+                    if (constraints.maxWidth < 380) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          amountField,
+                          const SizedBox(height: 12),
+                          dateField,
+                        ],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(child: amountField),
+                        const SizedBox(width: 12),
+                        Expanded(child: dateField),
+                      ],
+                    );
+                  },
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
@@ -604,8 +616,8 @@ class _ContractorAdjustmentDialogState
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('تعديل قيمة اتفاق المقاول'),
-      content: SizedBox(
-        width: 480,
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
         child: SingleChildScrollView(
           child: Form(
             key: _formKey,
@@ -658,12 +670,12 @@ class _ContractorAdjustmentDialogState
                   segments: const [
                     ButtonSegment(
                       value: 'increase',
-                      label: Text('زيادة اتفاق (+)'),
+                      label: Text('زيادة (+)', overflow: TextOverflow.ellipsis),
                       icon: Icon(Icons.add_circle_outline, size: 18),
                     ),
                     ButtonSegment(
                       value: 'decrease',
-                      label: Text('تخفيض اتفاق (-)'),
+                      label: Text('تخفيض (-)', overflow: TextOverflow.ellipsis),
                       icon: Icon(Icons.remove_circle_outline, size: 18),
                     ),
                   ],
@@ -673,35 +685,47 @@ class _ContractorAdjustmentDialogState
                       : (s) => setState(() => _adjustmentType = s.first),
                 ),
                 const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: _amountController,
-                        enabled: !_submitting,
-                        textDirection: TextDirection.ltr,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: const InputDecoration(
-                          labelText: 'مبلغ التعديل *',
-                          hintText: '0.00',
-                        ),
-                        validator: validatePositiveMoneyString,
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final amountField = TextFormField(
+                      controller: _amountController,
+                      enabled: !_submitting,
+                      textDirection: TextDirection.ltr,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: DateField(
-                        label: 'تاريخ التعديل *',
-                        value: _effectiveDate,
-                        enabled: !_submitting,
-                        onChanged: (v) {
-                          if (v != null) setState(() => _effectiveDate = v);
-                        },
+                      decoration: const InputDecoration(
+                        labelText: 'مبلغ التعديل *',
+                        hintText: '0.00',
                       ),
-                    ),
-                  ],
+                      validator: validatePositiveMoneyString,
+                    );
+                    final dateField = DateField(
+                      label: 'تاريخ التعديل *',
+                      value: _effectiveDate,
+                      enabled: !_submitting,
+                      onChanged: (v) {
+                        if (v != null) setState(() => _effectiveDate = v);
+                      },
+                    );
+                    if (constraints.maxWidth < 380) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          amountField,
+                          const SizedBox(height: 12),
+                          dateField,
+                        ],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(child: amountField),
+                        const SizedBox(width: 12),
+                        Expanded(child: dateField),
+                      ],
+                    );
+                  },
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
