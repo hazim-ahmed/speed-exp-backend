@@ -45,9 +45,14 @@ class AnimatedNotchedNavBar extends StatelessWidget {
           builder: (context, constraints) {
             final totalWidth = constraints.maxWidth;
             final slotWidth = totalWidth / items.length;
-            final targetCenterX = isRtl
+            const cornerRadius = 18.0;
+            const notchHalfWidth = 14.0;
+            final minCenter = cornerRadius + notchHalfWidth + 1.0;
+            final maxCenter = totalWidth - minCenter;
+            final rawCenterX = isRtl
                 ? totalWidth - slotWidth * (clampedIndex + 0.5)
                 : slotWidth * (clampedIndex + 0.5);
+            final targetCenterX = rawCenterX.clamp(minCenter, maxCenter);
 
             return TweenAnimationBuilder<double>(
               tween: Tween<double>(end: targetCenterX),
@@ -131,11 +136,11 @@ class AnimatedNotchedNavBar extends StatelessWidget {
                       ),
                       // Floating indicator dot nestled inside the notch
                       Positioned(
-                        left: notchCenterX - 4.5,
+                        left: notchCenterX - 4.0,
                         top: 2,
                         child: Container(
-                          width: 9,
-                          height: 9,
+                          width: 8,
+                          height: 8,
                           decoration: BoxDecoration(
                             color: activeColor,
                             shape: BoxShape.circle,
@@ -174,13 +179,13 @@ class _NotchedPillPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const cornerRadius = 26.0;
-    const notchHalfWidth = 22.0;
-    const notchDepth = 11.0;
+    const cornerRadius = 18.0;
+    const notchHalfWidth = 14.0;
+    const notchDepth = 9.0;
 
     final clampedCenter = notchCenterX.clamp(
-      cornerRadius + notchHalfWidth + 4,
-      size.width - cornerRadius - notchHalfWidth - 4,
+      cornerRadius + notchHalfWidth + 1.0,
+      size.width - cornerRadius - notchHalfWidth - 1.0,
     );
 
     final path = Path()
