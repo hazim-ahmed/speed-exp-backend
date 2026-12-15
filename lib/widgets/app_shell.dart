@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../core/config.dart';
 import '../core/theme.dart';
 import '../models/auth_models.dart';
+import 'animated_notched_nav_bar.dart';
 
 class AppDestination {
   const AppDestination({
@@ -20,9 +20,10 @@ class AppDestination {
   final WidgetBuilder builder;
 }
 
-/// Desktop-first responsive Arabic RTL shell:
+/// Responsive Arabic RTL application shell:
 /// - Desktop (`>= 960px`): persistent RTL [NavigationRail] (extended on wide screens).
-/// - Mobile / Tablet (`< 960px`): [Drawer] navigation.
+/// - Mobile / Tablet (`< 960px`): floating [AnimatedNotchedNavBar] with 4 primary
+///   tabs + a "المزيد" (More) grid hub for secondary sections.
 class AppShell extends StatelessWidget {
   const AppShell({
     super.key,
@@ -42,18 +43,269 @@ class AppShell extends StatelessWidget {
   static const double desktopBreakpoint = 960;
   static const double extendedRailBreakpoint = 1240;
 
+  static const int _primaryNavCount = 4;
+
+  static const Map<String, String> _secondarySubtitles = {
+    'contractors': 'العقود وكشوف الحساب',
+    'banks': 'الأرصدة والتحويلات',
+    'cheques': 'المتابعة والتحصيل',
+    'project_pnl': 'الأرباح والخسائر',
+    'settings': 'الحساب وكلمة المرور',
+  };
+
+  void _showMoreHub(BuildContext context) {
+    final secondaryIndices = List<int>.generate(
+      (destinations.length - _primaryNavCount).clamp(0, destinations.length),
+      (i) => i + _primaryNavCount,
+    );
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetCtx) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppTheme.borderColor,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              // User profile summary header
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppTheme.primaryColor.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: AppTheme.primaryColor.withValues(alpha: 0.14),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 20,
+                      backgroundColor: AppTheme.primaryColor,
+                      child: const Icon(
+                        Icons.person_rounded,
+                        color: Colors.white,
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            currentUser.fullName,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15,
+                              color: AppTheme.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            currentUser.loginName,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () {
+                        Navigator.of(sheetCtx).pop();
+                        onLogout();
+                      },
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppTheme.negativeColor,
+                      ),
+                      icon: const Icon(Icons.logout_rounded, size: 18),
+                      label: const Text('خروج'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'الأقسام والتقارير',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 10),
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: secondaryIndices.length,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  mainAxisSpacing: 10,
+                  crossAxisSpacing: 10,
+                  childAspectRatio: 1.75,
+                ),
+                itemBuilder: (context, idx) {
+                  final destIndex = secondaryIndices[idx];
+                  final dest = destinations[destIndex];
+                  final isSelected = destIndex == selectedIndex;
+                  final subtitle = _secondarySubtitles[dest.id];
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () {
+                      Navigator.of(sheetCtx).pop();
+                      onSelect(destIndex);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? AppTheme.primaryColor.withValues(alpha: 0.08)
+                            : AppTheme.surfaceBg,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: isSelected
+                              ? AppTheme.primaryColor
+                              : AppTheme.borderColor,
+                          width: isSelected ? 1.5 : 1,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(6),
+                                decoration: BoxDecoration(
+                                  color: isSelected
+                                      ? AppTheme.primaryColor
+                                      : Colors.white,
+                                  borderRadius: BorderRadius.circular(9),
+                                  border: Border.all(
+                                    color: isSelected
+                                        ? AppTheme.primaryColor
+                                        : AppTheme.borderColor,
+                                  ),
+                                ),
+                                child: Icon(
+                                  isSelected ? dest.selectedIcon : dest.icon,
+                                  size: 18,
+                                  color: isSelected
+                                      ? Colors.white
+                                      : AppTheme.primaryColor,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  dest.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: isSelected
+                                        ? AppTheme.primaryColor
+                                        : AppTheme.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (subtitle != null) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  List<NotchedNavItem> _buildMobileNavItems() {
+    final primary = destinations.take(_primaryNavCount).map((d) {
+      final shortLabel = switch (d.id) {
+        'custody' => 'العهدة',
+        _ => d.label,
+      };
+      return NotchedNavItem(
+        label: shortLabel,
+        icon: d.icon,
+        selectedIcon: d.selectedIcon,
+      );
+    }).toList();
+
+    primary.add(
+      const NotchedNavItem(
+        label: 'المزيد',
+        icon: Icons.grid_view_outlined,
+        selectedIcon: Icons.grid_view_rounded,
+      ),
+    );
+    return primary;
+  }
+
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     final isDesktop = width >= desktopBreakpoint;
     final isExtended = width >= extendedRailBreakpoint;
     final current = destinations[selectedIndex];
+    final mobileNavIndex =
+        selectedIndex < _primaryNavCount ? selectedIndex : _primaryNavCount;
 
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         title: Row(
           children: [
-            Icon(current.selectedIcon, color: AppTheme.primaryColor, size: 22),
+            Container(
+              padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(
+                color: AppTheme.primaryColor.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(
+                current.selectedIcon,
+                color: AppTheme.primaryColor,
+                size: 20,
+              ),
+            ),
             const SizedBox(width: 10),
             Flexible(
               child: Text(
@@ -76,7 +328,8 @@ class AppShell extends StatelessWidget {
                 children: [
                   CircleAvatar(
                     radius: 15,
-                    backgroundColor: AppTheme.primaryColor.withValues(alpha: 0.12),
+                    backgroundColor:
+                        AppTheme.primaryColor.withValues(alpha: 0.12),
                     child: const Icon(
                       Icons.person_outline,
                       size: 18,
@@ -107,99 +360,33 @@ class AppShell extends StatelessWidget {
                   ),
                 ],
               ),
+            )
+          else
+            IconButton(
+              tooltip: 'الأقسام والمزيد',
+              onPressed: () => _showMoreHub(context),
+              icon: const Icon(Icons.grid_view_rounded),
             ),
           IconButton(
             tooltip: 'تسجيل الخروج',
             onPressed: onLogout,
             icon: const Icon(Icons.logout_rounded),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 4),
         ],
       ),
-      drawer: isDesktop
+      bottomNavigationBar: isDesktop
           ? null
-          : Drawer(
-              child: SafeArea(
-                child: Column(
-                  children: [
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(20),
-                      color: AppTheme.primaryColor,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            AppConfig.appTitle,
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            '${currentUser.fullName} (${currentUser.loginName})',
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.85),
-                              fontSize: 12.5,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Expanded(
-                      child: ListView.builder(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        itemCount: destinations.length,
-                        itemBuilder: (context, index) {
-                          final dest = destinations[index];
-                          final selected = index == selectedIndex;
-                          return ListTile(
-                            selected: selected,
-                            selectedColor: AppTheme.primaryColor,
-                            selectedTileColor:
-                                AppTheme.primaryColor.withValues(alpha: 0.08),
-                            leading: Icon(
-                              selected ? dest.selectedIcon : dest.icon,
-                            ),
-                            title: Text(
-                              dest.label,
-                              style: TextStyle(
-                                fontWeight: selected
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                              ),
-                            ),
-                            onTap: () {
-                              Navigator.of(context).pop();
-                              onSelect(index);
-                            },
-                          );
-                        },
-                      ),
-                    ),
-                    const Divider(),
-                    ListTile(
-                      leading: const Icon(
-                        Icons.logout_rounded,
-                        color: AppTheme.negativeColor,
-                      ),
-                      title: const Text(
-                        'تسجيل الخروج',
-                        style: TextStyle(
-                          color: AppTheme.negativeColor,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      onTap: () {
-                        Navigator.of(context).pop();
-                        onLogout();
-                      },
-                    ),
-                  ],
-                ),
-              ),
+          : AnimatedNotchedNavBar(
+              items: _buildMobileNavItems(),
+              selectedIndex: mobileNavIndex,
+              onTap: (idx) {
+                if (idx < _primaryNavCount) {
+                  onSelect(idx);
+                } else {
+                  _showMoreHub(context);
+                }
+              },
             ),
       body: Row(
         children: [
@@ -213,7 +400,8 @@ class AppShell extends StatelessWidget {
                   ? NavigationRailLabelType.none
                   : NavigationRailLabelType.all,
               leading: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+                padding:
+                    const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [

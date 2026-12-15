@@ -28,6 +28,7 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
   List<ExpenseCategoryModel> _expenseCategories = const [];
 
   ContractorModel? _selectedContractor;
+  bool _mobileShowingDetail = false;
   bool _loadingDetail = false;
   String? _detailError;
   ContractorDetailModel? _detail;
@@ -222,15 +223,25 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
           );
         }
         return SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildContractorsList(scrollable: false),
-              const SizedBox(height: 16),
-              _buildDetailPanel(),
-            ],
-          ),
+          padding: const EdgeInsets.all(14),
+          child: _mobileShowingDetail && _selectedContractor != null
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton.icon(
+                        onPressed: () =>
+                            setState(() => _mobileShowingDetail = false),
+                        icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                        label: const Text('العودة لقائمة المقاولين'),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    _buildDetailPanel(),
+                  ],
+                )
+              : _buildContractorsList(scrollable: false),
         );
       },
     );
@@ -329,9 +340,14 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
     return InkWell(
       borderRadius: BorderRadius.circular(10),
       onTap: () {
-        if (_selectedContractor?.id == c.id) return;
-        setState(() => _selectedContractor = c);
-        _loadContractorDetail(c.id);
+        final alreadySelected = _selectedContractor?.id == c.id;
+        setState(() {
+          _selectedContractor = c;
+          _mobileShowingDetail = true;
+        });
+        if (!alreadySelected) {
+          _loadContractorDetail(c.id);
+        }
       },
       child: Container(
         padding: const EdgeInsets.all(12),

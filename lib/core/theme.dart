@@ -5,7 +5,7 @@ class AppTheme {
 
   static const Color primaryColor = Color(0xFF0F4C81); // Deep Executive Blue
   static const Color secondaryColor = Color(0xFF0D9488); // Accounting Teal
-  static const Color surfaceBg = Color(0xFFF5F7FA);
+  static const Color surfaceBg = Color(0xFFF8FAFC);
   static const Color cardColor = Colors.white;
   static const Color borderColor = Color(0xFFE2E8F0);
   static const Color textPrimary = Color(0xFF0F172A);
@@ -53,7 +53,7 @@ class AppTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(16),
           side: const BorderSide(color: borderColor),
         ),
       ),

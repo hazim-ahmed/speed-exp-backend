@@ -1,3 +1,4 @@
+export 'animated_notched_nav_bar.dart';
 export 'app_shell.dart';
 export 'date_field.dart';
 export 'empty_state.dart';
