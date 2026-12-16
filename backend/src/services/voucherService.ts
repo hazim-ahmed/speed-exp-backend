@@ -74,33 +74,32 @@ export interface ConfirmVoucherInput {
 }
 
 async function generateVoucherNumber(
-  direction: VoucherDirection,
-  voucherDate: string,
+  _direction: VoucherDirection,
+  _voucherDate: string,
   actorUserId: number,
   transaction: Transaction,
 ): Promise<string> {
-  const prefix = direction === 'receipt' ? 'RV' : 'PV';
-  const year = Number(voucherDate.slice(0, 4)) || new Date().getUTCFullYear();
+  const supervisorCode = String(actorUserId % 100).padStart(2, '0');
+  const prefix = `SUP-${supervisorCode}`;
 
   const rows = (await sequelize.query(
     `
     INSERT INTO voucher_sequences (prefix, year, last_seq)
-    VALUES (:prefix, :year, 1)
+    VALUES (:prefix, 0, 1001)
     ON CONFLICT (prefix, year)
-    DO UPDATE SET last_seq = voucher_sequences.last_seq + 1
+    DO UPDATE SET last_seq = GREATEST(voucher_sequences.last_seq + 1, 1001)
     RETURNING last_seq;
     `,
     {
-      replacements: { prefix, year },
+      replacements: { prefix },
       type: QueryTypes.SELECT,
       transaction,
     },
   )) as Array<{ last_seq: number }>;
 
   const seq = rows[0].last_seq;
-  const supervisorCode = String(actorUserId % 100).padStart(2, '0');
   const serial = String(seq).padStart(4, '0');
-  return `${prefix}-${year}-${supervisorCode}-${serial}`;
+  return `${supervisorCode}-${serial}`;
 }
 
 function assertVoucherPurposeCompatibility(

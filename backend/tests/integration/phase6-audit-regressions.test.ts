@@ -443,7 +443,7 @@ describe('Phase 6: Audit Regressions', () => {
       .send();
     expect(confirmed.status).toBe(200);
     expect(confirmed.body.data.status).toBe('confirmed');
-    expect(confirmed.body.data.voucher_no).toMatch(/^RV-2026-/);
+    expect(confirmed.body.data.voucher_no).toMatch(/^\d{2}-\d{4}$/);
 
     const cashMovements = await CashMovement.findAll({ where: { voucher_id: voucherId } });
     expect(cashMovements).toHaveLength(1);
