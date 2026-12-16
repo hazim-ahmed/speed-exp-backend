@@ -351,15 +351,19 @@ class _ProjectsScreenState extends State<ProjectsScreen>
             ),
           );
         }
-        return SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildProjectsListPanel(scrollable: false),
-              const SizedBox(height: 16),
-              _buildProjectDetailPanel(scrollable: false),
-            ],
+        return RefreshIndicator(
+          onRefresh: () => _loadProjects(keepSelectedId: _selectedProject?.id),
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildProjectsListPanel(scrollable: false),
+                const SizedBox(height: 16),
+                _buildProjectDetailPanel(scrollable: false),
+              ],
+            ),
           ),
         );
       },

@@ -152,11 +152,14 @@ class _BanksScreenState extends State<BanksScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+    return RefreshIndicator(
+      onRefresh: () => _loadAccounts(keepSelectedId: _selectedAccount?.id),
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
           SectionCard(
             title: 'الحسابات البنكية (${_accounts.length})',
             subtitle: 'اختر حسابًا بنكيًا لعرض كشف الحركات وأرشيف الإثباتات والمرفقات',
@@ -208,6 +211,7 @@ class _BanksScreenState extends State<BanksScreen> {
             _buildStatementSection(_selectedAccount!),
           ],
         ],
+      ),
       ),
     );
   }

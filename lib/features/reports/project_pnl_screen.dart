@@ -217,11 +217,14 @@ class _ProjectPnlScreenState extends State<ProjectPnlScreen> {
     }
 
     final selected = _selectedProject!;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+    return RefreshIndicator(
+      onRefresh: () => _loadReport(selected.id),
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
           SectionCard(
             title: 'تقرير أرباح وخسائر المشروع (P&L)',
             subtitle:
@@ -350,6 +353,7 @@ class _ProjectPnlScreenState extends State<ProjectPnlScreen> {
             _buildContractorsTableSection(_report!),
           ],
         ],
+      ),
       ),
     );
   }

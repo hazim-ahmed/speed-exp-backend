@@ -222,26 +222,30 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
             ),
           );
         }
-        return SingleChildScrollView(
-          padding: const EdgeInsets.all(14),
-          child: _mobileShowingDetail && _selectedContractor != null
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: TextButton.icon(
-                        onPressed: () =>
-                            setState(() => _mobileShowingDetail = false),
-                        icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                        label: const Text('العودة لقائمة المقاولين'),
+        return RefreshIndicator(
+          onRefresh: () => _loadInitial(keepSelectedId: _selectedContractor?.id),
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(14),
+            child: _mobileShowingDetail && _selectedContractor != null
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: TextButton.icon(
+                          onPressed: () =>
+                              setState(() => _mobileShowingDetail = false),
+                          icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                          label: const Text('العودة لقائمة المقاولين'),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    _buildDetailPanel(),
-                  ],
-                )
-              : _buildContractorsList(scrollable: false),
+                      const SizedBox(height: 4),
+                      _buildDetailPanel(),
+                    ],
+                  )
+                : _buildContractorsList(scrollable: false),
+          ),
         );
       },
     );

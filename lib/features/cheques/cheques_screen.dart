@@ -197,11 +197,14 @@ class _ChequesScreenState extends State<ChequesScreen> {
     final cancelledCount =
         _cheques.where((c) => c.currentStatus == 'cancelled').length;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+    return RefreshIndicator(
+      onRefresh: _loadCheques,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
           SectionCard(
             title: 'تصفية الشيكات',
             trailing: OutlinedButton.icon(
@@ -381,6 +384,7 @@ class _ChequesScreenState extends State<ChequesScreen> {
                           ),
           ),
         ],
+      ),
       ),
     );
   }

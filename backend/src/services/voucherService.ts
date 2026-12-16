@@ -76,6 +76,7 @@ export interface ConfirmVoucherInput {
 async function generateVoucherNumber(
   direction: VoucherDirection,
   voucherDate: string,
+  actorUserId: number,
   transaction: Transaction,
 ): Promise<string> {
   const prefix = direction === 'receipt' ? 'RV' : 'PV';
@@ -97,7 +98,9 @@ async function generateVoucherNumber(
   )) as Array<{ last_seq: number }>;
 
   const seq = rows[0].last_seq;
-  return `${prefix}-${year}-${String(seq).padStart(6, '0')}`;
+  const supervisorCode = String(actorUserId % 100).padStart(2, '0');
+  const serial = String(seq).padStart(4, '0');
+  return `${prefix}-${year}-${supervisorCode}-${serial}`;
 }
 
 function assertVoucherPurposeCompatibility(
@@ -754,7 +757,12 @@ async function confirmVoucherInternal(
   }
 
   // Generate unique concurrency-safe voucher number
-  const voucherNo = await generateVoucherNumber(voucher.direction, voucher.voucher_date, transaction);
+  const voucherNo = await generateVoucherNumber(
+    voucher.direction,
+    voucher.voucher_date,
+    actorUserId,
+    transaction,
+  );
 
   // Direct expense: create recognized cost entry if none linked yet
   if (voucher.purpose === 'direct_expense' && voucher.direction === 'disbursement') {

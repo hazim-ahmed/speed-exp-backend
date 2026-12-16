@@ -188,7 +188,7 @@ describe('Phase 2: Auth, Contractors, Custody Locking & Vouchers', () => {
     expect(firstConfirm.status).toBe(200);
     expect(firstConfirm.body.idempotent).toBe(false);
     const voucherNo = firstConfirm.body.data.voucher_no;
-    expect(voucherNo).toMatch(/^PV-2026-\d{6}$/);
+    expect(voucherNo).toMatch(/^PV-2026-\d{2}-\d{4}$/);
 
     // Retry confirmation
     const retryConfirm = await agent
