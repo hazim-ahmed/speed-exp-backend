@@ -31,6 +31,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
   List<ContractorModel> _contractors = const [];
 
   // Filters
+  final TextEditingController _searchController = TextEditingController();
   String? _statusFilter;
   String? _directionFilter;
   String? _paymentMethodFilter;
@@ -42,6 +43,12 @@ class _VouchersScreenState extends State<VouchersScreen> {
   void initState() {
     super.initState();
     _loadInitial();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadInitial() async {
@@ -85,6 +92,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
         projectId: _projectIdFilter,
         fromDate: _fromDate,
         toDate: _toDate,
+        q: _searchController.text.trim(),
       );
       if (!mounted) return;
       setState(() {
@@ -107,6 +115,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
   }
 
   void _resetFilters() {
+    _searchController.clear();
     setState(() {
       _statusFilter = null;
       _directionFilter = null;
@@ -307,10 +316,30 @@ class _VouchersScreenState extends State<VouchersScreen> {
 
   Widget _buildFiltersCard() {
     return SectionCard(
-      title: 'تصفية السندات',
+      title: 'تصفية وبحث السندات',
       child: ResponsiveFormGrid(
         minColumnWidth: 200,
         fields: [
+          TextField(
+            controller: _searchController,
+            textInputAction: TextInputAction.search,
+            onSubmitted: (_) => _loadVouchers(),
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: 'بحث سريع',
+              hintText: 'رقم السند، الطرف، البيان، أو المرجع...',
+              prefixIcon: const Icon(Icons.search_rounded, size: 18),
+              suffixIcon: _searchController.text.isNotEmpty
+                  ? IconButton(
+                      icon: const Icon(Icons.clear, size: 16),
+                      onPressed: () {
+                        _searchController.clear();
+                        _loadVouchers();
+                      },
+                    )
+                  : null,
+            ),
+          ),
           DropdownButtonFormField<String?>(
             initialValue: _statusFilter,
             isExpanded: true,

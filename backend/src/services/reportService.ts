@@ -205,9 +205,40 @@ export async function getProjectPnlReport(projectId: number, asOfDate?: string) 
   if (asOfDate) {
     costWhere.effective_date = { [Op.lte]: asOfDate };
   }
-  const costEntries = await ProjectCostEntry.findAll({ where: costWhere });
+  const costEntries = await ProjectCostEntry.findAll({
+    where: costWhere,
+    include: [{ model: ExpenseCategory, as: 'expenseCategory', required: false }],
+  });
   let contractorWorkCost = new Decimal(0);
   let directExpenseCost = new Decimal(0);
+  const categoryMap = new Map<
+    string,
+    {
+      expenseCategoryId: number | null;
+      expenseCategoryName: string;
+      recognizedCost: Decimal;
+      paidAmount: Decimal;
+      pendingCheques: Decimal;
+    }
+  >();
+  const ensureCatBucket = (catId: number | null, catName?: string | null) => {
+    const key = catId === null ? 'uncategorized' : String(catId);
+    let bucket = categoryMap.get(key);
+    if (!bucket) {
+      bucket = {
+        expenseCategoryId: catId,
+        expenseCategoryName: catName?.trim() || 'غير مصنف',
+        recognizedCost: new Decimal(0),
+        paidAmount: new Decimal(0),
+        pendingCheques: new Decimal(0),
+      };
+      categoryMap.set(key, bucket);
+    } else if (catName && bucket.expenseCategoryName === 'غير مصنف') {
+      bucket.expenseCategoryName = catName.trim();
+    }
+    return bucket;
+  };
+
   for (const c of costEntries) {
     const amt = toDecimal(c.amount);
     if (c.cost_type === 'contractor_work') {
@@ -215,6 +246,12 @@ export async function getProjectPnlReport(projectId: number, asOfDate?: string) 
     } else {
       directExpenseCost = directExpenseCost.plus(amt);
     }
+    const cat = (c as ProjectCostEntry & { expenseCategory?: ExpenseCategory | null })
+      .expenseCategory;
+    ensureCatBucket(c.expense_category_id ?? null, cat?.name).recognizedCost = ensureCatBucket(
+      c.expense_category_id ?? null,
+      cat?.name,
+    ).recognizedCost.plus(amt);
   }
   const totalRecognizedCosts = contractorWorkCost.plus(directExpenseCost);
   const projectResult = netRecognizedRevenue.minus(totalRecognizedCosts);
@@ -223,6 +260,13 @@ export async function getProjectPnlReport(projectId: number, asOfDate?: string) 
   const projectLines = await VoucherLine.findAll({
     where: { project_id: projectId },
     include: [
+      { model: ExpenseCategory, as: 'expenseCategory', required: false },
+      {
+        model: ContractorProjectAccount,
+        as: 'contractorAccount',
+        required: false,
+        include: [{ model: ExpenseCategory, as: 'expenseCategory', required: false }],
+      },
       {
         model: Voucher,
         as: 'voucher',
@@ -296,6 +340,39 @@ export async function getProjectPnlReport(projectId: number, asOfDate?: string) 
         if (status === 'paid') totalDirectExpensesPaid = totalDirectExpensesPaid.minus(lineAmt);
       }
     }
+
+    // Category spending breakdown (direct expenses + contractor payments + other disbursements)
+    const hydratedLine = line as VoucherLine & {
+      expenseCategory?: ExpenseCategory | null;
+      contractorAccount?: (ContractorProjectAccount & {
+        expenseCategory?: ExpenseCategory | null;
+      }) | null;
+    };
+    const catId =
+      line.expense_category_id ?? hydratedLine.contractorAccount?.expense_category_id ?? null;
+    const catName =
+      hydratedLine.expenseCategory?.name ??
+      hydratedLine.contractorAccount?.expenseCategory?.name ??
+      null;
+
+    if (
+      voucher.direction === 'disbursement' &&
+      (voucher.purpose === 'direct_expense' ||
+        voucher.purpose === 'contractor_payment' ||
+        voucher.purpose === 'other')
+    ) {
+      const bucket = ensureCatBucket(catId, catName);
+      if (status === 'paid') bucket.paidAmount = bucket.paidAmount.plus(lineAmt);
+      if (status === 'pending') bucket.pendingCheques = bucket.pendingCheques.plus(lineAmt);
+    } else if (
+      voucher.purpose === 'correction' &&
+      voucher.direction === 'receipt' &&
+      !line.revenue_entry_id &&
+      status === 'paid'
+    ) {
+      const bucket = ensureCatBucket(catId, catName);
+      bucket.paidAmount = bucket.paidAmount.minus(lineAmt);
+    }
   }
 
   // 4. Contractor statements inside this project
@@ -363,5 +440,18 @@ export async function getProjectPnlReport(projectId: number, asOfDate?: string) 
       totalContractorsDueForExecutedWork: formatMoney(totalContractorsDueForExecutedWork),
     },
     contractors,
+    categoryBreakdown: Array.from(categoryMap.values())
+      .sort((a, b) => {
+        const totalB = b.paidAmount.plus(b.recognizedCost);
+        const totalA = a.paidAmount.plus(a.recognizedCost);
+        return totalB.comparedTo(totalA);
+      })
+      .map((item) => ({
+        expenseCategoryId: item.expenseCategoryId,
+        expenseCategoryName: item.expenseCategoryName,
+        recognizedCost: formatMoney(item.recognizedCost),
+        paidAmount: formatMoney(item.paidAmount),
+        pendingCheques: formatMoney(item.pendingCheques),
+      })),
   };
 }

@@ -149,4 +149,5 @@ export const listVouchersQuerySchema = z.object({
   bankAccountId: z.coerce.number().int().positive().optional(),
   fromDate: dateOnlySchema.optional(),
   toDate: dateOnlySchema.optional(),
+  q: z.string().trim().max(100).optional(),
 });

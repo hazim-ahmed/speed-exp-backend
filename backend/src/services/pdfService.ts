@@ -1,11 +1,21 @@
-import puppeteer from 'puppeteer-core';
+import { Op } from 'sequelize';
+import puppeteer, { PDFOptions } from 'puppeteer-core';
 import { config } from '../config/env';
 import { logger } from '../config/logger';
 import { AppError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/errorCodes';
-import { AuditEvent, Project, User, Voucher, VoucherLine } from '../models';
+import {
+  AuditEvent,
+  Cheque,
+  ContractorAccountAdjustment,
+  Project,
+  User,
+  Voucher,
+  VoucherLine,
+} from '../models';
 import { resolveChromiumPath } from '../utils/chromium';
 import { tafqeetSar } from '../utils/tafqeet';
+import { computeContractorAccountStatement, ContractorAccountStatement } from './contractorService';
 
 function escapeHtml(value: string): string {
   return value
@@ -348,6 +358,39 @@ export function buildCashVoucherHtml(voucher: Voucher): string {
 </html>`;
 }
 
+async function renderHtmlToPdf(html: string, pdfOptions: PDFOptions): Promise<Buffer> {
+  let browser;
+  try {
+    const executablePath = resolveChromiumPath();
+    browser = await puppeteer.launch({
+      executablePath,
+      headless: true,
+      timeout: 60000,
+      args: [
+        '--no-sandbox',
+        '--disable-setuid-sandbox',
+        '--disable-dev-shm-usage',
+        '--disable-gpu',
+        '--disable-software-rasterizer',
+        '--no-zygote',
+        '--disable-extensions',
+        '--disable-background-networking',
+        '--disable-default-apps',
+        '--no-first-run',
+        '--mute-audio',
+      ],
+    });
+    const page = await browser.newPage();
+    await page.setContent(html, { waitUntil: 'domcontentloaded' });
+    const pdfUint8 = await page.pdf(pdfOptions);
+    return Buffer.from(pdfUint8);
+  } finally {
+    if (browser) {
+      await browser.close().catch(() => undefined);
+    }
+  }
+}
+
 export async function renderCashVoucherPdf(
   voucherId: number,
   actorUserId: number,
@@ -383,30 +426,8 @@ export async function renderCashVoucherPdf(
   }
 
   const html = buildCashVoucherHtml(voucher);
-  let browser;
   try {
-    const executablePath = resolveChromiumPath();
-    browser = await puppeteer.launch({
-      executablePath,
-      headless: true,
-      timeout: 60000,
-      args: [
-        '--no-sandbox',
-        '--disable-setuid-sandbox',
-        '--disable-dev-shm-usage',
-        '--disable-gpu',
-        '--disable-software-rasterizer',
-        '--no-zygote',
-        '--disable-extensions',
-        '--disable-background-networking',
-        '--disable-default-apps',
-        '--no-first-run',
-        '--mute-audio',
-      ],
-    });
-    const page = await browser.newPage();
-    await page.setContent(html, { waitUntil: 'domcontentloaded' });
-    const pdfUint8 = await page.pdf({
+    const pdfBuffer = await renderHtmlToPdf(html, {
       width: '210mm',
       height: '148mm',
       preferCSSPageSize: true,
@@ -423,7 +444,7 @@ export async function renderCashVoucherPdf(
     });
 
     return {
-      pdfBuffer: Buffer.from(pdfUint8),
+      pdfBuffer,
       voucherNo: voucher.voucher_no,
     };
   } catch (err) {
@@ -433,9 +454,219 @@ export async function renderCashVoucherPdf(
       ErrorCodes.PDF_GENERATION_FAILED,
       'تعذر توليد ملف PDF للسند النقدي',
     );
-  } finally {
-    if (browser) {
-      await browser.close().catch(() => undefined);
-    }
+  }
+}
+
+export function buildContractorStatementHtml(
+  statement: ContractorAccountStatement,
+  adjustments: ContractorAccountAdjustment[],
+  paymentLines: Array<{
+    voucherNo: string;
+    voucherDate: string;
+    direction: string;
+    paymentMethod: string;
+    description: string;
+    amount: string;
+  }>,
+  asOfDate?: string,
+): string {
+  const paymentMethodAr = (m: string) =>
+    m === 'cash' ? 'نقدي' : m === 'bank_transfer' ? 'تحويل بنكي' : m === 'cheque' ? 'شيك' : m;
+
+  const adjustmentRows =
+    adjustments.length === 0
+      ? '<tr><td colspan="4" class="empty">لا توجد تعديلات على الاتفاق</td></tr>'
+      : adjustments
+          .map(
+            (adj) => `
+          <tr>
+            <td>${escapeHtml(adj.effective_date)}</td>
+            <td>${adj.adjustment_type === 'increase' ? 'زيادة (+)' : 'تخفيض (-)'}</td>
+            <td>${escapeHtml(adj.reason)}</td>
+            <td class="num">${formatNumberWithCommas(adj.amount)} ريال</td>
+          </tr>`,
+          )
+          .join('');
+
+  const paymentRows =
+    paymentLines.length === 0
+      ? '<tr><td colspan="6" class="empty">لا توجد دفعات مسجلة</td></tr>'
+      : paymentLines
+          .map(
+            (p, idx) => `
+          <tr>
+            <td>${idx + 1}</td>
+            <td dir="ltr">${escapeHtml(p.voucherNo)}</td>
+            <td dir="ltr">${escapeHtml(p.voucherDate)}</td>
+            <td>${p.direction === 'receipt' ? 'استرجاع / تصحيح' : paymentMethodAr(p.paymentMethod)}</td>
+            <td>${escapeHtml(p.description || '—')}</td>
+            <td class="num">${formatNumberWithCommas(p.amount)} ريال</td>
+          </tr>`,
+          )
+          .join('');
+
+  return `<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    @page { size: A4 portrait; margin: 14mm 12mm; }
+    * { box-sizing: border-box; }
+    body { font-family: "Noto Sans Arabic", "Tahoma", sans-serif; color: #0f172a; font-size: 11px; margin: 0; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0f4c81; padding-bottom: 10px; margin-bottom: 12px; }
+    .company { font-size: 16px; font-weight: 800; color: #0f4c81; }
+    .doc-title { font-size: 14px; font-weight: 700; margin-top: 2px; }
+    .meta { font-size: 10px; color: #475569; text-align: left; }
+    .info-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; }
+    .info-row span.lbl { color: #475569; font-weight: 600; }
+    .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
+    .kpi { border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px; background: #ffffff; }
+    .kpi .k-lbl { font-size: 9.5px; color: #475569; margin-bottom: 4px; }
+    .kpi .k-val { font-size: 12.5px; font-weight: 800; color: #0f172a; direction: ltr; text-align: right; }
+    .kpi.primary .k-val { color: #0f4c81; }
+    .kpi.positive .k-val { color: #15803d; }
+    h3 { font-size: 12px; color: #0f4c81; margin: 12px 0 6px; border-right: 3px solid #0f4c81; padding-right: 6px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
+    th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: right; font-size: 10.5px; }
+    th { background: #f1f5f9; font-weight: 700; }
+    td.num { direction: ltr; text-align: left; font-weight: 600; white-space: nowrap; }
+    td.empty { text-align: center; color: #64748b; padding: 10px; }
+    .footer { margin-top: 16px; font-size: 9.5px; color: #64748b; text-align: center; border-top: 1px dashed #cbd5e1; padding-top: 8px; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <div class="company">${escapeHtml(config.companyName)}</div>
+      <div class="doc-title">كشف حساب مقاول</div>
+    </div>
+    <div class="meta">
+      <div>تاريخ الكشف: <span dir="ltr">${escapeHtml(asOfDate || new Date().toISOString().slice(0, 10))}</span></div>
+      <div>رقم الحساب: #${statement.accountId}</div>
+    </div>
+  </div>
+
+  <div class="info-box">
+    <div class="info-row"><span class="lbl">المقاول:</span> ${escapeHtml(statement.contractorName)}</div>
+    <div class="info-row"><span class="lbl">المشروع:</span> ${escapeHtml(statement.costCenterCode)} - ${escapeHtml(statement.projectName)}</div>
+    <div class="info-row"><span class="lbl">البند:</span> ${escapeHtml(statement.expenseCategoryName || 'عقد عام')}</div>
+    <div class="info-row"><span class="lbl">تاريخ الاتفاق:</span> <span dir="ltr">${escapeHtml(statement.agreedOn)}</span></div>
+    <div class="info-row" style="grid-column: span 2;"><span class="lbl">وصف الأعمال:</span> ${escapeHtml(statement.workDescription)}</div>
+  </div>
+
+  <div class="grid">
+    <div class="kpi primary"><div class="k-lbl">الاتفاق الحالي</div><div class="k-val">${formatNumberWithCommas(statement.currentAgreedAmount)} ر.س</div></div>
+    <div class="kpi positive"><div class="k-lbl">صافي المدفوع</div><div class="k-val">${formatNumberWithCommas(statement.netPaid)} ر.س</div></div>
+    <div class="kpi"><div class="k-lbl">الشيكات المعلقة</div><div class="k-val">${formatNumberWithCommas(statement.pendingCheques)} ر.س</div></div>
+    <div class="kpi"><div class="k-lbl">المتبقي من الاتفاق</div><div class="k-val">${formatNumberWithCommas(statement.remainingFromAgreement)} ر.س</div></div>
+  </div>
+
+  <table>
+    <tr>
+      <th>الاتفاق الأصلي</th>
+      <th>الزيادات</th>
+      <th>التخفيضات</th>
+      <th>المدفوع السابق</th>
+      <th>مدفوع نقدي</th>
+      <th>تحويل بنكي</th>
+      <th>شيكات محصلة</th>
+      <th>المتاح للدفع</th>
+    </tr>
+    <tr>
+      <td class="num">${formatNumberWithCommas(statement.originalAgreedAmount)}</td>
+      <td class="num">${formatNumberWithCommas(statement.totalIncreases)}</td>
+      <td class="num">${formatNumberWithCommas(statement.totalDecreases)}</td>
+      <td class="num">${formatNumberWithCommas(statement.openingPaidAmount)}</td>
+      <td class="num">${formatNumberWithCommas(statement.paidCash)}</td>
+      <td class="num">${formatNumberWithCommas(statement.paidBankTransfer)}</td>
+      <td class="num">${formatNumberWithCommas(statement.paidChequesCleared)}</td>
+      <td class="num">${formatNumberWithCommas(statement.availableToPay)}</td>
+    </tr>
+  </table>
+
+  <h3>تعديلات الاتفاق</h3>
+  <table>
+    <thead>
+      <tr><th>التاريخ</th><th>النوع</th><th>السبب</th><th>المبلغ</th></tr>
+    </thead>
+    <tbody>${adjustmentRows}</tbody>
+  </table>
+
+  <h3>سجل السندات والدفعات المؤكدة</h3>
+  <table>
+    <thead>
+      <tr><th>#</th><th>رقم السند</th><th>التاريخ</th><th>الطريقة / النوع</th><th>البيان</th><th>المبلغ</th></tr>
+    </thead>
+    <tbody>${paymentRows}</tbody>
+  </table>
+
+  <div class="footer">${escapeHtml(config.companyName)} — كشف حساب صادر آليًا</div>
+</body>
+</html>`;
+}
+
+export async function renderContractorStatementPdf(
+  accountId: number,
+  asOfDate?: string,
+): Promise<{ pdfBuffer: Buffer; filename: string }> {
+  const statement = await computeContractorAccountStatement(accountId, { asOfDate });
+
+  const adjWhere: Record<string, unknown> = { account_id: accountId };
+  if (asOfDate) {
+    adjWhere.effective_date = { [Op.lte]: asOfDate };
+  }
+  const adjustments = await ContractorAccountAdjustment.findAll({
+    where: adjWhere,
+    order: [['effective_date', 'ASC'], ['id', 'ASC']],
+  });
+
+  const voucherWhere: Record<string, unknown> = { status: 'confirmed' };
+  if (asOfDate) {
+    voucherWhere.voucher_date = { [Op.lte]: asOfDate };
+  }
+  const lines = await VoucherLine.findAll({
+    where: { contractor_account_id: accountId },
+    include: [
+      {
+        model: Voucher,
+        as: 'voucher',
+        where: voucherWhere,
+        required: true,
+        include: [{ model: Cheque, as: 'cheque', required: false }],
+      },
+    ],
+    order: [[{ model: Voucher, as: 'voucher' }, 'voucher_date', 'ASC'], ['id', 'ASC']],
+  });
+
+  const paymentLines = lines.map((line) => {
+    const v = (line as VoucherLine & { voucher: Voucher }).voucher;
+    return {
+      voucherNo: v.voucher_no ?? `#${v.id}`,
+      voucherDate: v.voucher_date,
+      direction: v.direction,
+      paymentMethod: v.payment_method,
+      description: line.description ?? v.description ?? '',
+      amount: line.amount,
+    };
+  });
+
+  const html = buildContractorStatementHtml(statement, adjustments, paymentLines, asOfDate);
+  try {
+    const pdfBuffer = await renderHtmlToPdf(html, {
+      format: 'A4',
+      printBackground: true,
+      margin: { top: '12mm', right: '10mm', bottom: '12mm', left: '10mm' },
+    });
+    return {
+      pdfBuffer,
+      filename: `contractor-account-${accountId}.pdf`,
+    };
+  } catch (err) {
+    logger.error({ err, accountId }, 'Contractor statement PDF generation failed');
+    throw new AppError(
+      500,
+      ErrorCodes.PDF_GENERATION_FAILED,
+      'تعذر توليد ملف PDF لكشف حساب المقاول',
+    );
   }
 }

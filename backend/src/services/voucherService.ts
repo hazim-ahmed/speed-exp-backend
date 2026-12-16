@@ -1208,8 +1208,9 @@ export async function listVouchers(filters: {
   bankAccountId?: number;
   fromDate?: string;
   toDate?: string;
+  q?: string;
 }) {
-  const where: Record<string, unknown> = {};
+  const where: Record<string | symbol, unknown> = {};
   if (filters.status) where.status = filters.status;
   if (filters.direction) where.direction = filters.direction;
   if (filters.purpose) where.purpose = filters.purpose;
@@ -1220,6 +1221,17 @@ export async function listVouchers(filters: {
     if (filters.fromDate) df[Op.gte] = filters.fromDate;
     if (filters.toDate) df[Op.lte] = filters.toDate;
     where.voucher_date = df;
+  }
+  const search = filters.q?.trim();
+  if (search) {
+    const pattern = `%${search}%`;
+    where[Op.or] = [
+      { voucher_no: { [Op.iLike]: pattern } },
+      { party_name: { [Op.iLike]: pattern } },
+      { description: { [Op.iLike]: pattern } },
+      { bank_reference: { [Op.iLike]: pattern } },
+      { draft_cheque_no: { [Op.iLike]: pattern } },
+    ];
   }
 
   const lineWhere: Record<string, unknown> = {};

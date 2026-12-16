@@ -800,6 +800,7 @@ class _ContractorAccountStatementDialogState
   late ContractorAccountStatement _statement;
   String? _asOfDate;
   bool _loading = false;
+  bool _exportingPdf = false;
   String? _error;
 
   @override
@@ -836,6 +837,33 @@ class _ContractorAccountStatementDialogState
         _error = 'تعذر تحميل كشف الحساب: $e';
         _loading = false;
       });
+    }
+  }
+
+  Future<void> _exportPdf() async {
+    if (_exportingPdf) return;
+    setState(() {
+      _exportingPdf = true;
+      _error = null;
+    });
+    try {
+      final file = await widget.apiService.downloadContractorAccountPdf(
+        _statement.accountId,
+        asOfDate: _asOfDate,
+      );
+      if (!mounted) return;
+      final name = file.filename?.trim().isNotEmpty == true
+          ? file.filename!.trim()
+          : 'contractor-account-${_statement.accountId}.pdf';
+      WebFileHelper.openPdfBytes(file.bytes, filename: name);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.message);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = 'تعذر تصدير PDF لكشف الحساب: $e');
+    } finally {
+      if (mounted) setState(() => _exportingPdf = false);
     }
   }
 
@@ -908,6 +936,19 @@ class _ContractorAccountStatementDialogState
                     onPressed: _loading ? null : _refreshStatement,
                     icon: const Icon(Icons.refresh, size: 18),
                     label: const Text('تحديث الكشف'),
+                  ),
+                  FilledButton.tonalIcon(
+                    onPressed: _loading || _exportingPdf ? null : _exportPdf,
+                    icon: _exportingPdf
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                    label: Text(
+                      _exportingPdf ? 'جاري التجهيز...' : 'مشاركة / PDF',
+                    ),
                   ),
                   if (s.agreementReference != null &&
                       s.agreementReference!.isNotEmpty)

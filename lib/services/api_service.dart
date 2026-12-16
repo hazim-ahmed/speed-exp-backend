@@ -306,6 +306,18 @@ class ApiService {
     );
   }
 
+  Future<DownloadedFile> downloadContractorAccountPdf(
+    int accountId, {
+    String? asOfDate,
+  }) {
+    return client.downloadBytes(
+      '/contractor-accounts/$accountId/pdf',
+      queryParameters: {
+        if (asOfDate != null && asOfDate.isNotEmpty) 'asOfDate': asOfDate,
+      },
+    );
+  }
+
   Future<AdjustmentResult> addContractorAccountAdjustment(
     int accountId, {
     required String adjustmentType, // increase | decrease
@@ -425,6 +437,7 @@ class ApiService {
     int? bankAccountId,
     String? fromDate,
     String? toDate,
+    String? q,
   }) async {
     final res = await client.get(
       '/vouchers',
@@ -439,6 +452,7 @@ class ApiService {
         'bankAccountId': ?bankAccountId,
         if (fromDate != null && fromDate.isNotEmpty) 'fromDate': fromDate,
         if (toDate != null && toDate.isNotEmpty) 'toDate': toDate,
+        if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
       },
     );
     return asJsonList(res['data']).map(VoucherModel.fromJson).toList();

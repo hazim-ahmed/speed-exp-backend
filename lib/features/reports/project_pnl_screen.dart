@@ -345,6 +345,8 @@ class _ProjectPnlScreenState extends State<ProjectPnlScreen> {
             const SizedBox(height: 16),
             _buildCashFlowSection(_report!),
             const SizedBox(height: 16),
+            _buildCategoryBreakdownSection(_report!),
+            const SizedBox(height: 16),
             _buildContractorsTableSection(_report!),
           ],
         ],
@@ -541,6 +543,93 @@ class _ProjectPnlScreenState extends State<ProjectPnlScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildCategoryBreakdownSection(ProjectPnlReport report) {
+    return SectionCard(
+      title: 'ملخص الصرف والتكاليف حسب البند (${report.categoryBreakdown.length})',
+      subtitle: 'يجمع المصروفات المباشرة ودفعات المقاولين لكل بند داخل المشروع',
+      child: report.categoryBreakdown.isEmpty
+          ? const EmptyState(
+              title: 'لا توجد مصروفات أو تكاليف مصنفة حتى الآن',
+              subtitle: 'عند تسجيل مصروفات أو دفعات مقاولين ستظهر مجمعة حسب البند هنا.',
+              icon: Icons.category_outlined,
+            )
+          : Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: report.categoryBreakdown.map((cat) {
+                return Container(
+                  width: 260,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppTheme.surfaceBg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppTheme.borderColor),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        cat.expenseCategoryName,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14,
+                          color: AppTheme.primaryColor,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'المدفوع فعليًا:',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                          MoneyText(cat.paidAmount, fontSize: 13),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'التكلفة المثبتة:',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                          MoneyText(cat.recognizedCost, fontSize: 13),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'شيكات معلقة:',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                          MoneyText(
+                            cat.pendingCheques,
+                            fontSize: 13,
+                            color: AppTheme.warningColor,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
     );
   }
 

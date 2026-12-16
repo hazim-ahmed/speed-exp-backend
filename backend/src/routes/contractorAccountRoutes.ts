@@ -22,6 +22,11 @@ router.get(
   validate({ params: idParamSchema, query: contractorStatementQuerySchema }),
   contractorController.getContractorAccountStatement,
 );
+router.get(
+  '/:id/pdf',
+  validate({ params: idParamSchema, query: contractorStatementQuerySchema }),
+  contractorController.printContractorAccountPdf,
+);
 router.post(
   '/:id/adjustments',
   validate({ params: idParamSchema, body: createAdjustmentSchema }),

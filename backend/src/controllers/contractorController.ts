@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import * as contractorService from '../services/contractorService';
+import * as pdfService from '../services/pdfService';
 
 export async function createContractor(req: Request, res: Response): Promise<void> {
   const contractor = await contractorService.createContractor(req.body);
@@ -33,6 +34,17 @@ export async function getContractorAccountStatement(req: Request, res: Response)
     { asOfDate },
   );
   res.json({ success: true, data: statement });
+}
+
+export async function printContractorAccountPdf(req: Request, res: Response): Promise<void> {
+  const asOfDate = typeof req.query.asOfDate === 'string' ? req.query.asOfDate : undefined;
+  const { pdfBuffer, filename } = await pdfService.renderContractorStatementPdf(
+    Number(req.params.id),
+    asOfDate,
+  );
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+  res.send(pdfBuffer);
 }
 
 export async function addContractorAccountAdjustment(req: Request, res: Response): Promise<void> {

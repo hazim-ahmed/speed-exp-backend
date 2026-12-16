@@ -94,6 +94,32 @@ class CashFlowSummary {
   }
 }
 
+class ProjectCategoryBreakdown {
+  const ProjectCategoryBreakdown({
+    this.expenseCategoryId,
+    required this.expenseCategoryName,
+    required this.recognizedCost,
+    required this.paidAmount,
+    required this.pendingCheques,
+  });
+
+  final int? expenseCategoryId;
+  final String expenseCategoryName;
+  final String recognizedCost;
+  final String paidAmount;
+  final String pendingCheques;
+
+  factory ProjectCategoryBreakdown.fromJson(Map<String, dynamic> json) {
+    return ProjectCategoryBreakdown(
+      expenseCategoryId: parseNullableInt(json['expenseCategoryId']),
+      expenseCategoryName: parseString(json['expenseCategoryName'], 'غير مصنف'),
+      recognizedCost: parseMoneyString(json['recognizedCost']),
+      paidAmount: parseMoneyString(json['paidAmount']),
+      pendingCheques: parseMoneyString(json['pendingCheques']),
+    );
+  }
+}
+
 class ProjectPnlReport {
   const ProjectPnlReport({
     required this.project,
@@ -101,6 +127,7 @@ class ProjectPnlReport {
     required this.profitAndLoss,
     required this.cashFlowSummary,
     required this.contractors,
+    this.categoryBreakdown = const [],
   });
 
   final ProjectPnlProjectInfo project;
@@ -108,6 +135,7 @@ class ProjectPnlReport {
   final ProfitAndLossSummary profitAndLoss;
   final CashFlowSummary cashFlowSummary;
   final List<ContractorAccountStatement> contractors;
+  final List<ProjectCategoryBreakdown> categoryBreakdown;
 
   factory ProjectPnlReport.fromJson(Map<String, dynamic> json) {
     return ProjectPnlReport(
@@ -123,6 +151,9 @@ class ProjectPnlReport {
       ),
       contractors: asJsonList(json['contractors'])
           .map(ContractorAccountStatement.fromJson)
+          .toList(),
+      categoryBreakdown: asJsonList(json['categoryBreakdown'])
+          .map(ProjectCategoryBreakdown.fromJson)
           .toList(),
     );
   }
