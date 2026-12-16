@@ -1,6 +1,5 @@
 import 'dart:typed_data';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/core.dart';
@@ -362,32 +361,24 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
     });
   }
 
-  Future<void> _pickTransferProof() async {
+  Future<void> _pickTransferProof({bool fromCamera = false}) async {
     try {
-      final result = await FilePicker.platform.pickFiles(
-        withData: true,
-        type: FileType.custom,
-        allowedExtensions: ['pdf', 'png', 'jpg', 'jpeg', 'webp'],
-      );
-      if (result == null || result.files.isEmpty) return;
-      final file = result.files.first;
-      final bytes = file.bytes;
-      if (bytes == null) {
-        setState(() {
-          _errorMessage = 'تعذر قراءة محتوى الملف المختار.';
-        });
-        return;
-      }
+      final picked = fromCamera
+          ? await AttachmentPickerHelper.pickFromCamera()
+          : await AttachmentPickerHelper.pickFromFiles();
+      if (picked == null) return;
       setState(() {
         _pendingProof = _PickedAttachment(
-          bytes: bytes,
-          filename: file.name,
-          mimeType: MoneyMath.guessMimeType(file.name),
+          bytes: picked.bytes,
+          filename: picked.filename,
+          mimeType: picked.mimeType,
         );
       });
     } catch (_) {
       setState(() {
-        _errorMessage = 'حدث خطأ أثناء اختيار ملف إثبات التحويل.';
+        _errorMessage = fromCamera
+            ? 'تعذر التقاط الصورة بالكاميرا.'
+            : 'حدث خطأ أثناء اختيار ملف إثبات التحويل.';
       });
     }
   }
@@ -1079,13 +1070,20 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               OutlinedButton.icon(
-                onPressed: _isSaving ? null : _pickTransferProof,
+                onPressed: _isSaving ? null : () => _pickTransferProof(),
                 icon: const Icon(Icons.upload_file_outlined, size: 18),
                 label: Text(
                   _pendingProof == null
-                      ? 'إرفاق إثبات التحويل البنكي (PDF / صورة)'
-                      : 'تغيير ملف إثبات التحويل',
+                      ? 'إرفاق إثبات التحويل (PDF / صورة)'
+                      : 'تغيير الملف',
                 ),
+              ),
+              OutlinedButton.icon(
+                onPressed: _isSaving
+                    ? null
+                    : () => _pickTransferProof(fromCamera: true),
+                icon: const Icon(Icons.camera_alt_outlined, size: 18),
+                label: const Text('تصوير بالكاميرا'),
               ),
               if (_pendingProof != null)
                 Chip(

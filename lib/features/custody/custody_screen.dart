@@ -543,85 +543,220 @@ class _CustodyScreenState extends State<CustodyScreen> {
                 icon: Icons.swap_vert_rounded,
               ),
             )
-          : SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 920),
-                child: DataTable(
-                  columns: const [
-                    DataColumn(label: Text('التاريخ')),
-                    DataColumn(label: Text('نوع الحركة')),
-                    DataColumn(label: Text('رقم السند')),
-                    DataColumn(label: Text('الطرف')),
-                    DataColumn(label: Text('البيان / الملاحظة')),
-                    DataColumn(label: Text('المبلغ'), numeric: true),
-                    DataColumn(label: Text('الرصيد التراكمي'), numeric: true),
-                  ],
-                  rows: movements.map((m) {
-                    final isOutflow = m.movementType == 'outflow';
-                    final isInflow = m.movementType == 'inflow';
-                    final badgeColor = isInflow
-                        ? AppTheme.positiveColor
-                        : isOutflow
-                            ? AppTheme.negativeColor
-                            : AppTheme.infoColor;
-
-                    return DataRow(
-                      cells: [
-                        DataCell(
-                          Text(
-                            m.effectiveDate,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                        DataCell(
-                          StatusBadge(
-                            label: AppFormatters.movementTypeLabel(m.movementType),
-                            color: badgeColor,
-                          ),
-                        ),
-                        DataCell(
-                          Text(
-                            m.voucher?.voucherNo ??
-                                (m.voucher != null ? '#${m.voucher!.id}' : '-'),
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                        DataCell(Text(m.voucher?.partyName ?? '-')),
-                        DataCell(
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 260),
-                            child: Text(
-                              m.note ??
-                                  (m.voucher != null
-                                      ? AppFormatters.voucherPurposeLabel(
-                                          m.voucher!.purpose,
-                                        )
-                                      : '-'),
-                              overflow: TextOverflow.ellipsis,
-                              maxLines: 2,
-                            ),
-                          ),
-                        ),
-                        DataCell(
-                          MoneyText(
-                            m.amount,
-                            color: badgeColor,
-                          ),
-                        ),
-                        DataCell(
-                          MoneyText(
-                            m.runningBalance,
-                            fontWeight: FontWeight.w700,
-                            color: AppTheme.textPrimary,
-                          ),
-                        ),
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                if (constraints.maxWidth < 720) {
+                  return ListView.separated(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    padding: const EdgeInsets.all(12),
+                    itemCount: movements.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 10),
+                    itemBuilder: (_, idx) => _buildMovementMobileCard(movements[idx]),
+                  );
+                }
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 920),
+                    child: DataTable(
+                      columns: const [
+                        DataColumn(label: Text('التاريخ')),
+                        DataColumn(label: Text('نوع الحركة')),
+                        DataColumn(label: Text('رقم السند')),
+                        DataColumn(label: Text('الطرف')),
+                        DataColumn(label: Text('البيان / الملاحظة')),
+                        DataColumn(label: Text('المبلغ'), numeric: true),
+                        DataColumn(label: Text('الرصيد التراكمي'), numeric: true),
                       ],
-                    );
-                  }).toList(),
+                      rows: movements.map((m) {
+                        final isOutflow = m.movementType == 'outflow';
+                        final isInflow = m.movementType == 'inflow';
+                        final badgeColor = isInflow
+                            ? AppTheme.positiveColor
+                            : isOutflow
+                                ? AppTheme.negativeColor
+                                : AppTheme.infoColor;
+
+                        return DataRow(
+                          cells: [
+                            DataCell(
+                              Text(
+                                m.effectiveDate,
+                                style: const TextStyle(fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                            DataCell(
+                              StatusBadge(
+                                label: AppFormatters.movementTypeLabel(m.movementType),
+                                color: badgeColor,
+                              ),
+                            ),
+                            DataCell(
+                              Text(
+                                m.voucher?.voucherNo ??
+                                    (m.voucher != null ? '#${m.voucher!.id}' : '-'),
+                                style: const TextStyle(fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                            DataCell(Text(m.voucher?.partyName ?? '-')),
+                            DataCell(
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 260),
+                                child: Text(
+                                  m.note ??
+                                      (m.voucher != null
+                                          ? AppFormatters.voucherPurposeLabel(
+                                              m.voucher!.purpose,
+                                            )
+                                          : '-'),
+                                  overflow: TextOverflow.ellipsis,
+                                  maxLines: 2,
+                                ),
+                              ),
+                            ),
+                            DataCell(
+                              MoneyText(
+                                m.amount,
+                                color: badgeColor,
+                              ),
+                            ),
+                            DataCell(
+                              MoneyText(
+                                m.runningBalance,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                          ],
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                );
+              },
+            ),
+    );
+  }
+
+  Widget _buildMovementMobileCard(CustodyMovementItem m) {
+    final isOutflow = m.movementType == 'outflow';
+    final isInflow = m.movementType == 'inflow';
+    final badgeColor = isInflow
+        ? AppTheme.positiveColor
+        : isOutflow
+            ? AppTheme.negativeColor
+            : AppTheme.infoColor;
+
+    final voucherLabel = m.voucher?.voucherNo ??
+        (m.voucher != null ? '#${m.voucher!.id}' : null);
+    final noteText = m.note ??
+        (m.voucher != null
+            ? AppFormatters.voucherPurposeLabel(m.voucher!.purpose)
+            : '-');
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              StatusBadge(
+                label: AppFormatters.movementTypeLabel(m.movementType),
+                color: badgeColor,
+              ),
+              const SizedBox(width: 8),
+              if (voucherLabel != null)
+                Text(
+                  voucherLabel,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12.5,
+                    color: AppTheme.primaryColor,
+                  ),
+                ),
+              const Spacer(),
+              Text(
+                m.effectiveDate,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppTheme.textSecondary,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-            ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (m.voucher?.partyName != null &&
+                        m.voucher!.partyName.isNotEmpty)
+                      Text(
+                        m.voucher!.partyName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                        ),
+                      ),
+                    Text(
+                      noteText,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  MoneyText(
+                    m.amount,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: badgeColor,
+                  ),
+                  const SizedBox(height: 2),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'الرصيد: ',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                      MoneyText(
+                        m.runningBalance,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

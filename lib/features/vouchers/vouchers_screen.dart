@@ -505,107 +505,229 @@ class _VouchersScreenState extends State<VouchersScreen> {
                 ),
               ),
             )
-          : SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 1020),
-                child: DataTable(
-                  columns: const [
-                    DataColumn(label: Text('رقم السند')),
-                    DataColumn(label: Text('التاريخ')),
-                    DataColumn(label: Text('الحالة')),
-                    DataColumn(label: Text('النوع')),
-                    DataColumn(label: Text('الغرض')),
-                    DataColumn(label: Text('طريقة الدفع')),
-                    DataColumn(label: Text('الطرف')),
-                    DataColumn(label: Text('المبلغ'), numeric: true),
-                    DataColumn(label: Text('إجراءات')),
-                  ],
-                  rows: _vouchers.map((v) {
-                    return DataRow(
-                      cells: [
-                        DataCell(
-                          InkWell(
-                            onTap: () => _openVoucherDetail(v.id),
-                            child: Text(
-                              v.voucherNo ?? 'مسودة #${v.id}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                color: AppTheme.primaryColor,
-                              ),
-                            ),
-                          ),
-                        ),
-                        DataCell(Text(v.voucherDate)),
-                        DataCell(StatusBadge.voucherStatus(v.status)),
-                        DataCell(StatusBadge.direction(v.direction)),
-                        DataCell(
-                          Text(AppFormatters.voucherPurposeLabel(v.purpose)),
-                        ),
-                        DataCell(
-                          Text(
-                            AppFormatters.paymentMethodLabel(v.paymentMethod),
-                          ),
-                        ),
-                        DataCell(
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 190),
-                            child: Text(
-                              v.partyName,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ),
-                        DataCell(
-                          MoneyText(
-                            v.amount,
-                            color: v.direction == 'receipt'
-                                ? AppTheme.positiveColor
-                                : AppTheme.negativeColor,
-                          ),
-                        ),
-                        DataCell(
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                tooltip: 'التفاصيل / التأكيد',
-                                icon: const Icon(
-                                  Icons.visibility_outlined,
-                                  size: 19,
-                                  color: AppTheme.primaryColor,
-                                ),
-                                onPressed: () => _openVoucherDetail(v.id),
-                              ),
-                              if (v.isDraft)
-                                IconButton(
-                                  tooltip: 'تعديل المسودة',
-                                  icon: const Icon(
-                                    Icons.edit_outlined,
-                                    size: 19,
-                                    color: AppTheme.warningColor,
-                                  ),
-                                  onPressed: () => _openEditDraft(v),
-                                ),
-                              if (v.isConfirmed && v.isCash)
-                                IconButton(
-                                  tooltip: 'معاينة PDF للسند النقدي',
-                                  icon: const Icon(
-                                    Icons.picture_as_pdf_outlined,
-                                    size: 19,
-                                    color: AppTheme.secondaryColor,
-                                  ),
-                                  onPressed: () => _quickPreviewCashPdf(v),
-                                ),
-                            ],
-                          ),
-                        ),
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                if (constraints.maxWidth < 720) {
+                  return ListView.separated(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    padding: const EdgeInsets.all(12),
+                    itemCount: _vouchers.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 10),
+                    itemBuilder: (_, idx) => _buildVoucherMobileCard(_vouchers[idx]),
+                  );
+                }
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 1020),
+                    child: DataTable(
+                      columns: const [
+                        DataColumn(label: Text('رقم السند')),
+                        DataColumn(label: Text('التاريخ')),
+                        DataColumn(label: Text('الحالة')),
+                        DataColumn(label: Text('النوع')),
+                        DataColumn(label: Text('الغرض')),
+                        DataColumn(label: Text('طريقة الدفع')),
+                        DataColumn(label: Text('الطرف')),
+                        DataColumn(label: Text('المبلغ'), numeric: true),
+                        DataColumn(label: Text('إجراءات')),
                       ],
-                    );
-                  }).toList(),
-                ),
-              ),
+                      rows: _vouchers.map((v) {
+                        return DataRow(
+                          cells: [
+                            DataCell(
+                              InkWell(
+                                onTap: () => _openVoucherDetail(v.id),
+                                child: Text(
+                                  v.voucherNo ?? 'مسودة #${v.id}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: AppTheme.primaryColor,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            DataCell(Text(v.voucherDate)),
+                            DataCell(StatusBadge.voucherStatus(v.status)),
+                            DataCell(StatusBadge.direction(v.direction)),
+                            DataCell(
+                              Text(AppFormatters.voucherPurposeLabel(v.purpose)),
+                            ),
+                            DataCell(
+                              Text(
+                                AppFormatters.paymentMethodLabel(v.paymentMethod),
+                              ),
+                            ),
+                            DataCell(
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 190),
+                                child: Text(
+                                  v.partyName,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                            DataCell(
+                              MoneyText(
+                                v.amount,
+                                color: v.direction == 'receipt'
+                                    ? AppTheme.positiveColor
+                                    : AppTheme.negativeColor,
+                              ),
+                            ),
+                            DataCell(
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: 'التفاصيل / التأكيد',
+                                    icon: const Icon(
+                                      Icons.visibility_outlined,
+                                      size: 19,
+                                      color: AppTheme.primaryColor,
+                                    ),
+                                    onPressed: () => _openVoucherDetail(v.id),
+                                  ),
+                                  if (v.isDraft)
+                                    IconButton(
+                                      tooltip: 'تعديل المسودة',
+                                      icon: const Icon(
+                                        Icons.edit_outlined,
+                                        size: 19,
+                                        color: AppTheme.warningColor,
+                                      ),
+                                      onPressed: () => _openEditDraft(v),
+                                    ),
+                                  if (v.isConfirmed && v.isCash)
+                                    IconButton(
+                                      tooltip: 'معاينة PDF للسند النقدي',
+                                      icon: const Icon(
+                                        Icons.picture_as_pdf_outlined,
+                                        size: 19,
+                                        color: AppTheme.secondaryColor,
+                                      ),
+                                      onPressed: () => _quickPreviewCashPdf(v),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                );
+              },
             ),
+    );
+  }
+
+  Widget _buildVoucherMobileCard(VoucherModel v) {
+    final isReceipt = v.direction == 'receipt';
+    final amountColor =
+        isReceipt ? AppTheme.positiveColor : AppTheme.negativeColor;
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () => _openVoucherDetail(v.id),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppTheme.surfaceBg,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppTheme.borderColor),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    v.voucherNo ?? 'مسودة #${v.id}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 14.5,
+                      color: AppTheme.primaryColor,
+                    ),
+                  ),
+                ),
+                StatusBadge.voucherStatus(v.status),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    v.partyName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                MoneyText(
+                  v.amount,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: amountColor,
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                StatusBadge.direction(v.direction),
+                Text(
+                  '${v.voucherDate} • ${AppFormatters.voucherPurposeLabel(v.purpose)} • ${AppFormatters.paymentMethodLabel(v.paymentMethod)}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Divider(),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton.icon(
+                  onPressed: () => _openVoucherDetail(v.id),
+                  icon: const Icon(Icons.visibility_outlined, size: 17),
+                  label: const Text('التفاصيل'),
+                ),
+                if (v.isDraft)
+                  TextButton.icon(
+                    onPressed: () => _openEditDraft(v),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppTheme.warningColor,
+                    ),
+                    icon: const Icon(Icons.edit_outlined, size: 17),
+                    label: const Text('تعديل'),
+                  ),
+                if (v.isConfirmed && v.isCash)
+                  TextButton.icon(
+                    onPressed: () => _quickPreviewCashPdf(v),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppTheme.secondaryColor,
+                    ),
+                    icon: const Icon(Icons.picture_as_pdf_outlined, size: 17),
+                    label: const Text('PDF'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

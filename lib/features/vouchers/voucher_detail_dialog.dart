@@ -1,4 +1,3 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/core.dart';
@@ -179,23 +178,15 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
     }
   }
 
-  Future<void> _uploadAttachment() async {
+  Future<void> _uploadAttachment({bool fromCamera = false}) async {
     final v = _voucher;
     if (v == null || _isUploading) return;
 
     try {
-      final result = await FilePicker.platform.pickFiles(
-        withData: true,
-        type: FileType.custom,
-        allowedExtensions: ['pdf', 'png', 'jpg', 'jpeg', 'webp'],
-      );
-      if (result == null || result.files.isEmpty) return;
-      final file = result.files.first;
-      final bytes = file.bytes;
-      if (bytes == null) {
-        setState(() => _errorMessage = 'تعذر قراءة الملف المختار.');
-        return;
-      }
+      final picked = fromCamera
+          ? await AttachmentPickerHelper.pickFromCamera()
+          : await AttachmentPickerHelper.pickFromFiles();
+      if (picked == null) return;
 
       setState(() {
         _isUploading = true;
@@ -208,9 +199,9 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
           : 'supporting_doc';
 
       await widget.apiService.uploadAttachment(
-        bytes: bytes,
-        filename: file.name,
-        mimeType: MoneyMath.guessMimeType(file.name),
+        bytes: picked.bytes,
+        filename: picked.filename,
+        mimeType: picked.mimeType,
         attachmentType: attachmentType,
         voucherId: v.id,
       );
@@ -221,7 +212,7 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
         _voucher = refreshed;
         _isUploading = false;
         _didMutate = true;
-        _infoMessage = 'تم رفع المرفق "${file.name}" بنجاح.';
+        _infoMessage = 'تم رفع المرفق "${picked.filename}" بنجاح.';
       });
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -1012,22 +1003,35 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
               ),
             ),
             if (v.isDraft)
-              OutlinedButton.icon(
-                onPressed: _isUploading ? null : _uploadAttachment,
-                icon: _isUploading
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.upload_file_outlined, size: 18),
-                label: Text(
-                  _isUploading
-                      ? 'جاري الرفع...'
-                      : (v.paymentMethod == 'bank_transfer'
-                          ? 'رفع إثبات التحويل'
-                          : 'إرفاق مستند'),
-                ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _isUploading ? null : () => _uploadAttachment(),
+                    icon: _isUploading
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.upload_file_outlined, size: 18),
+                    label: Text(
+                      _isUploading
+                          ? 'جاري الرفع...'
+                          : (v.paymentMethod == 'bank_transfer'
+                              ? 'رفع إثبات التحويل'
+                              : 'إرفاق مستند'),
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _isUploading
+                        ? null
+                        : () => _uploadAttachment(fromCamera: true),
+                    icon: const Icon(Icons.camera_alt_outlined, size: 18),
+                    label: const Text('تصوير'),
+                  ),
+                ],
               ),
           ],
         ),
