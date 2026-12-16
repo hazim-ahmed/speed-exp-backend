@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { dateOnlySchema, nonNegativeMoneySchema } from './common';
+import { dateOnlySchema, nonNegativeMoneySchema, positiveMoneySchema } from './common';
 
 export const createCustodySchema = z.object({
   holderUserId: z.number().int().positive().optional(),
@@ -11,4 +11,11 @@ export const createCustodySchema = z.object({
 export const custodyStatementQuerySchema = z.object({
   fromDate: dateOnlySchema.optional(),
   toDate: dateOnlySchema.optional(),
+});
+
+export const transferCustodySchema = z.object({
+  targetCustodyId: z.number().int().positive('معرف العهدة المستلمة مطلوب'),
+  amount: positiveMoneySchema,
+  effectiveDate: dateOnlySchema,
+  note: z.string().trim().max(300).optional().nullable(),
 });

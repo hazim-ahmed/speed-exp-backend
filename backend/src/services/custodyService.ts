@@ -3,7 +3,7 @@ import { Op, Transaction } from 'sequelize';
 import { sequelize } from '../config/database';
 import { AppError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/errorCodes';
-import { CashCustody, CashMovement, User, Voucher } from '../models';
+import { AuditEvent, CashCustody, CashMovement, User, Voucher } from '../models';
 import { formatMoney, toDecimal } from '../utils/decimal';
 
 export async function computeCustodyBalance(
@@ -200,6 +200,109 @@ export async function createCustody(input: {
     return {
       custody,
       currentBalance: formatMoney(input.openingBalance),
+    };
+  });
+}
+
+export async function transferBetweenCustodies(
+  sourceUserId: number,
+  input: {
+    targetCustodyId: number;
+    amount: string;
+    effectiveDate: string;
+    note?: string | null;
+  },
+) {
+  return sequelize.transaction(async (transaction) => {
+    const { custody: sourceCustody } = await lockUserCustodyAndGetBalance(
+      sourceUserId,
+      transaction,
+    );
+
+    const targetCustody = await CashCustody.findByPk(input.targetCustodyId, {
+      include: [{ model: User, as: 'holder', attributes: ['id', 'full_name', 'role'] }],
+      transaction,
+      lock: Transaction.LOCK.UPDATE,
+    });
+    if (!targetCustody) {
+      throw AppError.notFound('العهدة المستلمة غير موجودة');
+    }
+    if (targetCustody.id === sourceCustody.id) {
+      throw AppError.badRequest(
+        ErrorCodes.VALIDATION_ERROR,
+        'لا يمكن التحويل إلى نفس العهدة',
+      );
+    }
+
+    const amt = toDecimal(input.amount);
+    await assertCustodyOutflowAllowed(
+      sourceCustody,
+      amt,
+      input.effectiveDate,
+      transaction,
+    );
+
+    const targetHolder = (targetCustody as CashCustody & { holder?: User }).holder;
+    const targetLabel = targetHolder?.full_name || targetCustody.name;
+    const customNote = input.note?.trim();
+
+    const outflow = await CashMovement.create(
+      {
+        custody_id: sourceCustody.id,
+        voucher_id: null,
+        movement_type: 'outflow',
+        amount: formatMoney(amt),
+        effective_date: input.effectiveDate,
+        note: customNote
+          ? `تغذية عهدة (${targetLabel}): ${customNote}`
+          : `تغذية عهدة (${targetLabel})`,
+      },
+      { transaction },
+    );
+
+    const inflow = await CashMovement.create(
+      {
+        custody_id: targetCustody.id,
+        voucher_id: null,
+        movement_type: 'inflow',
+        amount: formatMoney(amt),
+        effective_date: input.effectiveDate,
+        note: customNote
+          ? `تغذية من الصندوق: ${customNote}`
+          : 'تغذية من الصندوق',
+      },
+      { transaction },
+    );
+
+    await AuditEvent.create(
+      {
+        entity_type: 'cash_custody',
+        entity_id: targetCustody.id,
+        action: 'custody_transfer',
+        actor_user_id: sourceUserId,
+        reason: customNote ?? null,
+        metadata: {
+          sourceCustodyId: sourceCustody.id,
+          targetCustodyId: targetCustody.id,
+          amount: formatMoney(amt),
+          effectiveDate: input.effectiveDate,
+        },
+      },
+      { transaction },
+    );
+
+    const sourceBalance = await computeCustodyBalance(sourceCustody.id, { transaction });
+    const targetBalance = await computeCustodyBalance(targetCustody.id, { transaction });
+
+    return {
+      sourceCustodyId: sourceCustody.id,
+      sourceBalance: formatMoney(sourceBalance),
+      targetCustodyId: targetCustody.id,
+      targetBalance: formatMoney(targetBalance),
+      amount: formatMoney(amt),
+      effectiveDate: input.effectiveDate,
+      outflowId: outflow.id,
+      inflowId: inflow.id,
     };
   });
 }

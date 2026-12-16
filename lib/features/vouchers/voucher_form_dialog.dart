@@ -18,6 +18,7 @@ class VoucherFormDialog extends StatefulWidget {
     required this.bankAccounts,
     required this.expenseCategories,
     required this.contractors,
+    this.isSupervisor = false,
   });
 
   final ApiService apiService;
@@ -26,6 +27,7 @@ class VoucherFormDialog extends StatefulWidget {
   final List<BankAccountModel> bankAccounts;
   final List<ExpenseCategoryModel> expenseCategories;
   final List<ContractorModel> contractors;
+  final bool isSupervisor;
 
   @override
   State<VoucherFormDialog> createState() => _VoucherFormDialogState();
@@ -172,7 +174,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       _hydrateExistingLines();
     } else {
       _direction = 'disbursement';
-      _purpose = 'contractor_payment';
+      _purpose = widget.isSupervisor ? 'direct_expense' : 'contractor_payment';
       _paymentMethod = 'cash';
       _voucherDate = AppFormatters.todayIso();
       _bankExecutionDate = AppFormatters.todayIso();
@@ -296,6 +298,9 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
   }
 
   List<String> _purposesForDirection(String direction) {
+    if (widget.isSupervisor) {
+      return const ['direct_expense', 'other'];
+    }
     if (direction == 'receipt') {
       return const ['client_receipt', 'custody_funding', 'other'];
     }
@@ -678,17 +683,26 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                             decoration: const InputDecoration(
                               labelText: 'نوع السند *',
                             ),
-                            items: const [
-                              DropdownMenuItem(
-                                value: 'disbursement',
-                                child: Text('سند صرف'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'receipt',
-                                child: Text('سند قبض'),
-                              ),
-                            ],
-                            onChanged: _isSaving ? null : _onDirectionChanged,
+                            items: widget.isSupervisor
+                                ? const [
+                                    DropdownMenuItem(
+                                      value: 'disbursement',
+                                      child: Text('سند صرف'),
+                                    ),
+                                  ]
+                                : const [
+                                    DropdownMenuItem(
+                                      value: 'disbursement',
+                                      child: Text('سند صرف'),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: 'receipt',
+                                      child: Text('سند قبض'),
+                                    ),
+                                  ],
+                            onChanged: _isSaving || widget.isSupervisor
+                                ? null
+                                : _onDirectionChanged,
                           ),
                           DropdownButtonFormField<String>(
                             initialValue: allowedPurposes.contains(_purpose)
@@ -717,21 +731,28 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                             decoration: const InputDecoration(
                               labelText: 'طريقة الدفع *',
                             ),
-                            items: const [
-                              DropdownMenuItem(
-                                value: 'cash',
-                                child: Text('نقدي (عهدة)'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'bank_transfer',
-                                child: Text('تحويل بنكي'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'cheque',
-                                child: Text('شيك'),
-                              ),
-                            ],
-                            onChanged: _isSaving
+                            items: widget.isSupervisor
+                                ? const [
+                                    DropdownMenuItem(
+                                      value: 'cash',
+                                      child: Text('نقدي (عهدة)'),
+                                    ),
+                                  ]
+                                : const [
+                                    DropdownMenuItem(
+                                      value: 'cash',
+                                      child: Text('نقدي (عهدة)'),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: 'bank_transfer',
+                                      child: Text('تحويل بنكي'),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: 'cheque',
+                                      child: Text('شيك'),
+                                    ),
+                                  ],
+                            onChanged: _isSaving || widget.isSupervisor
                                 ? null
                                 : (v) {
                                     if (v != null) {

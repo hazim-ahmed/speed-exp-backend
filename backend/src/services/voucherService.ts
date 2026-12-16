@@ -392,8 +392,40 @@ export async function getVoucherById(voucherId: number, transaction?: Transactio
   return voucher;
 }
 
+async function assertSupervisorVoucherRules(
+  actorUserId: number,
+  direction: VoucherDirection,
+  purpose: VoucherPurpose,
+  paymentMethod: PaymentMethod,
+  transaction: Transaction,
+): Promise<void> {
+  const actor = await User.findByPk(actorUserId, { transaction });
+  if (actor?.role !== 'supervisor') return;
+
+  if (direction === 'receipt') {
+    throw AppError.forbidden(
+      'المشرف لا يصدر سندات قبض؛ يتم تغذية عهدته من الصندوق مباشرة',
+    );
+  }
+  if (paymentMethod !== 'cash') {
+    throw AppError.forbidden('المشرف يصدر سندات صرف نقدية من عهدته فقط');
+  }
+  if (purpose !== 'direct_expense' && purpose !== 'other') {
+    throw AppError.forbidden(
+      'المشرف يسجل مصروفات المشاريع أو النثريات من عهدته فقط',
+    );
+  }
+}
+
 export async function createDraftVoucher(actorUserId: number, input: CreateVoucherInput) {
   return sequelize.transaction(async (transaction) => {
+    await assertSupervisorVoucherRules(
+      actorUserId,
+      input.direction,
+      input.purpose,
+      input.paymentMethod,
+      transaction,
+    );
     const bankAccountId = input.cheque?.bankAccountId ?? input.bankAccountId ?? null;
     if (bankAccountId) {
       const bank = await BankAccount.findByPk(bankAccountId, { transaction });
@@ -485,6 +517,14 @@ export async function updateDraftVoucher(
         'لا يمكن تعديل السند بعد تأكيده أو إلغائه',
       );
     }
+
+    await assertSupervisorVoucherRules(
+      actorUserId,
+      input.direction,
+      input.purpose,
+      input.paymentMethod,
+      transaction,
+    );
 
     const bankAccountId = input.cheque?.bankAccountId ?? input.bankAccountId ?? null;
     if (bankAccountId) {
@@ -610,6 +650,13 @@ async function confirmVoucherInternal(
   }
 
   assertVoucherPurposeCompatibility(voucher.purpose, voucher.direction, voucher.payment_method);
+  await assertSupervisorVoucherRules(
+    actorUserId,
+    voucher.direction,
+    voucher.purpose,
+    voucher.payment_method,
+    transaction,
+  );
 
   // Apply optional bank/cheque details supplied at confirmation
   if (confirmInput?.bankAccountId) {

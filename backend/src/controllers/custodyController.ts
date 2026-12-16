@@ -31,3 +31,8 @@ export async function getCustodyStatement(req: Request, res: Response): Promise<
   });
   res.json({ success: true, data: result });
 }
+
+export async function transferCustody(req: Request, res: Response): Promise<void> {
+  const result = await custodyService.transferBetweenCustodies(req.user!.id, req.body);
+  res.status(201).json({ success: true, data: result });
+}

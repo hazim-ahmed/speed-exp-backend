@@ -452,6 +452,23 @@ class ApiService {
     return CustodyStatementModel.fromJson(asJsonMap(res['data']) ?? const {});
   }
 
+  Future<void> transferCustody({
+    required int targetCustodyId,
+    required String amount,
+    required String effectiveDate,
+    String? note,
+  }) async {
+    await client.post(
+      '/custody/transfer',
+      body: {
+        'targetCustodyId': targetCustodyId,
+        'amount': amount.trim(),
+        'effectiveDate': effectiveDate.trim(),
+        if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+      },
+    );
+  }
+
   // ===========================================================================
   // Bank Accounts
   // ===========================================================================

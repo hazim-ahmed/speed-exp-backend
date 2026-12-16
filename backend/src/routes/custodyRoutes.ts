@@ -3,7 +3,11 @@ import * as custodyController from '../controllers/custodyController';
 import { authMiddleware, requireRole } from '../middlewares/authMiddleware';
 import { validate } from '../middlewares/validateMiddleware';
 import { idParamSchema } from '../validators/common';
-import { createCustodySchema, custodyStatementQuerySchema } from '../validators/custodyValidators';
+import {
+  createCustodySchema,
+  custodyStatementQuerySchema,
+  transferCustodySchema,
+} from '../validators/custodyValidators';
 
 const router = Router();
 router.use(authMiddleware);
@@ -13,6 +17,12 @@ router.post(
   requireRole('admin', 'treasury'),
   validate({ body: createCustodySchema }),
   custodyController.createCustody,
+);
+router.post(
+  '/transfer',
+  requireRole('admin', 'treasury'),
+  validate({ body: transferCustodySchema }),
+  custodyController.transferCustody,
 );
 router.get(
   '/',
