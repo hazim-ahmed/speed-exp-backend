@@ -44,10 +44,12 @@ class CustodyOverviewModel {
   final String currentBalance;
 
   factory CustodyOverviewModel.fromJson(Map<String, dynamic> json) {
+    final custodyMap = asJsonMap(json['custody']) ?? json;
     return CustodyOverviewModel(
-      custody:
-          CashCustodyModel.fromJson(asJsonMap(json['custody']) ?? const {}),
-      currentBalance: parseMoneyString(json['currentBalance']),
+      custody: CashCustodyModel.fromJson(custodyMap),
+      currentBalance: parseMoneyString(
+        json['currentBalance'] ?? json['current_balance'],
+      ),
     );
   }
 }

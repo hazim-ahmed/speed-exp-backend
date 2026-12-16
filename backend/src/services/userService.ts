@@ -1,0 +1,244 @@
+import bcrypt from 'bcryptjs';
+import { Op, Transaction } from 'sequelize';
+import { sequelize } from '../config/database';
+import { AppError } from '../errors/AppError';
+import { ErrorCodes } from '../errors/errorCodes';
+import { CashCustody, CashMovement, User } from '../models';
+import { UserRole } from '../models/User';
+
+export interface CreateUserInput {
+  fullName: string;
+  loginName: string;
+  password: string;
+  role: UserRole;
+  supervisorCode?: string | null;
+  isActive?: boolean;
+  openCustody?: {
+    custodyName: string;
+    openingAmount?: string;
+    openedOn: string;
+  };
+}
+
+export interface UpdateUserInput {
+  fullName?: string;
+  role?: UserRole;
+  supervisorCode?: string | null;
+  isActive?: boolean;
+  password?: string;
+}
+
+export interface UserDto {
+  id: number;
+  fullName: string;
+  loginName: string;
+  role: string;
+  supervisorCode: string | null;
+  isActive: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+  cashCustody: {
+    id: number;
+    name: string;
+    openedOn: string;
+  } | null;
+}
+
+function toUserDto(user: User & { cashCustody?: CashCustody | null }): UserDto {
+  return {
+    id: user.id,
+    fullName: user.full_name,
+    loginName: user.login_name,
+    role: user.role,
+    supervisorCode: user.supervisor_code ?? null,
+    isActive: user.is_active,
+    createdAt: user.created_at,
+    updatedAt: user.updated_at,
+    cashCustody: user.cashCustody
+      ? {
+          id: user.cashCustody.id,
+          name: user.cashCustody.name,
+          openedOn: user.cashCustody.opened_on,
+        }
+      : null,
+  };
+}
+
+async function assignNextSupervisorCode(transaction: Transaction): Promise<string> {
+  const existing = await User.findAll({
+    attributes: ['supervisor_code'],
+    where: { supervisor_code: { [Op.ne]: null } },
+    transaction,
+  });
+
+  const used = new Set(
+    existing.map((u) => u.supervisor_code).filter((c): c is string => Boolean(c)),
+  );
+
+  for (let i = 1; i <= 99; i += 1) {
+    const candidate = String(i).padStart(2, '0');
+    if (!used.has(candidate)) {
+      return candidate;
+    }
+  }
+
+  throw AppError.conflict(
+    ErrorCodes.CONFLICT,
+    'تم استنفاد جميع رموز المشرفين المتاحة (01-99)',
+  );
+}
+
+async function ensureSupervisorCodeAvailable(
+  code: string,
+  transaction: Transaction,
+  excludeUserId?: number,
+): Promise<void> {
+  const where: Record<string, unknown> = { supervisor_code: code };
+  if (excludeUserId !== undefined) {
+    where.id = { [Op.ne]: excludeUserId };
+  }
+  const duplicate = await User.findOne({ where, transaction });
+  if (duplicate) {
+    throw AppError.conflict(ErrorCodes.DUPLICATE_RECORD, 'رمز المشرف مستخدم مسبقًا');
+  }
+}
+
+export async function listUsers(filters?: {
+  role?: UserRole;
+  isActive?: boolean;
+}): Promise<UserDto[]> {
+  const where: Record<string, unknown> = {};
+  if (filters?.role) {
+    where.role = filters.role;
+  }
+  if (filters?.isActive !== undefined) {
+    where.is_active = filters.isActive;
+  }
+
+  const users = await User.findAll({
+    where,
+    attributes: { exclude: ['password_hash'] },
+    include: [{ model: CashCustody, as: 'cashCustody', attributes: ['id', 'name', 'opened_on'] }],
+    order: [['id', 'ASC']],
+  });
+
+  return users.map((u) => toUserDto(u as User & { cashCustody?: CashCustody | null }));
+}
+
+export async function createUser(input: CreateUserInput): Promise<UserDto> {
+  return sequelize.transaction(async (transaction) => {
+    const loginName = input.loginName.trim();
+    const existingLogin = await User.findOne({
+      where: { login_name: loginName },
+      transaction,
+    });
+    if (existingLogin) {
+      throw AppError.conflict(ErrorCodes.DUPLICATE_RECORD, 'اسم الدخول مستخدم مسبقًا');
+    }
+
+    let supervisorCode: string | null = null;
+    if (input.supervisorCode !== undefined && input.supervisorCode !== null) {
+      await ensureSupervisorCodeAvailable(input.supervisorCode, transaction);
+      supervisorCode = input.supervisorCode;
+    } else if (
+      input.supervisorCode === undefined &&
+      (input.role === 'supervisor' || input.role === 'treasury')
+    ) {
+      supervisorCode = await assignNextSupervisorCode(transaction);
+    }
+
+    const passwordHash = await bcrypt.hash(input.password, 12);
+
+    const user = await User.create(
+      {
+        full_name: input.fullName.trim(),
+        login_name: loginName,
+        password_hash: passwordHash,
+        role: input.role,
+        supervisor_code: supervisorCode,
+        is_active: input.isActive ?? true,
+      },
+      { transaction },
+    );
+
+    if (input.openCustody) {
+      const custody = await CashCustody.create(
+        {
+          holder_user_id: user.id,
+          name: input.openCustody.custodyName.trim(),
+          opened_on: input.openCustody.openedOn,
+        },
+        { transaction },
+      );
+
+      await CashMovement.create(
+        {
+          custody_id: custody.id,
+          voucher_id: null,
+          movement_type: 'opening',
+          amount: input.openCustody.openingAmount ?? '0.00',
+          effective_date: input.openCustody.openedOn,
+          note: 'الرصيد الافتتاحي للعهدة',
+        },
+        { transaction },
+      );
+    }
+
+    const reloaded = await User.findByPk(user.id, {
+      attributes: { exclude: ['password_hash'] },
+      include: [{ model: CashCustody, as: 'cashCustody', attributes: ['id', 'name', 'opened_on'] }],
+      transaction,
+    });
+
+    return toUserDto(reloaded as User & { cashCustody?: CashCustody | null });
+  });
+}
+
+export async function updateUser(userId: number, input: UpdateUserInput): Promise<UserDto> {
+  return sequelize.transaction(async (transaction) => {
+    const user = await User.findByPk(userId, { transaction });
+    if (!user) {
+      throw AppError.notFound('المستخدم غير موجود');
+    }
+
+    if (input.supervisorCode !== undefined) {
+      if (input.supervisorCode !== null) {
+        await ensureSupervisorCodeAvailable(input.supervisorCode, transaction, userId);
+      }
+      user.supervisor_code = input.supervisorCode;
+    }
+
+    if (input.fullName !== undefined) {
+      user.full_name = input.fullName.trim();
+    }
+
+    if (input.role !== undefined) {
+      user.role = input.role;
+      if (
+        input.supervisorCode === undefined &&
+        !user.supervisor_code &&
+        (input.role === 'supervisor' || input.role === 'treasury')
+      ) {
+        user.supervisor_code = await assignNextSupervisorCode(transaction);
+      }
+    }
+
+    if (input.isActive !== undefined) {
+      user.is_active = input.isActive;
+    }
+
+    if (input.password !== undefined) {
+      user.password_hash = await bcrypt.hash(input.password, 12);
+    }
+
+    await user.save({ transaction });
+
+    const reloaded = await User.findByPk(user.id, {
+      attributes: { exclude: ['password_hash'] },
+      include: [{ model: CashCustody, as: 'cashCustody', attributes: ['id', 'name', 'opened_on'] }],
+      transaction,
+    });
+
+    return toUserDto(reloaded as User & { cashCustody?: CashCustody | null });
+  });
+}

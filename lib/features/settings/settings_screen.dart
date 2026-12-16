@@ -2,6 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/api_exception.dart';
 import '../../core/auth_controller.dart';
+import '../../core/formatters.dart';
+import '../../core/theme.dart';
+import '../../models/auth_models.dart';
 import '../../services/api_service.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -30,6 +33,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _submitting = false;
   String? _errorMessage;
   String? _successMessage;
+
+  // User management state (admin only)
+  bool _loadingUsers = false;
+  String? _usersError;
+  List<UserProfileModel> _users = const [];
+  final Set<int> _togglingUserIds = {};
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.authController.currentUser?.isAdmin ?? false) {
+      _loadUsers();
+    }
+  }
 
   @override
   void dispose() {
@@ -77,14 +94,77 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  String _roleLabel(String role) {
-    switch (role) {
-      case 'admin':
-        return 'مدير النظام';
-      case 'accountant':
-        return 'محاسب';
-      default:
-        return role;
+  String _roleLabel(String role) => userRoleLabel(role);
+
+  Future<void> _loadUsers() async {
+    setState(() {
+      _loadingUsers = true;
+      _usersError = null;
+    });
+    try {
+      final list = await widget.apiService.listUsers();
+      if (!mounted) return;
+      setState(() {
+        _users = list;
+        _loadingUsers = false;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _usersError = e.message;
+        _loadingUsers = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _usersError = 'تعذر تحميل قائمة المستخدمين.';
+        _loadingUsers = false;
+      });
+    }
+  }
+
+  Future<void> _toggleUserActive(UserProfileModel target) async {
+    if (_togglingUserIds.contains(target.id)) return;
+    setState(() => _togglingUserIds.add(target.id));
+    try {
+      final updated = await widget.apiService.updateUser(
+        target.id,
+        isActive: !target.isActive,
+      );
+      if (!mounted) return;
+      setState(() {
+        _users = _users
+            .map((u) => u.id == updated.id ? updated : u)
+            .toList();
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر تحديث حالة المستخدم.')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _togglingUserIds.remove(target.id));
+      }
+    }
+  }
+
+  Future<void> _openCreateUserDialog() async {
+    final created = await showDialog<UserProfileModel>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _CreateUserDialog(apiService: widget.apiService),
+    );
+    if (created != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تم إنشاء المستخدم "${created.fullName}" بنجاح')),
+      );
+      await _loadUsers();
     }
   }
 
@@ -130,7 +210,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
-                                      'اسم الدخول: ${user.loginName} • ${_roleLabel(user.role)}',
+                                      user.supervisorCode != null &&
+                                              user.supervisorCode!.isNotEmpty
+                                          ? 'اسم الدخول: ${user.loginName} • ${_roleLabel(user.role)} • كود: ${user.supervisorCode}'
+                                          : 'اسم الدخول: ${user.loginName} • ${_roleLabel(user.role)}',
                                       style: theme.textTheme.bodySmall,
                                     ),
                                   ],
@@ -289,6 +372,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
+                if (user != null && user.isAdmin) ...[
+                  _buildUserManagementCard(theme, user),
+                  const SizedBox(height: 16),
+                ],
                 OutlinedButton.icon(
                   onPressed: () => widget.authController.logout(),
                   icon: const Icon(Icons.logout),
@@ -299,6 +386,433 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildUserManagementCard(ThemeData theme, UserModel currentUser) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                Text(
+                  'إدارة المستخدمين والصلاحيات',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    IconButton(
+                      tooltip: 'تحديث القائمة',
+                      onPressed: _loadingUsers ? null : _loadUsers,
+                      icon: const Icon(Icons.refresh_rounded),
+                    ),
+                    FilledButton.icon(
+                      onPressed: _openCreateUserDialog,
+                      icon: const Icon(Icons.person_add_outlined, size: 18),
+                      label: const Text('إضافة مستخدم'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (_usersError != null)
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.errorContainer,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _usersError!,
+                        style: TextStyle(
+                          color: theme.colorScheme.onErrorContainer,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _loadUsers,
+                      child: const Text('إعادة المحاولة'),
+                    ),
+                  ],
+                ),
+              )
+            else if (_loadingUsers)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 20),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_users.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 16),
+                child: Center(
+                  child: Text(
+                    'لا يوجد مستخدمون مسجلون حاليًا',
+                    style: TextStyle(color: AppTheme.textSecondary),
+                  ),
+                ),
+              )
+            else
+              ListView.separated(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: _users.length,
+                separatorBuilder: (_, _) => const Divider(height: 1),
+                itemBuilder: (context, index) {
+                  final u = _users[index];
+                  final isSelf = u.id == currentUser.id;
+                  final isBusy = _togglingUserIds.contains(u.id);
+                  return ListTile(
+                    contentPadding: const EdgeInsets.symmetric(vertical: 4),
+                    leading: CircleAvatar(
+                      backgroundColor: u.isActive
+                          ? AppTheme.primaryColor.withValues(alpha: 0.12)
+                          : AppTheme.borderColor,
+                      child: Text(
+                        u.fullName.isNotEmpty ? u.fullName[0] : 'م',
+                        style: TextStyle(
+                          color: u.isActive
+                              ? AppTheme.primaryColor
+                              : AppTheme.textSecondary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    title: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            u.fullName,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: u.isActive
+                                  ? AppTheme.textPrimary
+                                  : AppTheme.textSecondary,
+                            ),
+                          ),
+                        ),
+                        if (u.supervisorCode != null &&
+                            u.supervisorCode!.isNotEmpty) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.primaryColor.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              '#${u.supervisorCode}',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.primaryColor,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    subtitle: Text(
+                      '${u.loginName} • ${userRoleLabel(u.role)}'
+                      '${u.cashCustody != null ? ' • ${u.cashCustody!.name}' : ''}',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          u.isActive ? 'نشط' : 'معطل',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: u.isActive
+                                ? AppTheme.positiveColor
+                                : AppTheme.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Switch(
+                          value: u.isActive,
+                          onChanged: (isSelf || isBusy)
+                              ? null
+                              : (_) => _toggleUserActive(u),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CreateUserDialog extends StatefulWidget {
+  const _CreateUserDialog({required this.apiService});
+
+  final ApiService apiService;
+
+  @override
+  State<_CreateUserDialog> createState() => _CreateUserDialogState();
+}
+
+class _CreateUserDialogState extends State<_CreateUserDialog> {
+  static final RegExp _twoDigitRegex = RegExp(r'^\d{2}$');
+  static final RegExp _moneyRegex = RegExp(r'^\d+(\.\d{1,2})?$');
+
+  final _formKey = GlobalKey<FormState>();
+  final _fullNameController = TextEditingController();
+  final _loginNameController = TextEditingController();
+  final _passwordController = TextEditingController();
+  final _supervisorCodeController = TextEditingController();
+  final _openingAmountController = TextEditingController();
+  final _custodyNameController = TextEditingController();
+
+  String _role = 'supervisor';
+  bool _submitting = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _fullNameController.dispose();
+    _loginNameController.dispose();
+    _passwordController.dispose();
+    _supervisorCodeController.dispose();
+    _openingAmountController.dispose();
+    _custodyNameController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_submitting) return;
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+
+    try {
+      final openingAmount = _openingAmountController.text.trim();
+      final custodyName = _custodyNameController.text.trim();
+      final created = await widget.apiService.createUser(
+        fullName: _fullNameController.text.trim(),
+        loginName: _loginNameController.text.trim(),
+        password: _passwordController.text,
+        role: _role,
+        supervisorCode: _supervisorCodeController.text.trim(),
+        openingAmount: openingAmount.isEmpty ? null : openingAmount,
+        custodyName: custodyName.isEmpty
+            ? (openingAmount.isNotEmpty
+                ? (_role == 'supervisor'
+                    ? 'عهدة مصاريف المشرف - ${_fullNameController.text.trim()}'
+                    : 'عهدة ${_fullNameController.text.trim()}')
+                : null)
+            : custodyName,
+        openedOn: openingAmount.isNotEmpty ? AppFormatters.todayIso() : null,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(created);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.message;
+        _submitting = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'تعذر إنشاء المستخدم. يرجى المحاولة مرة أخرى.';
+        _submitting = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('إضافة مستخدم جديد'),
+      content: SizedBox(
+        width: 440,
+        child: SingleChildScrollView(
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_error != null) ...[
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.errorContainer,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      _error!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onErrorContainer,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                TextFormField(
+                  controller: _fullNameController,
+                  enabled: !_submitting,
+                  decoration: const InputDecoration(
+                    labelText: 'الاسم الكامل *',
+                    prefixIcon: Icon(Icons.badge_outlined),
+                  ),
+                  validator: (v) =>
+                      (v == null || v.trim().isEmpty) ? 'أدخل الاسم الكامل' : null,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _loginNameController,
+                  enabled: !_submitting,
+                  textDirection: TextDirection.ltr,
+                  decoration: const InputDecoration(
+                    labelText: 'اسم الدخول *',
+                    prefixIcon: Icon(Icons.person_outline),
+                  ),
+                  validator: (v) =>
+                      (v == null || v.trim().isEmpty) ? 'أدخل اسم الدخول' : null,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _passwordController,
+                  enabled: !_submitting,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'كلمة المرور *',
+                    prefixIcon: Icon(Icons.lock_outline),
+                  ),
+                  validator: (v) {
+                    if (v == null || v.isEmpty) return 'أدخل كلمة المرور';
+                    if (v.length < 6) return 'يجب أن تكون 6 أحرف على الأقل';
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: _role,
+                  decoration: const InputDecoration(
+                    labelText: 'الدور والصلاحية *',
+                    prefixIcon: Icon(Icons.admin_panel_settings_outlined),
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'admin',
+                      child: Text('المحاسب العام (admin)'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'treasury',
+                      child: Text('الصندوق (treasury)'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'supervisor',
+                      child: Text('مشرف مشاريع (supervisor)'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'board_member',
+                      child: Text('عضو مجلس إدارة (board_member)'),
+                    ),
+                  ],
+                  onChanged: _submitting
+                      ? null
+                      : (v) {
+                          if (v != null) setState(() => _role = v);
+                        },
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _supervisorCodeController,
+                  enabled: !_submitting,
+                  textDirection: TextDirection.ltr,
+                  maxLength: 2,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'كود المشرف (رقمين - اختياري)',
+                    hintText: 'مثال: 02',
+                    counterText: '',
+                    prefixIcon: Icon(Icons.tag_outlined),
+                  ),
+                  validator: (v) {
+                    final raw = v?.trim() ?? '';
+                    if (raw.isEmpty) return null;
+                    if (!_twoDigitRegex.hasMatch(raw)) {
+                      return 'يجب أن يتكون الكود من رقمين (00 - 99)';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _openingAmountController,
+                  enabled: !_submitting,
+                  textDirection: TextDirection.ltr,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'رصيد عهدة افتتاحي (اختياري)',
+                    hintText: '0.00',
+                    prefixIcon: Icon(Icons.account_balance_wallet_outlined),
+                  ),
+                  validator: (v) {
+                    final raw = v?.trim() ?? '';
+                    if (raw.isEmpty) return null;
+                    if (!_moneyRegex.hasMatch(raw)) {
+                      return 'أدخل مبلغًا صحيحًا غير سالب';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _custodyNameController,
+                  enabled: !_submitting,
+                  decoration: const InputDecoration(
+                    labelText: 'اسم العهدة (اختياري)',
+                    hintText: 'مثال: عهدة مصاريف المشرف',
+                    prefixIcon: Icon(Icons.description_outlined),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+          child: const Text('إلغاء'),
+        ),
+        FilledButton(
+          onPressed: _submitting ? null : _submit,
+          child: Text(_submitting ? 'جاري الإنشاء...' : 'إنشاء المستخدم'),
+        ),
+      ],
     );
   }
 }

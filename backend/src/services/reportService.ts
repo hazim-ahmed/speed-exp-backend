@@ -3,6 +3,8 @@ import { Op } from 'sequelize';
 import { AppError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/errorCodes';
 import {
+  CashCustody,
+  CashMovement,
   Cheque,
   ChequeEvent,
   ContractorProjectAccount,
@@ -11,6 +13,7 @@ import {
   ProjectCostEntry,
   ProjectCostType,
   ProjectRevenue,
+  User,
   Voucher,
   VoucherLine,
 } from '../models';
@@ -453,5 +456,136 @@ export async function getProjectPnlReport(projectId: number, asOfDate?: string) 
         paidAmount: formatMoney(item.paidAmount),
         pendingCheques: formatMoney(item.pendingCheques),
       })),
+  };
+}
+
+async function sumCustodyMovements(custodyId: number, asOfDate?: string) {
+  const where: Record<string, unknown> = { custody_id: custodyId };
+  if (asOfDate) {
+    where.effective_date = { [Op.lte]: asOfDate };
+  }
+  const movements = await CashMovement.findAll({ where });
+
+  let inflow = new Decimal(0);
+  let outflow = new Decimal(0);
+  for (const m of movements) {
+    const amt = toDecimal(m.amount);
+    if (m.movement_type === 'opening' || m.movement_type === 'inflow') {
+      inflow = inflow.plus(amt);
+    } else if (m.movement_type === 'outflow') {
+      outflow = outflow.plus(amt);
+    }
+  }
+  return {
+    inflow,
+    outflow,
+    balance: inflow.minus(outflow),
+  };
+}
+
+export async function getExecutiveOverview(asOfDate?: string) {
+  const custodies = await CashCustody.findAll({
+    include: [
+      {
+        model: User,
+        as: 'holder',
+        attributes: ['id', 'full_name', 'login_name', 'role', 'supervisor_code'],
+      },
+    ],
+    order: [['id', 'ASC']],
+  });
+
+  let treasuryInflow = new Decimal(0);
+  let treasuryOutflow = new Decimal(0);
+  let treasuryBalance = new Decimal(0);
+
+  const custodyByUserId = new Map<number, CashCustody>();
+  for (const custody of custodies) {
+    custodyByUserId.set(custody.holder_user_id, custody);
+    const holder = (custody as CashCustody & {
+      holder?: User & { supervisor_code?: string | null };
+    }).holder;
+    if (holder && (holder.role === 'treasury' || holder.role === 'admin')) {
+      const totals = await sumCustodyMovements(custody.id, asOfDate);
+      treasuryInflow = treasuryInflow.plus(totals.inflow);
+      treasuryOutflow = treasuryOutflow.plus(totals.outflow);
+      treasuryBalance = treasuryBalance.plus(totals.balance);
+    }
+  }
+
+  const supervisorUsers = await User.findAll({
+    where: { role: 'supervisor' },
+    attributes: ['id', 'full_name', 'login_name', 'role', 'supervisor_code'],
+    order: [['id', 'ASC']],
+  });
+
+  const supervisorsSummary = [];
+  for (const sup of supervisorUsers) {
+    const supUser = sup as User & { supervisor_code?: string | null };
+    const custody = custodyByUserId.get(sup.id) ?? null;
+    const totals = custody
+      ? await sumCustodyMovements(custody.id, asOfDate)
+      : { inflow: new Decimal(0), outflow: new Decimal(0), balance: new Decimal(0) };
+
+    supervisorsSummary.push({
+      userId: sup.id,
+      custodyId: custody?.id ?? null,
+      custodyName: custody?.name ?? null,
+      name: sup.full_name,
+      loginName: sup.login_name,
+      role: sup.role,
+      supervisorCode: supUser.supervisor_code ?? null,
+      currentBalance: formatMoney(totals.balance),
+      totalSpent: formatMoney(totals.outflow),
+      totalFunded: formatMoney(totals.inflow),
+    });
+  }
+
+  const projects = await Project.findAll({ order: [['id', 'ASC']] });
+  let totalNetRevenue = new Decimal(0);
+  let totalRecognizedCosts = new Decimal(0);
+  let totalPaid = new Decimal(0);
+
+  let totalAgreed = new Decimal(0);
+  let totalNetPaid = new Decimal(0);
+  let totalPendingCheques = new Decimal(0);
+  let totalRemaining = new Decimal(0);
+
+  for (const project of projects) {
+    const pnl = await getProjectPnlReport(project.id, asOfDate);
+    totalNetRevenue = totalNetRevenue.plus(toDecimal(pnl.profitAndLoss.netRecognizedRevenue));
+    totalRecognizedCosts = totalRecognizedCosts.plus(
+      toDecimal(pnl.profitAndLoss.totalRecognizedCosts),
+    );
+    totalPaid = totalPaid.plus(toDecimal(pnl.cashFlowSummary.totalPaid));
+
+    for (const c of pnl.contractors) {
+      totalAgreed = totalAgreed.plus(toDecimal(c.currentAgreedAmount));
+      totalNetPaid = totalNetPaid.plus(toDecimal(c.netPaid));
+      totalPendingCheques = totalPendingCheques.plus(toDecimal(c.pendingCheques));
+      totalRemaining = totalRemaining.plus(toDecimal(c.remainingFromAgreement));
+    }
+  }
+
+  return {
+    asOfDate: asOfDate ?? null,
+    treasurySummary: {
+      balance: formatMoney(treasuryBalance),
+      totalInflow: formatMoney(treasuryInflow),
+      totalOutflow: formatMoney(treasuryOutflow),
+    },
+    supervisorsSummary,
+    projectsSummary: {
+      count: projects.length,
+      totalNetRevenue: formatMoney(totalNetRevenue),
+      totalRecognizedCosts: formatMoney(totalRecognizedCosts),
+      totalPaid: formatMoney(totalPaid),
+    },
+    contractorsSummary: {
+      totalAgreed: formatMoney(totalAgreed),
+      totalNetPaid: formatMoney(totalNetPaid),
+      totalPendingCheques: formatMoney(totalPendingCheques),
+      totalRemaining: formatMoney(totalRemaining),
+    },
   };
 }

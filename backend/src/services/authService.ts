@@ -48,19 +48,31 @@ export async function login(loginName: string, password: string) {
       fullName: user.full_name,
       loginName: user.login_name,
       role: user.role,
+      supervisorCode: user.supervisor_code ?? null,
     },
   };
 }
 
 export async function getCurrentUserProfile(userId: number) {
   const user = await User.findByPk(userId, {
-    attributes: ['id', 'full_name', 'login_name', 'role', 'is_active', 'created_at'],
+    attributes: [
+      'id',
+      'full_name',
+      'login_name',
+      'role',
+      'supervisor_code',
+      'is_active',
+      'created_at',
+    ],
     include: [{ model: CashCustody, as: 'cashCustody' }],
   });
   if (!user) {
     throw AppError.notFound('المستخدم غير موجود');
   }
-  return user;
+  return {
+    ...user.toJSON(),
+    supervisorCode: user.supervisor_code ?? null,
+  };
 }
 
 export async function changePassword(

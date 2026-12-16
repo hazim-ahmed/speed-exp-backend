@@ -204,6 +204,46 @@ export async function createCustody(input: {
   });
 }
 
+export async function listCustodies() {
+  const custodies = await CashCustody.findAll({
+    include: [
+      {
+        model: User,
+        as: 'holder',
+        attributes: ['id', 'full_name', 'login_name', 'role', 'supervisor_code'],
+      },
+    ],
+    order: [['id', 'ASC']],
+  });
+
+  const results = [];
+  for (const custody of custodies) {
+    const balance = await computeCustodyBalance(custody.id);
+    const holder = (custody as CashCustody & {
+      holder?: User & { supervisor_code?: string | null };
+    }).holder;
+
+    results.push({
+      id: custody.id,
+      name: custody.name,
+      openedOn: custody.opened_on,
+      holderUserId: custody.holder_user_id,
+      currentBalance: formatMoney(balance),
+      holder: holder
+        ? {
+            id: holder.id,
+            fullName: holder.full_name,
+            loginName: holder.login_name,
+            role: holder.role,
+            supervisorCode: holder.supervisor_code ?? null,
+          }
+        : null,
+    });
+  }
+
+  return results;
+}
+
 export async function getMyCustody(userId: number) {
   const custody = await CashCustody.findOne({
     where: { holder_user_id: userId },
@@ -226,12 +266,16 @@ export async function getMyCustody(userId: number) {
 export async function getCustodyStatement(
   custodyId: number,
   filters: { fromDate?: string; toDate?: string },
+  actor?: { id: number; role: string },
 ) {
   const custody = await CashCustody.findByPk(custodyId, {
-    include: [{ model: User, as: 'holder', attributes: ['id', 'full_name', 'login_name'] }],
+    include: [{ model: User, as: 'holder', attributes: ['id', 'full_name', 'login_name', 'role'] }],
   });
   if (!custody) {
     throw new AppError(404, ErrorCodes.CUSTODY_NOT_FOUND, 'العهدة النقدية غير موجودة');
+  }
+  if (actor?.role === 'supervisor' && custody.holder_user_id !== actor.id) {
+    throw AppError.forbidden('ليس لديك صلاحية لعرض كشف عهدة مستخدم آخر');
   }
 
   let openingBalance = new Decimal(0);

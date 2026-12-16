@@ -50,6 +50,7 @@ class AppShell extends StatelessWidget {
     'banks': 'الأرصدة والتحويلات',
     'cheques': 'المتابعة والتحصيل',
     'project_pnl': 'الأرباح والخسائر',
+    'executive_overview': 'ملخص الصندوق والمشرفين',
     'settings': 'الحساب وكلمة المرور',
   };
 

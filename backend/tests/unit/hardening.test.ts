@@ -8,8 +8,9 @@ import { AppError } from '../../src/errors/AppError';
 import { ErrorCodes } from '../../src/errors/errorCodes';
 import { requireRole } from '../../src/middlewares/authMiddleware';
 import { createRateLimiter } from '../../src/middlewares/rateLimitMiddleware';
-import { Attachment, Voucher } from '../../src/models';
+import { Attachment, CashCustody, Voucher } from '../../src/models';
 import { uploadAttachment } from '../../src/services/attachmentService';
+import { getCustodyStatement } from '../../src/services/custodyService';
 import { createContractorAccountSchema } from '../../src/validators/contractorValidators';
 
 function createMockRes() {
@@ -142,5 +143,91 @@ describe('Backend Hardening & Report Priorities Unit Tests', () => {
       workDescription: 'أعمال عظم',
     });
     expect(invalid.success).toBe(false);
+  });
+
+  it('requireRole enforces RBAC for admin, treasury, board_member, and supervisor', () => {
+    const res = createMockRes();
+    const mutationGuard = requireRole('admin', 'treasury');
+    const voucherWriteGuard = requireRole('admin', 'treasury', 'supervisor');
+    const readGuard = requireRole('admin', 'treasury', 'board_member');
+
+    // admin & treasury allowed everywhere
+    const nextAdmin = vi.fn();
+    mutationGuard(
+      { user: { id: 1, loginName: 'admin', fullName: 'Admin', role: 'admin' } } as Request,
+      res,
+      nextAdmin,
+    );
+    expect(nextAdmin).toHaveBeenCalledTimes(1);
+
+    const nextTreasury = vi.fn();
+    mutationGuard(
+      { user: { id: 2, loginName: 'tr', fullName: 'Treasury', role: 'treasury' } } as Request,
+      res,
+      nextTreasury,
+    );
+    expect(nextTreasury).toHaveBeenCalledTimes(1);
+
+    // board_member allowed on readGuard, blocked on mutationGuard & voucherWriteGuard
+    const nextBoard = vi.fn();
+    readGuard(
+      { user: { id: 3, loginName: 'bm', fullName: 'Board', role: 'board_member' } } as Request,
+      res,
+      nextBoard,
+    );
+    expect(nextBoard).toHaveBeenCalledTimes(1);
+
+    expect(() =>
+      mutationGuard(
+        { user: { id: 3, loginName: 'bm', fullName: 'Board', role: 'board_member' } } as Request,
+        res,
+        vi.fn(),
+      ),
+    ).toThrowError(AppError);
+    expect(() =>
+      voucherWriteGuard(
+        { user: { id: 3, loginName: 'bm', fullName: 'Board', role: 'board_member' } } as Request,
+        res,
+        vi.fn(),
+      ),
+    ).toThrowError(AppError);
+
+    // supervisor allowed on voucherWriteGuard, blocked on mutationGuard & readGuard
+    const nextSup = vi.fn();
+    voucherWriteGuard(
+      { user: { id: 4, loginName: 'sup', fullName: 'Supervisor', role: 'supervisor' } } as Request,
+      res,
+      nextSup,
+    );
+    expect(nextSup).toHaveBeenCalledTimes(1);
+
+    expect(() =>
+      mutationGuard(
+        { user: { id: 4, loginName: 'sup', fullName: 'Supervisor', role: 'supervisor' } } as Request,
+        res,
+        vi.fn(),
+      ),
+    ).toThrowError(AppError);
+    expect(() =>
+      readGuard(
+        { user: { id: 4, loginName: 'sup', fullName: 'Supervisor', role: 'supervisor' } } as Request,
+        res,
+        vi.fn(),
+      ),
+    ).toThrowError(AppError);
+  });
+
+  it('getCustodyStatement blocks supervisor from viewing another user custody', async () => {
+    vi.spyOn(CashCustody, 'findByPk').mockResolvedValue({
+      id: 10,
+      holder_user_id: 99,
+    } as unknown as CashCustody);
+
+    await expect(
+      getCustodyStatement(10, {}, { id: 4, role: 'supervisor' }),
+    ).rejects.toMatchObject({
+      statusCode: 403,
+      code: ErrorCodes.FORBIDDEN,
+    });
   });
 });

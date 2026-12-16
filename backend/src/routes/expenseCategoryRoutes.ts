@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import * as projectController from '../controllers/projectController';
-import { authMiddleware } from '../middlewares/authMiddleware';
+import { authMiddleware, requireRole } from '../middlewares/authMiddleware';
 import { validate } from '../middlewares/validateMiddleware';
 import { idParamSchema } from '../validators/common';
 import {
@@ -13,12 +13,18 @@ router.use(authMiddleware);
 
 router.post(
   '/',
+  requireRole('admin', 'treasury'),
   validate({ body: createExpenseCategorySchema }),
   projectController.createExpenseCategory,
 );
-router.get('/', projectController.listExpenseCategories);
+router.get(
+  '/',
+  requireRole('admin', 'treasury', 'board_member', 'supervisor'),
+  projectController.listExpenseCategories,
+);
 router.patch(
   '/:id',
+  requireRole('admin', 'treasury'),
   validate({ params: idParamSchema, body: updateExpenseCategorySchema }),
   projectController.updateExpenseCategory,
 );

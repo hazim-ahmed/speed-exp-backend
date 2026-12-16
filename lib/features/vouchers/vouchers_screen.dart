@@ -11,15 +11,18 @@ class VouchersScreen extends StatefulWidget {
   const VouchersScreen({
     super.key,
     required this.apiService,
+    this.currentUser,
   });
 
   final ApiService apiService;
+  final UserModel? currentUser;
 
   @override
   State<VouchersScreen> createState() => _VouchersScreenState();
 }
 
 class _VouchersScreenState extends State<VouchersScreen> {
+  bool get _isReadOnlyBoard => widget.currentUser?.isReadOnlyBoard ?? false;
   bool _isLoading = true;
   String? _errorMessage;
   List<VoucherModel> _vouchers = const [];
@@ -303,11 +306,12 @@ class _VouchersScreenState extends State<VouchersScreen> {
               icon: const Icon(Icons.refresh_rounded, size: 18),
               label: const Text('تحديث'),
             ),
-            FilledButton.icon(
-              onPressed: _openCreateDraft,
-              icon: const Icon(Icons.add_rounded, size: 20),
-              label: const Text('سند جديد (مسودة)'),
-            ),
+            if (!_isReadOnlyBoard)
+              FilledButton.icon(
+                onPressed: _openCreateDraft,
+                icon: const Icon(Icons.add_rounded, size: 20),
+                label: const Text('سند جديد (مسودة)'),
+              ),
           ],
         ),
       ],
@@ -581,7 +585,9 @@ class _VouchersScreenState extends State<VouchersScreen> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   IconButton(
-                                    tooltip: 'التفاصيل / التأكيد',
+                                    tooltip: _isReadOnlyBoard
+                                        ? 'التفاصيل'
+                                        : 'التفاصيل / التأكيد',
                                     icon: const Icon(
                                       Icons.visibility_outlined,
                                       size: 19,
@@ -589,7 +595,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
                                     ),
                                     onPressed: () => _openVoucherDetail(v.id),
                                   ),
-                                  if (v.isDraft)
+                                  if (v.isDraft && !_isReadOnlyBoard)
                                     IconButton(
                                       tooltip: 'تعديل المسودة',
                                       icon: const Icon(
@@ -705,7 +711,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
                   icon: const Icon(Icons.visibility_outlined, size: 17),
                   label: const Text('التفاصيل'),
                 ),
-                if (v.isDraft)
+                if (v.isDraft && !_isReadOnlyBoard)
                   TextButton.icon(
                     onPressed: () => _openEditDraft(v),
                     style: TextButton.styleFrom(

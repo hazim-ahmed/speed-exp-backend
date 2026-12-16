@@ -9,9 +9,11 @@ class CustodyScreen extends StatefulWidget {
   const CustodyScreen({
     super.key,
     required this.apiService,
+    this.currentUser,
   });
 
   final ApiService apiService;
+  final UserModel? currentUser;
 
   @override
   State<CustodyScreen> createState() => _CustodyScreenState();
@@ -20,11 +22,18 @@ class CustodyScreen extends StatefulWidget {
 class _CustodyScreenState extends State<CustodyScreen> {
   static final RegExp _nonNegativeMoneyRegex = RegExp(r'^\d+(\.\d{1,2})?$');
 
+  bool get _isSupervisor => widget.currentUser?.isSupervisor ?? false;
+  bool get _isReadOnlyBoard => widget.currentUser?.isReadOnlyBoard ?? false;
+  bool get _canViewAllCustodies =>
+      widget.currentUser != null && !_isSupervisor;
+
   bool _isLoading = true;
   bool _isLoadingStatement = false;
   bool _custodyNotFound = false;
   String? _errorMessage;
 
+  List<CustodyOverviewModel> _allCustodies = const [];
+  int? _selectedCustodyId;
   CustodyOverviewModel? _overview;
   CustodyStatementModel? _statement;
 
@@ -61,10 +70,60 @@ class _CustodyScreenState extends State<CustodyScreen> {
     });
 
     try {
+      if (_canViewAllCustodies) {
+        List<CustodyOverviewModel> allCustodies = const [];
+        try {
+          allCustodies = await widget.apiService.listCustodies();
+        } catch (_) {
+          // Fall back to personal custody if listCustodies is unavailable.
+        }
+
+        CustodyOverviewModel? myCustody;
+        try {
+          myCustody = await widget.apiService.getMyCustody();
+        } on ApiException catch (e) {
+          if (!e.isNotFound && e.code != 'CUSTODY_NOT_FOUND') rethrow;
+        }
+
+        if (!mounted) return;
+        CustodyOverviewModel? selected;
+        if (_selectedCustodyId != null) {
+          for (final item in allCustodies) {
+            if (item.custody.id == _selectedCustodyId) {
+              selected = item;
+              break;
+            }
+          }
+        }
+        selected ??= myCustody ??
+            (allCustodies.isNotEmpty ? allCustodies.first : null);
+
+        if (selected == null) {
+          setState(() {
+            _allCustodies = allCustodies;
+            _custodyNotFound = true;
+            _overview = null;
+            _statement = null;
+            _isLoading = false;
+          });
+          return;
+        }
+
+        setState(() {
+          _allCustodies = allCustodies;
+          _selectedCustodyId = selected!.custody.id;
+          _overview = selected;
+          _custodyNotFound = false;
+        });
+        await _loadStatement(selected.custody.id);
+        return;
+      }
+
       final overview = await widget.apiService.getMyCustody();
       if (!mounted) return;
       setState(() {
         _overview = overview;
+        _selectedCustodyId = overview.custody.id;
         _custodyNotFound = false;
       });
       await _loadStatement(overview.custody.id);
@@ -200,8 +259,18 @@ class _CustodyScreenState extends State<CustodyScreen> {
             if (_isLoading)
               const LoadingView(message: 'جاري تحميل بيانات العهدة النقدية...')
             else if (_custodyNotFound)
-              _buildInlineSetupForm()
+              (_isReadOnlyBoard
+                  ? const EmptyState(
+                      icon: Icons.account_balance_wallet_outlined,
+                      title: 'لا توجد عهد نقدية مسجلة',
+                      subtitle: 'لم يتم إنشاء أي عهدة نقدية حتى الآن.',
+                    )
+                  : _buildInlineSetupForm())
             else if (_overview != null) ...[
+              if (_canViewAllCustodies && _allCustodies.isNotEmpty) ...[
+                _buildCustodySwitcher(),
+                const SizedBox(height: 16),
+              ],
               _buildCurrentBalanceHero(_overview!),
               const SizedBox(height: 16),
               _buildDateFilterCard(),
@@ -227,21 +296,23 @@ class _CustodyScreenState extends State<CustodyScreen> {
       spacing: 12,
       runSpacing: 12,
       children: [
-        const Column(
+        Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'العهدة النقدية',
-              style: TextStyle(
+              _isSupervisor ? 'عهدة مصاريف المشرف' : 'العهدة النقدية',
+              style: const TextStyle(
                 fontSize: 22,
                 fontWeight: FontWeight.w800,
                 color: AppTheme.textPrimary,
               ),
             ),
-            SizedBox(height: 4),
+            const SizedBox(height: 4),
             Text(
-              'متابعة رصيد العهدة النقدية وكشف الحركات الواردة والصادرة والرصيد التراكمي',
-              style: TextStyle(
+              _isSupervisor
+                  ? 'متابعة رصيد عهدة مصاريف المشرف وكشف الحركات الواردة والصادرة'
+                  : 'متابعة رصيد العهدة النقدية وكشف الحركات الواردة والصادرة والرصيد التراكمي',
+              style: const TextStyle(
                 fontSize: 13.5,
                 color: AppTheme.textSecondary,
               ),
@@ -254,6 +325,59 @@ class _CustodyScreenState extends State<CustodyScreen> {
           label: const Text('تحديث'),
         ),
       ],
+    );
+  }
+
+  Widget _buildCustodySwitcher() {
+    final currentUserId = widget.currentUser?.id;
+    return SectionCard(
+      title: 'العهد المسجلة (${_allCustodies.length})',
+      subtitle: 'اختر العهدة لعرض رصيدها وكشف حركاتها',
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: _allCustodies.map((item) {
+          final isSelected = item.custody.id == _overview?.custody.id;
+          final holder = item.custody.holder;
+          final isMine =
+              currentUserId != null && item.custody.holderUserId == currentUserId;
+          final holderLabel = holder != null
+              ? '${holder.fullName} (${userRoleLabel(holder.role)})'
+              : item.custody.name;
+          return ChoiceChip(
+            selected: isSelected,
+            onSelected: (selected) {
+              if (!selected || isSelected) return;
+              setState(() {
+                _selectedCustodyId = item.custody.id;
+                _overview = item;
+              });
+              _loadStatement(item.custody.id);
+            },
+            label: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  isMine ? '$holderLabel • عهدتي' : holderLabel,
+                  style: TextStyle(
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                    fontSize: 12.5,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                MoneyText(
+                  item.currentBalance,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: isSelected
+                      ? AppTheme.primaryColor
+                      : AppTheme.textSecondary,
+                ),
+              ],
+            ),
+          );
+        }).toList(),
+      ),
     );
   }
 

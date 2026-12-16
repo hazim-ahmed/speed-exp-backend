@@ -52,6 +52,74 @@ class ApiService {
   }
 
   // ===========================================================================
+  // Users & Roles (Admin)
+  // ===========================================================================
+
+  Future<List<UserProfileModel>> listUsers() async {
+    final res = await client.get('/users');
+    return asJsonList(res['data']).map(UserProfileModel.fromJson).toList();
+  }
+
+  Future<UserProfileModel> createUser({
+    required String fullName,
+    required String loginName,
+    required String password,
+    required String role,
+    String? supervisorCode,
+    String? custodyName,
+    String? openingAmount,
+    String? openedOn,
+  }) async {
+    final hasOpeningCustody =
+        (openingAmount != null && openingAmount.trim().isNotEmpty) ||
+            (custodyName != null && custodyName.trim().isNotEmpty);
+    final res = await client.post(
+      '/users',
+      body: {
+        'fullName': fullName.trim(),
+        'loginName': loginName.trim(),
+        'password': password,
+        'role': role,
+        if (supervisorCode != null && supervisorCode.trim().isNotEmpty)
+          'supervisorCode': supervisorCode.trim(),
+        if (hasOpeningCustody)
+          'openCustody': {
+            if (custodyName != null && custodyName.trim().isNotEmpty)
+              'custodyName': custodyName.trim(),
+            'openingAmount': (openingAmount?.trim().isNotEmpty ?? false)
+                ? openingAmount!.trim()
+                : '0.00',
+            if (openedOn != null && openedOn.trim().isNotEmpty)
+              'openedOn': openedOn.trim(),
+          },
+      },
+    );
+    return UserProfileModel.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  Future<UserProfileModel> updateUser(
+    int userId, {
+    String? fullName,
+    String? role,
+    String? supervisorCode,
+    bool? isActive,
+  }) async {
+    final res = await client.patch(
+      '/users/$userId',
+      body: {
+        if (fullName != null) 'fullName': fullName.trim(),
+        'role': ?role,
+        if (supervisorCode != null)
+          'supervisorCode': supervisorCode.trim().isEmpty
+              ? null
+              : supervisorCode.trim(),
+        'isActive': ?isActive,
+      },
+    );
+    return UserProfileModel.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  // ===========================================================================
   // Projects (Cost Centers), Revenues & Costs
   // ===========================================================================
 
@@ -359,6 +427,11 @@ class ApiService {
     return CustodyOverviewModel.fromJson(asJsonMap(res['data']) ?? const {});
   }
 
+  Future<List<CustodyOverviewModel>> listCustodies() async {
+    final res = await client.get('/custody');
+    return asJsonList(res['data']).map(CustodyOverviewModel.fromJson).toList();
+  }
+
   Future<CustodyOverviewModel> getMyCustody() async {
     final res = await client.get('/custody/me');
     return CustodyOverviewModel.fromJson(asJsonMap(res['data']) ?? const {});
@@ -653,6 +726,20 @@ class ApiService {
       },
     );
     return DailyJournalModel.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
+  Future<ExecutiveOverviewReport> getExecutiveOverview({
+    String? asOfDate,
+  }) async {
+    final res = await client.get(
+      '/reports/executive-overview',
+      queryParameters: {
+        if (asOfDate != null && asOfDate.isNotEmpty) 'asOfDate': asOfDate,
+      },
+    );
+    return ExecutiveOverviewReport.fromJson(
+      asJsonMap(res['data']) ?? const {},
+    );
   }
 
   Future<ProjectPnlReport> getProjectPnl(

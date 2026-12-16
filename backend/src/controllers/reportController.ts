@@ -73,3 +73,10 @@ export async function downloadExpensesExcel(req: Request, res: Response): Promis
   );
   res.send(buffer);
 }
+
+export async function getExecutiveOverview(req: Request, res: Response): Promise<void> {
+  const q = ((req as Request & { validatedQuery?: Record<string, unknown> }).validatedQuery ??
+    req.query) as { asOfDate?: string };
+  const data = await reportService.getExecutiveOverview(q.asOfDate);
+  res.json({ success: true, data });
+}

@@ -10,6 +10,7 @@ export interface AuthUser {
   loginName: string;
   fullName: string;
   role: string;
+  supervisorCode: string | null;
 }
 
 declare global {
@@ -62,6 +63,7 @@ export async function authMiddleware(
     loginName: user.login_name,
     fullName: user.full_name,
     role: user.role,
+    supervisorCode: user.supervisor_code ?? null,
   };
 
   next();

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import * as contractorController from '../controllers/contractorController';
-import { authMiddleware } from '../middlewares/authMiddleware';
+import { authMiddleware, requireRole } from '../middlewares/authMiddleware';
 import { validate } from '../middlewares/validateMiddleware';
 import { idParamSchema } from '../validators/common';
 import { createContractorSchema, updateContractorSchema } from '../validators/contractorValidators';
@@ -8,11 +8,26 @@ import { createContractorSchema, updateContractorSchema } from '../validators/co
 const router = Router();
 router.use(authMiddleware);
 
-router.post('/', validate({ body: createContractorSchema }), contractorController.createContractor);
-router.get('/', contractorController.listContractors);
-router.get('/:id', validate({ params: idParamSchema }), contractorController.getContractor);
+router.post(
+  '/',
+  requireRole('admin', 'treasury'),
+  validate({ body: createContractorSchema }),
+  contractorController.createContractor,
+);
+router.get(
+  '/',
+  requireRole('admin', 'treasury', 'board_member', 'supervisor'),
+  contractorController.listContractors,
+);
+router.get(
+  '/:id',
+  requireRole('admin', 'treasury', 'board_member', 'supervisor'),
+  validate({ params: idParamSchema }),
+  contractorController.getContractor,
+);
 router.patch(
   '/:id',
+  requireRole('admin', 'treasury'),
   validate({ params: idParamSchema, body: updateContractorSchema }),
   contractorController.updateContractor,
 );

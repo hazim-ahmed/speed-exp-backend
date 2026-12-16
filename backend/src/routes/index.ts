@@ -11,6 +11,7 @@ import healthRoutes from './healthRoutes';
 import journalRoutes from './journalRoutes';
 import projectRoutes from './projectRoutes';
 import reportRoutes from './reportRoutes';
+import userRoutes from './userRoutes';
 import voucherRoutes from './voucherRoutes';
 
 const router = Router();
@@ -28,5 +29,6 @@ router.use('/attachments', attachmentRoutes);
 router.use('/vouchers', voucherRoutes);
 router.use('/reports', reportRoutes);
 router.use('/journals', journalRoutes);
+router.use('/users', userRoutes);
 
 export default router;

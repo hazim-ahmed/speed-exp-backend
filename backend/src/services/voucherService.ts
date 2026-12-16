@@ -79,7 +79,8 @@ async function generateVoucherNumber(
   actorUserId: number,
   transaction: Transaction,
 ): Promise<string> {
-  const supervisorCode = String(actorUserId % 100).padStart(2, '0');
+  const user = await User.findByPk(actorUserId, { transaction });
+  const supervisorCode = user?.supervisor_code || String(actorUserId % 100).padStart(2, '0');
   const prefix = `SUP-${supervisorCode}`;
 
   const rows = (await sequelize.query(

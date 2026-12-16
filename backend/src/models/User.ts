@@ -7,12 +7,16 @@ import {
   Sequelize,
 } from 'sequelize';
 
+export const USER_ROLES = ['admin', 'treasury', 'supervisor', 'board_member'] as const;
+export type UserRole = (typeof USER_ROLES)[number];
+
 export class User extends Model<InferAttributes<User>, InferCreationAttributes<User>> {
   declare id: CreationOptional<number>;
   declare full_name: string;
   declare login_name: string;
   declare password_hash: string;
   declare role: CreationOptional<string>;
+  declare supervisor_code: CreationOptional<string | null>;
   declare is_active: CreationOptional<boolean>;
   declare created_at: CreationOptional<Date>;
   declare updated_at: CreationOptional<Date>;
@@ -26,6 +30,7 @@ export function initUserModel(sequelize: Sequelize): typeof User {
       login_name: { type: DataTypes.STRING(100), allowNull: false, unique: true },
       password_hash: { type: DataTypes.STRING(255), allowNull: false },
       role: { type: DataTypes.STRING(50), allowNull: false, defaultValue: 'admin' },
+      supervisor_code: { type: DataTypes.STRING(2), allowNull: true },
       is_active: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
       created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
       updated_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

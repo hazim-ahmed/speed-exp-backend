@@ -158,3 +158,151 @@ class ProjectPnlReport {
     );
   }
 }
+
+class TreasurySummaryModel {
+  const TreasurySummaryModel({
+    required this.balance,
+    required this.totalInflow,
+    required this.totalOutflow,
+  });
+
+  final String balance;
+  final String totalInflow;
+  final String totalOutflow;
+
+  factory TreasurySummaryModel.fromJson(Map<String, dynamic> json) {
+    return TreasurySummaryModel(
+      balance: parseMoneyString(json['balance'] ?? json['currentBalance']),
+      totalInflow: parseMoneyString(json['totalInflow'] ?? json['totalInflows']),
+      totalOutflow:
+          parseMoneyString(json['totalOutflow'] ?? json['totalOutflows']),
+    );
+  }
+}
+
+class SupervisorCustodySummaryModel {
+  const SupervisorCustodySummaryModel({
+    this.userId,
+    required this.name,
+    required this.loginName,
+    required this.role,
+    this.supervisorCode,
+    this.custodyName,
+    required this.currentBalance,
+    required this.totalSpent,
+    required this.totalFunded,
+  });
+
+  final int? userId;
+  final String name;
+  final String loginName;
+  final String role;
+  final String? supervisorCode;
+  final String? custodyName;
+  final String currentBalance;
+  final String totalSpent;
+  final String totalFunded;
+
+  factory SupervisorCustodySummaryModel.fromJson(Map<String, dynamic> json) {
+    return SupervisorCustodySummaryModel(
+      userId: parseNullableInt(json['userId'] ?? json['id']),
+      name: parseString(json['name'] ?? json['fullName']),
+      loginName: parseString(json['loginName'] ?? json['login_name']),
+      role: parseString(json['role'], 'supervisor'),
+      supervisorCode: parseNullableString(
+        json['supervisorCode'] ?? json['supervisor_code'],
+      ),
+      custodyName: parseNullableString(json['custodyName']),
+      currentBalance:
+          parseMoneyString(json['currentBalance'] ?? json['balance']),
+      totalSpent: parseMoneyString(
+        json['totalSpent'] ?? json['totalOutflow'] ?? json['totalOutflows'],
+      ),
+      totalFunded: parseMoneyString(
+        json['totalFunded'] ?? json['totalInflow'] ?? json['totalInflows'],
+      ),
+    );
+  }
+}
+
+class ExecutiveProjectsSummaryModel {
+  const ExecutiveProjectsSummaryModel({
+    required this.count,
+    required this.totalNetRevenue,
+    required this.totalRecognizedCosts,
+    required this.totalPaid,
+  });
+
+  final int count;
+  final String totalNetRevenue;
+  final String totalRecognizedCosts;
+  final String totalPaid;
+
+  factory ExecutiveProjectsSummaryModel.fromJson(Map<String, dynamic> json) {
+    return ExecutiveProjectsSummaryModel(
+      count: parseInt(json['count']),
+      totalNetRevenue: parseMoneyString(json['totalNetRevenue']),
+      totalRecognizedCosts: parseMoneyString(json['totalRecognizedCosts']),
+      totalPaid: parseMoneyString(json['totalPaid']),
+    );
+  }
+}
+
+class ExecutiveContractorsSummaryModel {
+  const ExecutiveContractorsSummaryModel({
+    required this.totalAgreed,
+    required this.totalNetPaid,
+    required this.totalPendingCheques,
+    required this.totalRemaining,
+  });
+
+  final String totalAgreed;
+  final String totalNetPaid;
+  final String totalPendingCheques;
+  final String totalRemaining;
+
+  factory ExecutiveContractorsSummaryModel.fromJson(
+    Map<String, dynamic> json,
+  ) {
+    return ExecutiveContractorsSummaryModel(
+      totalAgreed: parseMoneyString(json['totalAgreed']),
+      totalNetPaid: parseMoneyString(json['totalNetPaid']),
+      totalPendingCheques: parseMoneyString(json['totalPendingCheques']),
+      totalRemaining: parseMoneyString(json['totalRemaining']),
+    );
+  }
+}
+
+class ExecutiveOverviewReport {
+  const ExecutiveOverviewReport({
+    this.asOfDate,
+    required this.treasurySummary,
+    required this.supervisorsSummary,
+    required this.projectsSummary,
+    required this.contractorsSummary,
+  });
+
+  final String? asOfDate;
+  final TreasurySummaryModel treasurySummary;
+  final List<SupervisorCustodySummaryModel> supervisorsSummary;
+  final ExecutiveProjectsSummaryModel projectsSummary;
+  final ExecutiveContractorsSummaryModel contractorsSummary;
+
+  factory ExecutiveOverviewReport.fromJson(Map<String, dynamic> json) {
+    return ExecutiveOverviewReport(
+      asOfDate: parseNullableString(json['asOfDate']),
+      treasurySummary: TreasurySummaryModel.fromJson(
+        asJsonMap(json['treasurySummary']) ?? const {},
+      ),
+      supervisorsSummary: asJsonList(json['supervisorsSummary'])
+          .map(SupervisorCustodySummaryModel.fromJson)
+          .toList(),
+      projectsSummary: ExecutiveProjectsSummaryModel.fromJson(
+        asJsonMap(json['projectsSummary']) ?? const {},
+      ),
+      contractorsSummary: ExecutiveContractorsSummaryModel.fromJson(
+        asJsonMap(json['contractorsSummary']) ?? const {},
+      ),
+    );
+  }
+}

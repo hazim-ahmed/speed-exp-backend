@@ -14,6 +14,7 @@ import 'features/contractors/contractors_screen.dart';
 import 'features/custody/custody_screen.dart';
 import 'features/journal/daily_journal_screen.dart';
 import 'features/projects/projects_screen.dart';
+import 'features/reports/executive_overview_screen.dart';
 import 'features/reports/project_pnl_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'features/vouchers/vouchers_screen.dart';
@@ -65,6 +66,7 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
       '/banks',
       '/cheques',
       '/reports',
+      '/executive-overview',
       '/settings',
     ];
 
@@ -81,14 +83,20 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
         label: 'السندات',
         icon: Icons.receipt_long_outlined,
         selectedIcon: Icons.receipt_long_rounded,
-        builder: (_) => VouchersScreen(apiService: _apiService),
+        builder: (_) => VouchersScreen(
+          apiService: _apiService,
+          currentUser: _authController.currentUser,
+        ),
       ),
       AppDestination(
         id: 'custody',
         label: 'العهدة النقدية',
         icon: Icons.account_balance_wallet_outlined,
         selectedIcon: Icons.account_balance_wallet_rounded,
-        builder: (_) => CustodyScreen(apiService: _apiService),
+        builder: (_) => CustodyScreen(
+          apiService: _apiService,
+          currentUser: _authController.currentUser,
+        ),
       ),
       AppDestination(
         id: 'projects',
@@ -124,6 +132,13 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
         icon: Icons.analytics_outlined,
         selectedIcon: Icons.analytics_rounded,
         builder: (_) => ProjectPnlScreen(apiService: _apiService),
+      ),
+      AppDestination(
+        id: 'executive_overview',
+        label: 'ملخص الإدارة',
+        icon: Icons.insights_outlined,
+        selectedIcon: Icons.insights_rounded,
+        builder: (_) => ExecutiveOverviewScreen(apiService: _apiService),
       ),
       AppDestination(
         id: 'settings',

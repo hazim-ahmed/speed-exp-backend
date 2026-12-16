@@ -1,12 +1,28 @@
 import 'custody_models.dart';
 import 'json_helpers.dart';
 
+String userRoleLabel(String role) {
+  switch (role) {
+    case 'admin':
+      return 'المحاسب العام';
+    case 'treasury':
+      return 'الصندوق';
+    case 'supervisor':
+      return 'مشرف مشاريع';
+    case 'board_member':
+      return 'عضو مجلس إدارة';
+    default:
+      return role;
+  }
+}
+
 class UserModel {
   const UserModel({
     required this.id,
     required this.fullName,
     required this.loginName,
     required this.role,
+    this.supervisorCode,
     this.isActive = true,
   });
 
@@ -14,7 +30,16 @@ class UserModel {
   final String fullName;
   final String loginName;
   final String role;
+  final String? supervisorCode;
   final bool isActive;
+
+  bool get isAdmin => role == 'admin';
+  bool get isTreasury => role == 'treasury';
+  bool get isSupervisor => role == 'supervisor';
+  bool get isBoardMember => role == 'board_member';
+  bool get canWriteVouchers => isAdmin || isTreasury || isSupervisor;
+  bool get isReadOnlyBoard => isBoardMember;
+  String get roleLabel => userRoleLabel(role);
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
     return UserModel(
@@ -22,6 +47,9 @@ class UserModel {
       fullName: parseString(json['fullName'] ?? json['full_name']),
       loginName: parseString(json['loginName'] ?? json['login_name']),
       role: parseString(json['role'], 'admin'),
+      supervisorCode: parseNullableString(
+        json['supervisorCode'] ?? json['supervisor_code'],
+      ),
       isActive: parseBool(json['isActive'] ?? json['is_active'], true),
     );
   }
@@ -50,6 +78,7 @@ class UserProfileModel {
     required this.fullName,
     required this.loginName,
     required this.role,
+    this.supervisorCode,
     required this.isActive,
     this.createdAt,
     this.cashCustody,
@@ -59,17 +88,25 @@ class UserProfileModel {
   final String fullName;
   final String loginName;
   final String role;
+  final String? supervisorCode;
   final bool isActive;
   final String? createdAt;
   final CashCustodyModel? cashCustody;
 
+  String get roleLabel => userRoleLabel(role);
+
   factory UserProfileModel.fromJson(Map<String, dynamic> json) {
-    final custodyMap = asJsonMap(json['cashCustody'] ?? json['cash_custody']);
+    final custodyMap = asJsonMap(
+      json['cashCustody'] ?? json['cash_custody'] ?? json['custody'],
+    );
     return UserProfileModel(
       id: parseInt(json['id']),
       fullName: parseString(json['full_name'] ?? json['fullName']),
       loginName: parseString(json['login_name'] ?? json['loginName']),
       role: parseString(json['role'], 'admin'),
+      supervisorCode: parseNullableString(
+        json['supervisorCode'] ?? json['supervisor_code'],
+      ),
       isActive: parseBool(json['is_active'] ?? json['isActive'], true),
       createdAt: parseNullableString(json['created_at'] ?? json['createdAt']),
       cashCustody:
@@ -83,6 +120,7 @@ class UserProfileModel {
       fullName: fullName,
       loginName: loginName,
       role: role,
+      supervisorCode: supervisorCode,
       isActive: isActive,
     );
   }
