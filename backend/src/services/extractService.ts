@@ -127,43 +127,45 @@ export async function createExtract(actorUserId: number, input: CreateExtractInp
     const statement = await computeContractorAccountStatement(input.contractorAccountId, {
       transaction,
     });
-    const availableToPay = toDecimal(statement.availableToPay);
+    if (statement.agreementMode !== 'open') {
+      const availableToPay = toDecimal(statement.availableToPay);
 
-    const openExtracts = await ContractorExtract.findAll({
-      where: {
-        contractor_account_id: input.contractorAccountId,
-        status: { [Op.in]: ['issued', 'partially_paid'] },
-      },
-      transaction,
-      lock: Transaction.LOCK.UPDATE,
-    });
-
-    let unpaidExtractsTotal = new Decimal(0);
-    for (const ext of openExtracts) {
-      const rem = toDecimal(ext.amount).minus(toDecimal(ext.paid_amount));
-      if (rem.greaterThan(0)) {
-        unpaidExtractsTotal = unpaidExtractsTotal.plus(rem);
-      }
-    }
-
-    const availableForNewExtract = Decimal.max(
-      new Decimal(0),
-      availableToPay.minus(unpaidExtractsTotal),
-    );
-    const requested = toDecimal(input.amount);
-
-    if (requested.greaterThan(availableForNewExtract)) {
-      throw AppError.unprocessable(
-        ErrorCodes.EXCEEDS_CONTRACTOR_AVAILABLE_AMOUNT,
-        'مبلغ المستخلص يتجاوز الرصيد المتاح للصرف على حساب المقاول بعد احتساب المستخلصات المفتوحة',
-        {
-          contractorAccountId: input.contractorAccountId,
-          requestedAmount: formatMoney(requested),
-          availableToPay: statement.availableToPay,
-          unpaidExtractsTotal: formatMoney(unpaidExtractsTotal),
-          availableForNewExtract: formatMoney(availableForNewExtract),
+      const openExtracts = await ContractorExtract.findAll({
+        where: {
+          contractor_account_id: input.contractorAccountId,
+          status: { [Op.in]: ['issued', 'partially_paid'] },
         },
+        transaction,
+        lock: Transaction.LOCK.UPDATE,
+      });
+
+      let unpaidExtractsTotal = new Decimal(0);
+      for (const ext of openExtracts) {
+        const rem = toDecimal(ext.amount).minus(toDecimal(ext.paid_amount));
+        if (rem.greaterThan(0)) {
+          unpaidExtractsTotal = unpaidExtractsTotal.plus(rem);
+        }
+      }
+
+      const availableForNewExtract = Decimal.max(
+        new Decimal(0),
+        availableToPay.minus(unpaidExtractsTotal),
       );
+      const requested = toDecimal(input.amount);
+
+      if (requested.greaterThan(availableForNewExtract)) {
+        throw AppError.unprocessable(
+          ErrorCodes.EXCEEDS_CONTRACTOR_AVAILABLE_AMOUNT,
+          'مبلغ المستخلص يتجاوز الرصيد المتاح للصرف على حساب المقاول بعد احتساب المستخلصات المفتوحة',
+          {
+            contractorAccountId: input.contractorAccountId,
+            requestedAmount: formatMoney(requested),
+            availableToPay: statement.availableToPay,
+            unpaidExtractsTotal: formatMoney(unpaidExtractsTotal),
+            availableForNewExtract: formatMoney(availableForNewExtract),
+          },
+        );
+      }
     }
 
     const extractNo = await generateExtractNumber(actorUserId, transaction);

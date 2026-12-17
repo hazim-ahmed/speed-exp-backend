@@ -236,6 +236,7 @@ class _CreateContractorAccountDialogState
   late List<ExpenseCategoryModel> _categories;
   int? _selectedProjectId;
   int? _selectedCategoryId;
+  String _agreementMode = 'fixed';
   String _agreedOn = AppFormatters.todayIso();
   bool _submitting = false;
   String? _error;
@@ -298,7 +299,9 @@ class _CreateContractorAccountDialogState
         contractorId: widget.contractor.id,
         projectId: _selectedProjectId!,
         expenseCategoryId: _selectedCategoryId,
-        originalAgreedAmount: _amountController.text.trim(),
+        agreementMode: _agreementMode,
+        originalAgreedAmount:
+            _agreementMode == 'open' ? '0.00' : _amountController.text.trim(),
         openingPaidAmount: openingPaid.isEmpty ? null : openingPaid,
         agreedOn: _agreedOn,
         workDescription: _workDescController.text.trim(),
@@ -432,9 +435,47 @@ class _CreateContractorAccountDialogState
                   ],
                 ),
                 const SizedBox(height: 12),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment<String>(
+                      value: 'fixed',
+                      label: Text('اتفاق بمبلغ محدد'),
+                      icon: Icon(Icons.assignment_outlined, size: 18),
+                    ),
+                    ButtonSegment<String>(
+                      value: 'open',
+                      label: Text('بدون اتفاق (حساب مفتوح)'),
+                      icon: Icon(Icons.all_inclusive_rounded, size: 18),
+                    ),
+                  ],
+                  selected: {_agreementMode},
+                  onSelectionChanged: _submitting
+                      ? null
+                      : (selection) {
+                          final next = selection.first;
+                          setState(() {
+                            _agreementMode = next;
+                            if (next == 'open') {
+                              _amountController.clear();
+                            }
+                          });
+                        },
+                ),
+                const SizedBox(height: 12),
                 Builder(
                   builder: (context) {
                     final isNarrow = MediaQuery.sizeOf(context).width < 480;
+                    final dateField = DateField(
+                      label: 'تاريخ الاتفاق *',
+                      value: _agreedOn,
+                      enabled: !_submitting,
+                      onChanged: (v) {
+                        if (v != null) setState(() => _agreedOn = v);
+                      },
+                    );
+                    if (_agreementMode == 'open') {
+                      return dateField;
+                    }
                     final amountField = TextFormField(
                       controller: _amountController,
                       enabled: !_submitting,
@@ -447,14 +488,6 @@ class _CreateContractorAccountDialogState
                         hintText: '0.00',
                       ),
                       validator: validatePositiveMoneyString,
-                    );
-                    final dateField = DateField(
-                      label: 'تاريخ الاتفاق *',
-                      value: _agreedOn,
-                      enabled: !_submitting,
-                      onChanged: (v) {
-                        if (v != null) setState(() => _agreedOn = v);
-                      },
                     );
                     if (isNarrow) {
                       return Column(

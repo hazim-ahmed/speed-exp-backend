@@ -330,6 +330,7 @@ class ApiService {
     required int contractorId,
     required int projectId,
     int? expenseCategoryId,
+    String agreementMode = 'fixed',
     required String originalAgreedAmount,
     String? openingPaidAmount,
     String? openingPaidNote,
@@ -343,6 +344,7 @@ class ApiService {
         'contractorId': contractorId,
         'projectId': projectId,
         'expenseCategoryId': ?expenseCategoryId,
+        'agreementMode': agreementMode,
         'originalAgreedAmount': originalAgreedAmount.trim(),
         if (openingPaidAmount != null && openingPaidAmount.trim().isNotEmpty)
           'openingPaidAmount': openingPaidAmount.trim(),

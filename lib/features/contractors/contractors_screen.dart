@@ -591,6 +591,27 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
                               fontSize: 15,
                             ),
                           ),
+                          if (acc.isOpenAgreement)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppTheme.infoColor.withValues(
+                                  alpha: 0.12,
+                                ),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Text(
+                                'حساب مفتوح (بدون اتفاق)',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.infoColor,
+                                ),
+                              ),
+                            ),
                           if (acc.expenseCategoryName != null &&
                               acc.expenseCategoryName!.isNotEmpty)
                             Container(
@@ -655,31 +676,38 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
             spacing: 16,
             runSpacing: 10,
             children: [
-              _MiniMetric(label: 'الاتفاق الأصلي', amount: acc.originalAgreedAmount),
-              _MiniMetric(
-                label: 'الاتفاق الحالي',
-                amount: acc.currentAgreedAmount,
-                color: AppTheme.primaryColor,
-              ),
+              if (!acc.isOpenAgreement) ...[
+                _MiniMetric(
+                  label: 'الاتفاق الأصلي',
+                  amount: acc.originalAgreedAmount,
+                ),
+                _MiniMetric(
+                  label: 'الاتفاق الحالي',
+                  amount: acc.currentAgreedAmount,
+                  color: AppTheme.primaryColor,
+                ),
+              ],
               _MiniMetric(
                 label: 'المدفوع فعليًا',
                 amount: acc.netPaid,
                 color: AppTheme.positiveColor,
               ),
-              _MiniMetric(
-                label: 'المتبقي من الاتفاق',
-                amount: acc.remainingFromAgreement,
-              ),
+              if (!acc.isOpenAgreement)
+                _MiniMetric(
+                  label: 'المتبقي من الاتفاق',
+                  amount: acc.remainingFromAgreement,
+                ),
               _MiniMetric(
                 label: 'الشيكات المعلقة',
                 amount: acc.pendingCheques,
                 color: AppTheme.warningColor,
               ),
-              _MiniMetric(
-                label: 'المتاح للدفع',
-                amount: acc.availableToPay,
-                color: AppTheme.infoColor,
-              ),
+              if (!acc.isOpenAgreement)
+                _MiniMetric(
+                  label: 'المتاح للدفع',
+                  amount: acc.availableToPay,
+                  color: AppTheme.infoColor,
+                ),
               _MiniMetric(
                 label: 'العمل المنفذ',
                 amount: acc.executedWorkAmount,

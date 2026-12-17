@@ -8,6 +8,7 @@ import {
 } from 'sequelize';
 
 export type ContractorAccountStatus = 'active' | 'closed';
+export type AgreementMode = 'fixed' | 'open';
 
 export class ContractorProjectAccount extends Model<
   InferAttributes<ContractorProjectAccount>,
@@ -17,6 +18,7 @@ export class ContractorProjectAccount extends Model<
   declare contractor_id: number;
   declare project_id: number;
   declare expense_category_id: CreationOptional<number | null>;
+  declare agreement_mode: CreationOptional<AgreementMode>;
   declare original_agreed_amount: string;
   declare opening_paid_amount: CreationOptional<string>;
   declare opening_paid_note: CreationOptional<string | null>;
@@ -38,6 +40,7 @@ export function initContractorProjectAccountModel(
       contractor_id: { type: DataTypes.INTEGER, allowNull: false },
       project_id: { type: DataTypes.INTEGER, allowNull: false },
       expense_category_id: { type: DataTypes.INTEGER, allowNull: true },
+      agreement_mode: { type: DataTypes.STRING(20), allowNull: false, defaultValue: 'fixed' },
       original_agreed_amount: { type: DataTypes.DECIMAL(14, 2), allowNull: false },
       opening_paid_amount: {
         type: DataTypes.DECIMAL(14, 2),

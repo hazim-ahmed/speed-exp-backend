@@ -962,7 +962,7 @@ class _CreateExtractDialogState extends State<_CreateExtractDialog> {
                                 (a) => DropdownMenuItem<int?>(
                                   value: a.accountId,
                                   child: Text(
-                                    '${a.costCenterCode} - ${a.projectName} • ${a.expenseCategoryName ?? a.workDescription} (المتاح: ${AppFormatters.formatMoney(a.availableToPay)})',
+                                    '${a.costCenterCode} - ${a.projectName} • ${a.expenseCategoryName ?? a.workDescription} ${a.isOpenAgreement ? '(حساب مفتوح)' : '(المتاح: ${AppFormatters.formatMoney(a.availableToPay)})'}',
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
@@ -989,18 +989,22 @@ class _CreateExtractDialogState extends State<_CreateExtractDialog> {
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              const Text(
-                                'المتاح للصرف بالعقد:',
-                                style: TextStyle(
+                              Text(
+                                selectedAcc.isOpenAgreement
+                                    ? 'نوع الحساب:'
+                                    : 'المتاح للصرف بالعقد:',
+                                style: const TextStyle(
                                   fontSize: 12.5,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
                               Text(
-                                AppFormatters.formatMoney(
-                                  selectedAcc.availableToPay,
-                                  showCurrency: true,
-                                ),
+                                selectedAcc.isOpenAgreement
+                                    ? 'حساب مفتوح (بدون اتفاق)'
+                                    : AppFormatters.formatMoney(
+                                        selectedAcc.availableToPay,
+                                        showCurrency: true,
+                                      ),
                                 style: const TextStyle(
                                   fontSize: 13.5,
                                   fontWeight: FontWeight.w800,

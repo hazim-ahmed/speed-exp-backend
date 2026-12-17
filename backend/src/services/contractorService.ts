@@ -5,6 +5,7 @@ import { AppError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/errorCodes';
 import {
   AdjustmentType,
+  AgreementMode,
   AuditEvent,
   Cheque,
   ChequeEvent,
@@ -53,6 +54,7 @@ export interface ContractorAccountStatement {
   agreedOn: string;
   workDescription: string;
   agreementReference: string | null;
+  agreementMode: AgreementMode;
   status: string;
   originalAgreedAmount: string;
   openingPaidAmount: string;
@@ -233,6 +235,7 @@ export async function computeContractorAccountStatement(
     agreedOn: account.agreed_on,
     workDescription: account.work_description,
     agreementReference: account.agreement_reference,
+    agreementMode: account.agreement_mode ?? 'fixed',
     status: account.status,
     originalAgreedAmount: formatMoney(account.original_agreed_amount),
     openingPaidAmount: formatMoney(effectiveOpeningPaid),
@@ -349,7 +352,8 @@ export async function createContractorProjectAccount(input: {
   contractorId: number;
   projectId: number;
   expenseCategoryId?: number | null;
-  originalAgreedAmount: string;
+  agreementMode?: AgreementMode;
+  originalAgreedAmount?: string;
   openingPaidAmount?: string;
   openingPaidNote?: string | null;
   openingPaidAsOf?: string | null;
@@ -357,9 +361,10 @@ export async function createContractorProjectAccount(input: {
   workDescription: string;
   agreementReference?: string | null;
 }) {
+  const agreementMode: AgreementMode = input.agreementMode ?? 'fixed';
   const openingPaid = toDecimal(input.openingPaidAmount || '0.00');
-  const originalAgreed = toDecimal(input.originalAgreedAmount);
-  if (openingPaid.greaterThan(originalAgreed)) {
+  const originalAgreed = toDecimal(input.originalAgreedAmount ?? '0.00');
+  if (agreementMode === 'fixed' && openingPaid.greaterThan(originalAgreed)) {
     throw AppError.unprocessable(
       ErrorCodes.VALIDATION_ERROR,
       'لا يمكن أن يتجاوز المدفوع السابق قيمة الاتفاق الأصلية',
@@ -402,7 +407,8 @@ export async function createContractorProjectAccount(input: {
     contractor_id: input.contractorId,
     project_id: input.projectId,
     expense_category_id: categoryId,
-    original_agreed_amount: input.originalAgreedAmount,
+    agreement_mode: agreementMode,
+    original_agreed_amount: formatMoney(originalAgreed),
     opening_paid_amount: formatMoney(openingPaid),
     opening_paid_note: input.openingPaidNote ?? null,
     opening_paid_as_of: input.openingPaidAsOf ?? null,

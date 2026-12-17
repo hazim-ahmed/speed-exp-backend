@@ -39,6 +39,7 @@ class ContractorProjectAccountModel {
     required this.contractorId,
     required this.projectId,
     this.expenseCategoryId,
+    this.agreementMode = 'fixed',
     required this.originalAgreedAmount,
     this.openingPaidAmount = '0.00',
     required this.agreedOn,
@@ -53,6 +54,7 @@ class ContractorProjectAccountModel {
   final int contractorId;
   final int projectId;
   final int? expenseCategoryId;
+  final String agreementMode;
   final String originalAgreedAmount;
   final String openingPaidAmount;
   final String agreedOn;
@@ -62,6 +64,8 @@ class ContractorProjectAccountModel {
   final String? createdAt;
   final String? updatedAt;
 
+  bool get isOpenAgreement => agreementMode == 'open';
+
   factory ContractorProjectAccountModel.fromJson(Map<String, dynamic> json) {
     return ContractorProjectAccountModel(
       id: parseInt(json['id']),
@@ -69,6 +73,10 @@ class ContractorProjectAccountModel {
       projectId: parseInt(json['project_id'] ?? json['projectId']),
       expenseCategoryId: parseNullableInt(
         json['expense_category_id'] ?? json['expenseCategoryId'],
+      ),
+      agreementMode: parseString(
+        json['agreement_mode'] ?? json['agreementMode'],
+        'fixed',
       ),
       originalAgreedAmount: parseMoneyString(
         json['original_agreed_amount'] ?? json['originalAgreedAmount'],
@@ -144,6 +152,7 @@ class ContractorAccountStatement {
     required this.workDescription,
     this.agreementReference,
     required this.status,
+    this.agreementMode = 'fixed',
     required this.originalAgreedAmount,
     this.openingPaidAmount = '0.00',
     required this.totalIncreases,
@@ -173,6 +182,7 @@ class ContractorAccountStatement {
   final String workDescription;
   final String? agreementReference;
   final String status;
+  final String agreementMode;
   final String originalAgreedAmount;
   final String openingPaidAmount;
   final String totalIncreases;
@@ -189,6 +199,8 @@ class ContractorAccountStatement {
   final String executedWorkAmount;
   final String dueForExecutedWork;
 
+  bool get isOpenAgreement => agreementMode == 'open';
+
   factory ContractorAccountStatement.fromJson(Map<String, dynamic> json) {
     return ContractorAccountStatement(
       accountId: parseInt(json['accountId']),
@@ -203,6 +215,10 @@ class ContractorAccountStatement {
       workDescription: parseString(json['workDescription']),
       agreementReference: parseNullableString(json['agreementReference']),
       status: parseString(json['status'], 'active'),
+      agreementMode: parseString(
+        json['agreementMode'] ?? json['agreement_mode'],
+        'fixed',
+      ),
       originalAgreedAmount: parseMoneyString(json['originalAgreedAmount']),
       openingPaidAmount:
           parseMoneyString(json['openingPaidAmount'] ?? '0.00'),

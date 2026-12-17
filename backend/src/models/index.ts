@@ -217,7 +217,7 @@ export {
 };
 
 export type { ProjectStatus } from './Project';
-export type { ContractorAccountStatus } from './ContractorProjectAccount';
+export type { AgreementMode, ContractorAccountStatus } from './ContractorProjectAccount';
 export type { AdjustmentType } from './ContractorAccountAdjustment';
 export type { CashMovementType } from './CashMovement';
 export type { BankTransactionType, BankTransactionDirection } from './BankTransaction';

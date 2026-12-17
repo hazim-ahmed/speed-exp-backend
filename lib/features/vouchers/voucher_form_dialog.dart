@@ -1466,7 +1466,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                                   (a) => DropdownMenuItem<int?>(
                                     value: a.accountId,
                                     child: Text(
-                                      '${a.costCenterCode} - ${a.projectName} • ${a.expenseCategoryName ?? a.workDescription} (المتاح: ${AppFormatters.formatMoney(a.availableToPay)})',
+                                      '${a.costCenterCode} - ${a.projectName} • ${a.expenseCategoryName ?? a.workDescription} ${a.isOpenAgreement ? '(حساب مفتوح)' : '(المتاح: ${AppFormatters.formatMoney(a.availableToPay)})'}',
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),

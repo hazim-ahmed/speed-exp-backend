@@ -48,6 +48,27 @@ class ContractorAccountSummaryCard extends StatelessWidget {
                   ),
                 ),
               ),
+              if (statement.isOpenAgreement) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.infoColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: const Text(
+                    'حساب مفتوح (بدون اتفاق)',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.infoColor,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
@@ -80,11 +101,12 @@ class ContractorAccountSummaryCard extends StatelessWidget {
             spacing: 12,
             runSpacing: 8,
             children: [
-              _metricCell(
-                label: 'الاتفاق الحالي',
-                amount: statement.currentAgreedAmount,
-                color: AppTheme.textPrimary,
-              ),
+              if (!statement.isOpenAgreement)
+                _metricCell(
+                  label: 'الاتفاق الحالي',
+                  amount: statement.currentAgreedAmount,
+                  color: AppTheme.textPrimary,
+                ),
               _metricCell(
                 label: 'المدفوع فعليًا',
                 amount: statement.netPaid,
@@ -95,20 +117,29 @@ class ContractorAccountSummaryCard extends StatelessWidget {
                 amount: statement.pendingCheques,
                 color: AppTheme.warningColor,
               ),
-              _metricCell(
-                label: 'المتبقي من الاتفاق',
-                amount: statement.remainingFromAgreement,
-                color: AppTheme.secondaryColor,
-              ),
-              _metricCell(
-                label: 'المتاح للدفع',
-                amount: statement.availableToPay,
-                color: AppFormatters.isNegativeAmount(statement.availableToPay) ||
-                        AppFormatters.isZeroAmount(statement.availableToPay)
-                    ? AppTheme.negativeColor
-                    : AppTheme.positiveColor,
-                highlight: true,
-              ),
+              if (!statement.isOpenAgreement) ...[
+                _metricCell(
+                  label: 'المتبقي من الاتفاق',
+                  amount: statement.remainingFromAgreement,
+                  color: AppTheme.secondaryColor,
+                ),
+                _metricCell(
+                  label: 'المتاح للدفع',
+                  amount: statement.availableToPay,
+                  color:
+                      AppFormatters.isNegativeAmount(statement.availableToPay) ||
+                              AppFormatters.isZeroAmount(statement.availableToPay)
+                          ? AppTheme.negativeColor
+                          : AppTheme.positiveColor,
+                  highlight: true,
+                ),
+              ] else ...[
+                _metricCell(
+                  label: 'العمل المنفذ',
+                  amount: statement.executedWorkAmount,
+                  color: AppTheme.secondaryColor,
+                ),
+              ],
             ],
           ),
         ],

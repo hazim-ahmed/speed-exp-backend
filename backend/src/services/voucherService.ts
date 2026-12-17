@@ -861,18 +861,20 @@ async function confirmVoucherInternal(
         throw AppError.notFound('حساب المقاول في المشروع غير موجود');
       }
       const statement = await computeContractorAccountStatement(accountId, { transaction });
-      const available = toDecimal(statement.availableToPay);
-      if (requestedAmount.greaterThan(available)) {
-        throw AppError.unprocessable(
-          ErrorCodes.EXCEEDS_CONTRACTOR_AVAILABLE_AMOUNT,
-          'مبلغ الدفعة يتجاوز المبلغ المتاح للدفع للمقاول بعد احتساب الشيكات المعلقة',
-          {
-            contractorAccountId: accountId,
-            requestedAmount: formatMoney(requestedAmount),
-            availableToPay: statement.availableToPay,
-            pendingCheques: statement.pendingCheques,
-          },
-        );
+      if (statement.agreementMode !== 'open') {
+        const available = toDecimal(statement.availableToPay);
+        if (requestedAmount.greaterThan(available)) {
+          throw AppError.unprocessable(
+            ErrorCodes.EXCEEDS_CONTRACTOR_AVAILABLE_AMOUNT,
+            'مبلغ الدفعة يتجاوز المبلغ المتاح للدفع للمقاول بعد احتساب الشيكات المعلقة',
+            {
+              contractorAccountId: accountId,
+              requestedAmount: formatMoney(requestedAmount),
+              availableToPay: statement.availableToPay,
+              pendingCheques: statement.pendingCheques,
+            },
+          );
+        }
       }
     }
 

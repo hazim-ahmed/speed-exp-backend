@@ -128,7 +128,10 @@ export async function deliverCheque(
           lock: Transaction.LOCK.UPDATE,
         });
         const statement = await computeContractorAccountStatement(accountId, { transaction });
-        if (requestedAmt.greaterThan(toDecimal(statement.availableToPay))) {
+        if (
+          statement.agreementMode !== 'open' &&
+          requestedAmt.greaterThan(toDecimal(statement.availableToPay))
+        ) {
           throw AppError.unprocessable(
             ErrorCodes.EXCEEDS_CONTRACTOR_AVAILABLE_AMOUNT,
             'مبلغ الشيك يتجاوز المبلغ المتاح للدفع للمقاول',
