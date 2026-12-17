@@ -24,6 +24,7 @@ import { initAttachmentModel, Attachment } from './Attachment';
 import { initProjectRevenueModel, ProjectRevenue } from './ProjectRevenue';
 import { initProjectCostEntryModel, ProjectCostEntry } from './ProjectCostEntry';
 import { initAuditEventModel, AuditEvent } from './AuditEvent';
+import { initContractorExtractModel, ContractorExtract } from './ContractorExtract';
 
 export function initModels(sequelize: Sequelize) {
   initUserModel(sequelize);
@@ -45,6 +46,7 @@ export function initModels(sequelize: Sequelize) {
   initProjectRevenueModel(sequelize);
   initProjectCostEntryModel(sequelize);
   initAuditEventModel(sequelize);
+  initContractorExtractModel(sequelize);
 
   // Contractor <-> Project accounts
   Contractor.hasMany(ContractorProjectAccount, { foreignKey: 'contractor_id', as: 'accounts' });
@@ -111,7 +113,20 @@ export function initModels(sequelize: Sequelize) {
   });
   VoucherLine.belongsTo(ProjectRevenue, { foreignKey: 'revenue_entry_id', as: 'revenueEntry' });
   VoucherLine.belongsTo(ProjectCostEntry, { foreignKey: 'cost_entry_id', as: 'costEntry' });
+  VoucherLine.belongsTo(ContractorExtract, { foreignKey: 'extract_id', as: 'extract' });
   VoucherLine.belongsTo(VoucherLine, { foreignKey: 'related_line_id', as: 'relatedLine' });
+
+  // Contractor extracts (المستخلصات)
+  ContractorProjectAccount.hasMany(ContractorExtract, {
+    foreignKey: 'contractor_account_id',
+    as: 'extracts',
+  });
+  ContractorExtract.belongsTo(ContractorProjectAccount, {
+    foreignKey: 'contractor_account_id',
+    as: 'contractorAccount',
+  });
+  ContractorExtract.belongsTo(User, { foreignKey: 'supervisor_user_id', as: 'supervisor' });
+  ContractorExtract.hasMany(VoucherLine, { foreignKey: 'extract_id', as: 'voucherLines' });
 
   // Cheques & events
   BankAccount.hasMany(Cheque, { foreignKey: 'bank_account_id', as: 'cheques' });
@@ -174,6 +189,7 @@ export function initModels(sequelize: Sequelize) {
     ProjectRevenue,
     ProjectCostEntry,
     AuditEvent,
+    ContractorExtract,
   };
 }
 
@@ -197,6 +213,7 @@ export {
   ProjectRevenue,
   ProjectCostEntry,
   AuditEvent,
+  ContractorExtract,
 };
 
 export type { ProjectStatus } from './Project';
@@ -213,3 +230,4 @@ export type {
 export type { ChequeStatus } from './Cheque';
 export type { EntryStatus } from './ProjectRevenue';
 export type { ProjectCostType } from './ProjectCostEntry';
+export type { ExtractStatus } from './ContractorExtract';

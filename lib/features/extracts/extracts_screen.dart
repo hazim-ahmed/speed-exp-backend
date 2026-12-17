@@ -1,0 +1,1116 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/core.dart';
+import '../../models/models.dart';
+import '../../services/services.dart';
+import '../../widgets/widgets.dart';
+import '../vouchers/money_math.dart';
+import '../vouchers/voucher_form_dialog.dart';
+
+class ExtractsScreen extends StatefulWidget {
+  const ExtractsScreen({
+    super.key,
+    required this.apiService,
+    this.currentUser,
+  });
+
+  final ApiService apiService;
+  final UserModel? currentUser;
+
+  @override
+  State<ExtractsScreen> createState() => _ExtractsScreenState();
+}
+
+class _ExtractsScreenState extends State<ExtractsScreen> {
+  final TextEditingController _searchController = TextEditingController();
+
+  bool _isLoading = true;
+  String? _errorMessage;
+  String? _statusFilter;
+  List<ContractorExtractModel> _extracts = const [];
+
+  // Reference lists for Create Extract & Pay Extract (VoucherFormDialog)
+  List<ProjectModel> _projects = const [];
+  List<BankAccountModel> _bankAccounts = const [];
+  List<ExpenseCategoryModel> _expenseCategories = const [];
+  List<ContractorModel> _contractors = const [];
+
+  bool get _canCreateExtract => widget.currentUser?.canWriteVouchers ?? false;
+
+  bool get _canPayExtract {
+    final user = widget.currentUser;
+    if (user == null) return false;
+    return user.isAdmin || user.isTreasury;
+  }
+
+  bool _canCancelExtract(ContractorExtractModel ext) {
+    if (!ext.isIssued) return false;
+    final user = widget.currentUser;
+    if (user == null) return false;
+    if (user.isAdmin || user.isTreasury) return true;
+    if (user.isSupervisor && ext.supervisorUserId == user.id) return true;
+    return false;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadInitial();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadInitial() async {
+    await Future.wait([
+      _loadReferenceData(),
+      _loadExtracts(),
+    ]);
+  }
+
+  Future<void> _loadReferenceData() async {
+    try {
+      final results = await Future.wait([
+        widget.apiService.listProjects(),
+        widget.apiService.listBankAccounts(),
+        widget.apiService.listExpenseCategories(),
+        widget.apiService.listContractors(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _projects = results[0] as List<ProjectModel>;
+        _bankAccounts = results[1] as List<BankAccountModel>;
+        _expenseCategories = results[2] as List<ExpenseCategoryModel>;
+        _contractors = results[3] as List<ContractorModel>;
+      });
+    } catch (_) {
+      // Non-fatal: individual lists default to empty
+    }
+  }
+
+  Future<void> _loadExtracts() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+    try {
+      final list = await widget.apiService.listExtracts(
+        status: _statusFilter,
+        q: _searchController.text.trim(),
+      );
+      if (!mounted) return;
+      setState(() {
+        _extracts = list;
+        _isLoading = false;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = e.message;
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = 'تعذر تحميل قائمة المستخلصات: $e';
+        _isLoading = false;
+      });
+    }
+  }
+
+  Future<void> _openCreateDialog() async {
+    if (_contractors.isEmpty) {
+      await _loadReferenceData();
+    }
+    if (!mounted) return;
+    final created = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _CreateExtractDialog(
+        apiService: widget.apiService,
+        contractors: _contractors,
+      ),
+    );
+    if (created == true && mounted) {
+      await _loadExtracts();
+    }
+  }
+
+  Future<void> _openPayVoucherDialog(ContractorExtractModel extract) async {
+    if (_projects.isEmpty || _contractors.isEmpty) {
+      await _loadReferenceData();
+    }
+    if (!mounted) return;
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => VoucherFormDialog(
+        apiService: widget.apiService,
+        initialExtract: extract,
+        projects: _projects,
+        bankAccounts: _bankAccounts,
+        expenseCategories: _expenseCategories,
+        contractors: _contractors,
+        isSupervisor: false,
+      ),
+    );
+    if (saved == true && mounted) {
+      await _loadExtracts();
+    }
+  }
+
+  Future<void> _downloadPdf(ContractorExtractModel extract) async {
+    try {
+      final downloaded = await widget.apiService.downloadExtractPdf(extract.id);
+      WebFileHelper.openPdfBytes(
+        downloaded.bytes,
+        filename: '${extract.extractNo}.pdf',
+      );
+    } on UnsupportedError catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message ?? 'معاينة PDF متاحة على الويب فقط')),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر فتح ملف PDF للمستخلص')),
+      );
+    }
+  }
+
+  Future<void> _confirmCancel(ContractorExtractModel extract) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('إلغاء المستخلص'),
+        content: Text(
+          'هل أنت متأكد من إلغاء المستخلص رقم ${extract.extractNo}؟ لا يمكن التراجع عن الإلغاء.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('تراجع'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppTheme.negativeColor,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('تأكيد الإلغاء'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await widget.apiService.cancelExtract(extract.id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تم إلغاء المستخلص ${extract.extractNo}')),
+      );
+      await _loadExtracts();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+    }
+  }
+
+  Color _statusColor(String status) {
+    switch (status) {
+      case 'issued':
+        return AppTheme.primaryColor;
+      case 'partially_paid':
+        return AppTheme.warningColor;
+      case 'paid':
+        return AppTheme.positiveColor;
+      case 'cancelled':
+        return AppTheme.negativeColor;
+      default:
+        return AppTheme.textSecondary;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        // Top Header + Search + Status Filter Chips
+        Container(
+          color: Colors.white,
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'مستخلصات المقاولين',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'إصدار ومتابعة وصرف مستخلصات الأعمال المعتمدة',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_canCreateExtract)
+                    FilledButton.icon(
+                      onPressed: _openCreateDialog,
+                      icon: const Icon(Icons.add_rounded, size: 19),
+                      label: const Text('إنشاء مستخلص جديد'),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _searchController,
+                      textInputAction: TextInputAction.search,
+                      onSubmitted: (_) => _loadExtracts(),
+                      decoration: InputDecoration(
+                        hintText: 'بحث برقم المستخلص (M-01-...) أو ملخص الأعمال...',
+                        prefixIcon: const Icon(Icons.search_rounded),
+                        suffixIcon: _searchController.text.isNotEmpty
+                            ? IconButton(
+                                tooltip: 'مسح البحث',
+                                onPressed: () {
+                                  _searchController.clear();
+                                  _loadExtracts();
+                                },
+                                icon: const Icon(Icons.clear_rounded, size: 18),
+                              )
+                            : null,
+                        isDense: true,
+                      ),
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed: _loadExtracts,
+                    icon: const Icon(Icons.search_rounded, size: 18),
+                    label: const Text('بحث'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _buildFilterChip(label: 'الكل', value: null),
+                    const SizedBox(width: 8),
+                    _buildFilterChip(label: 'جاهز للصرف', value: 'issued'),
+                    const SizedBox(width: 8),
+                    _buildFilterChip(
+                      label: 'مصروف جزئياً',
+                      value: 'partially_paid',
+                    ),
+                    const SizedBox(width: 8),
+                    _buildFilterChip(label: 'تم الصرف', value: 'paid'),
+                    const SizedBox(width: 8),
+                    _buildFilterChip(label: 'ملغى', value: 'cancelled'),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+
+        // Body
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _loadExtracts,
+            child: _buildBody(),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFilterChip({required String label, required String? value}) {
+    final selected = _statusFilter == value;
+    return FilterChip(
+      label: Text(label),
+      selected: selected,
+      onSelected: (_) {
+        setState(() => _statusFilter = value);
+        _loadExtracts();
+      },
+      selectedColor: AppTheme.primaryColor.withValues(alpha: 0.14),
+      checkmarkColor: AppTheme.primaryColor,
+      labelStyle: TextStyle(
+        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+        color: selected ? AppTheme.primaryColor : AppTheme.textPrimary,
+      ),
+    );
+  }
+
+  Widget _buildBody() {
+    if (_isLoading) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: const [
+          SizedBox(height: 120),
+          LoadingView(message: 'جاري تحميل المستخلصات...'),
+        ],
+      );
+    }
+
+    if (_errorMessage != null) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
+          ErrorBanner(
+            message: _errorMessage!,
+            onRetry: _loadExtracts,
+          ),
+        ],
+      );
+    }
+
+    if (_extracts.isEmpty) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          const SizedBox(height: 80),
+          EmptyState(
+            icon: Icons.assignment_outlined,
+            title: 'لا توجد مستخلصات',
+            subtitle: _statusFilter != null || _searchController.text.isNotEmpty
+                ? 'لا توجد مستخلصات مطابقة لمعايير التصفية الحالية.'
+                : 'لم يتم إصدار أي مستخلصات مقاولين بعد.',
+            action: _canCreateExtract
+                ? FilledButton.icon(
+                    onPressed: _openCreateDialog,
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text('إنشاء مستخلص جديد'),
+                  )
+                : null,
+          ),
+        ],
+      );
+    }
+
+    return ListView.separated(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 90),
+      itemCount: _extracts.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 12),
+      itemBuilder: (context, index) => _buildExtractCard(_extracts[index]),
+    );
+  }
+
+  Widget _buildExtractCard(ContractorExtractModel ext) {
+    final acc = ext.contractorAccount;
+    final contractorName = acc?.contractor?.name ?? 'مقاول #${acc?.contractorId ?? '-'}';
+    final projectLabel = acc?.project != null
+        ? '${acc!.project!.costCenterCode} - ${acc.project!.name}'
+        : 'مشروع #${acc?.projectId ?? '-'}';
+    final categoryName = acc?.expenseCategory?.name;
+    final supervisorName = ext.supervisor?.fullName ?? 'مشرف #${ext.supervisorUserId}';
+    final supervisorCode = ext.supervisor?.supervisorCode;
+    final statusColor = _statusColor(ext.status);
+    final remaining = ext.remainingAmount;
+
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: AppTheme.borderColor),
+      ),
+      color: Colors.white,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Header: extractNo + supervisor badge + status badge
+            Row(
+              children: [
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryColor.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: AppTheme.primaryColor.withValues(alpha: 0.25),
+                    ),
+                  ),
+                  child: Text(
+                    ext.extractNo,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13.5,
+                      color: AppTheme.primaryColor,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: AppTheme.surfaceBg,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: AppTheme.borderColor),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.engineering_outlined,
+                          size: 14,
+                          color: AppTheme.textSecondary,
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            supervisorCode != null && supervisorCode.isNotEmpty
+                                ? '$supervisorName ($supervisorCode)'
+                                : supervisorName,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                StatusBadge(
+                  label: ContractorExtractModel.statusLabel(ext.status),
+                  color: statusColor,
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+
+            // Contractor + Project + Category + Date
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        contractorName,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          Text(
+                            projectLabel,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                          if (categoryName != null && categoryName.isNotEmpty)
+                            Text(
+                              '• $categoryName',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                Text(
+                  ext.extractDate,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+
+            // Work summary
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppTheme.surfaceBg,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    ext.workSummary,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppTheme.textPrimary,
+                      height: 1.4,
+                    ),
+                  ),
+                  if (ext.notes != null && ext.notes!.trim().isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'ملاحظات: ${ext.notes}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            // Amounts strip
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: statusColor.withValues(alpha: 0.05),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: statusColor.withValues(alpha: 0.18),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _AmountColumn(
+                      label: 'قيمة المستخلص',
+                      value: AppFormatters.formatMoney(ext.amount),
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                  Expanded(
+                    child: _AmountColumn(
+                      label: 'المصروف',
+                      value: AppFormatters.formatMoney(ext.paidAmount),
+                      color: AppTheme.positiveColor,
+                    ),
+                  ),
+                  Expanded(
+                    child: _AmountColumn(
+                      label: 'المتبقي للصرف',
+                      value: AppFormatters.formatMoney(remaining),
+                      color: ext.canPay
+                          ? AppTheme.warningColor
+                          : AppTheme.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            // Actions
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.end,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () => _downloadPdf(ext),
+                  icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                  label: const Text('مشاركة / PDF'),
+                ),
+                if (_canCancelExtract(ext))
+                  TextButton.icon(
+                    onPressed: () => _confirmCancel(ext),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppTheme.negativeColor,
+                    ),
+                    icon: const Icon(Icons.cancel_outlined, size: 18),
+                    label: const Text('إلغاء'),
+                  ),
+                if (_canPayExtract && ext.canPay)
+                  FilledButton.icon(
+                    onPressed: () => _openPayVoucherDialog(ext),
+                    icon: const Icon(Icons.payments_outlined, size: 18),
+                    label: const Text('صرف المستخلص'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AmountColumn extends StatelessWidget {
+  const _AmountColumn({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 11,
+            color: AppTheme.textSecondary,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w800,
+            color: color,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CreateExtractDialog extends StatefulWidget {
+  const _CreateExtractDialog({
+    required this.apiService,
+    required this.contractors,
+  });
+
+  final ApiService apiService;
+  final List<ContractorModel> contractors;
+
+  @override
+  State<_CreateExtractDialog> createState() => _CreateExtractDialogState();
+}
+
+class _CreateExtractDialogState extends State<_CreateExtractDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _amountController = TextEditingController();
+  final _workSummaryController = TextEditingController();
+  final _notesController = TextEditingController();
+
+  int? _contractorId;
+  int? _contractorAccountId;
+  String _extractDate = AppFormatters.todayIso();
+
+  bool _loadingAccounts = false;
+  bool _isSaving = false;
+  String? _errorMessage;
+  ContractorDetailModel? _contractorDetail;
+
+  @override
+  void dispose() {
+    _amountController.dispose();
+    _workSummaryController.dispose();
+    _notesController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadContractorAccounts(int contractorId) async {
+    setState(() {
+      _loadingAccounts = true;
+      _contractorAccountId = null;
+      _contractorDetail = null;
+      _errorMessage = null;
+    });
+    try {
+      final detail = await widget.apiService.getContractorDetail(contractorId);
+      if (!mounted) return;
+      setState(() {
+        _contractorDetail = detail;
+        _loadingAccounts = false;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = e.message;
+        _loadingAccounts = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = 'تعذر تحميل حسابات المقاول: $e';
+        _loadingAccounts = false;
+      });
+    }
+  }
+
+  Future<void> _pickDate() async {
+    final initial = AppFormatters.parseIsoDate(_extractDate) ?? DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2035),
+    );
+    if (picked != null) {
+      setState(() => _extractDate = AppFormatters.formatIsoDate(picked));
+    }
+  }
+
+  Future<void> _submit() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (_contractorAccountId == null) {
+      setState(() => _errorMessage = 'يرجى اختيار حساب المشروع للمقاول.');
+      return;
+    }
+    setState(() {
+      _isSaving = true;
+      _errorMessage = null;
+    });
+    try {
+      await widget.apiService.createExtract(
+        contractorAccountId: _contractorAccountId!,
+        amount: _amountController.text.trim(),
+        extractDate: _extractDate,
+        workSummary: _workSummaryController.text.trim(),
+        notes: _notesController.text.trim(),
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = MoneyMath.friendlyErrorMessage(
+          e.code,
+          e.message,
+          details: e.details,
+        );
+        _isSaving = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = 'تعذر إنشاء المستخلص: $e';
+        _isSaving = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accounts = _contractorDetail?.projectAccounts
+            .where((a) => a.status == 'active')
+            .toList() ??
+        const <ContractorAccountStatement>[];
+    final selectedAcc = _contractorAccountId != null
+        ? accounts.where((a) => a.accountId == _contractorAccountId).firstOrNull
+        : null;
+
+    return Dialog(
+      insetPadding: const EdgeInsets.all(16),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.assignment_add,
+                    color: AppTheme.primaryColor,
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'إنشاء مستخلص مقاول جديد',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed:
+                        _isSaving ? null : () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_errorMessage != null) ...[
+                        ErrorBanner(
+                          message: _errorMessage!,
+                          onDismiss: () => setState(() => _errorMessage = null),
+                        ),
+                        const SizedBox(height: 14),
+                      ],
+                      DropdownButtonFormField<int?>(
+                        initialValue: _contractorId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'المقاول *',
+                        ),
+                        items: widget.contractors
+                            .where((c) => c.isActive)
+                            .map(
+                              (c) => DropdownMenuItem<int?>(
+                                value: c.id,
+                                child: Text(
+                                  c.name,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: _isSaving
+                            ? null
+                            : (val) {
+                                setState(() => _contractorId = val);
+                                if (val != null) {
+                                  _loadContractorAccounts(val);
+                                } else {
+                                  setState(() {
+                                    _contractorDetail = null;
+                                    _contractorAccountId = null;
+                                  });
+                                }
+                              },
+                        validator: (val) =>
+                            val == null ? 'يرجى اختيار المقاول' : null,
+                      ),
+                      const SizedBox(height: 12),
+                      if (_loadingAccounts)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 10),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              ),
+                              SizedBox(width: 8),
+                              Text('جاري تحميل عقود المقاول...'),
+                            ],
+                          ),
+                        )
+                      else
+                        DropdownButtonFormField<int?>(
+                          initialValue: accounts.any(
+                                    (a) => a.accountId == _contractorAccountId,
+                                  )
+                              ? _contractorAccountId
+                              : null,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'حساب المشروع / العقد *',
+                          ),
+                          items: accounts
+                              .map(
+                                (a) => DropdownMenuItem<int?>(
+                                  value: a.accountId,
+                                  child: Text(
+                                    '${a.costCenterCode} - ${a.projectName} • ${a.expenseCategoryName ?? a.workDescription} (المتاح: ${AppFormatters.formatMoney(a.availableToPay)})',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: _isSaving || _contractorId == null
+                              ? null
+                              : (val) =>
+                                  setState(() => _contractorAccountId = val),
+                          validator: (val) =>
+                              val == null ? 'يرجى اختيار حساب المشروع' : null,
+                        ),
+                      if (selectedAcc != null) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: AppTheme.primaryColor.withValues(alpha: 0.06),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: AppTheme.primaryColor.withValues(alpha: 0.2),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text(
+                                'المتاح للصرف بالعقد:',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                AppFormatters.formatMoney(
+                                  selectedAcc.availableToPay,
+                                  showCurrency: true,
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppTheme.primaryColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: _amountController,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                decimal: true,
+                              ),
+                              decoration: const InputDecoration(
+                                labelText: 'قيمة المستخلص *',
+                                hintText: '0.00',
+                              ),
+                              validator: (val) {
+                                final v = val?.trim() ?? '';
+                                if (!MoneyMath.isPositive(v)) {
+                                  return 'أدخل مبلغاً موجباً صحيحاً';
+                                }
+                                return null;
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: InkWell(
+                              onTap: _isSaving ? null : _pickDate,
+                              child: InputDecorator(
+                                decoration: const InputDecoration(
+                                  labelText: 'تاريخ المستخلص *',
+                                  suffixIcon: Icon(
+                                    Icons.calendar_today_outlined,
+                                    size: 18,
+                                  ),
+                                ),
+                                child: Text(_extractDate),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _workSummaryController,
+                        maxLines: 3,
+                        decoration: const InputDecoration(
+                          labelText: 'ملخص الأعمال المنجزة *',
+                          hintText: 'وصف الأعمال التي يشملها المستخلص...',
+                        ),
+                        validator: (val) =>
+                            (val == null || val.trim().isEmpty)
+                                ? 'يرجى إدخال ملخص الأعمال'
+                                : null,
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _notesController,
+                        maxLines: 2,
+                        decoration: const InputDecoration(
+                          labelText: 'ملاحظات (اختياري)',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed:
+                        _isSaving ? null : () => Navigator.of(context).pop(false),
+                    child: const Text('إلغاء'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.icon(
+                    onPressed: _isSaving ? null : _submit,
+                    icon: _isSaving
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.check_rounded, size: 18),
+                    label: Text(_isSaving ? 'جاري الحفظ...' : 'إصدار المستخلص'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

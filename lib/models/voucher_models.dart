@@ -13,6 +13,7 @@ class VoucherLineModel {
     required this.amount,
     this.projectId,
     this.contractorAccountId,
+    this.extractId,
     this.expenseCategoryId,
     this.revenueEntryId,
     this.costEntryId,
@@ -28,6 +29,7 @@ class VoucherLineModel {
   final String amount;
   final int? projectId;
   final int? contractorAccountId;
+  final int? extractId;
   final int? expenseCategoryId;
   final int? revenueEntryId;
   final int? costEntryId;
@@ -49,6 +51,7 @@ class VoucherLineModel {
       contractorAccountId: parseNullableInt(
         json['contractor_account_id'] ?? json['contractorAccountId'],
       ),
+      extractId: parseNullableInt(json['extract_id'] ?? json['extractId']),
       expenseCategoryId: parseNullableInt(
         json['expense_category_id'] ?? json['expenseCategoryId'],
       ),
@@ -193,6 +196,7 @@ class VoucherLineInput {
     required this.amount,
     this.projectId,
     this.contractorAccountId,
+    this.extractId,
     this.expenseCategoryId,
     this.revenueEntryId,
     this.costEntryId,
@@ -203,6 +207,7 @@ class VoucherLineInput {
   final String amount;
   final int? projectId;
   final int? contractorAccountId;
+  final int? extractId;
   final int? expenseCategoryId;
   final int? revenueEntryId;
   final int? costEntryId;
@@ -215,6 +220,7 @@ class VoucherLineInput {
       if (projectId != null) 'projectId': projectId,
       if (contractorAccountId != null)
         'contractorAccountId': contractorAccountId,
+      if (extractId != null) 'extractId': extractId,
       if (expenseCategoryId != null) 'expenseCategoryId': expenseCategoryId,
       if (revenueEntryId != null) 'revenueEntryId': revenueEntryId,
       if (costEntryId != null) 'costEntryId': costEntryId,

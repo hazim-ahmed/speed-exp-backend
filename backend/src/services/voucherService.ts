@@ -12,6 +12,7 @@ import {
   CashMovement,
   Cheque,
   ChequeEvent,
+  ContractorExtract,
   ContractorProjectAccount,
   ExpenseCategory,
   Project,
@@ -36,6 +37,7 @@ export interface VoucherLineInput {
   expenseCategoryId?: number | null;
   revenueEntryId?: number | null;
   costEntryId?: number | null;
+  extractId?: number | null;
   relatedLineId?: number | null;
   description?: string | null;
 }
@@ -217,13 +219,14 @@ async function validateAndNormalizeLines(
     let expenseCategoryId = line.expenseCategoryId ?? null;
     const revenueEntryId = line.revenueEntryId ?? null;
     const costEntryId = line.costEntryId ?? null;
+    const extractId = line.extractId ?? null;
     const relatedLineId = line.relatedLineId ?? null;
 
     if (input.purpose === 'custody_funding' || input.purpose === 'custody_return') {
-      if (projectId || contractorAccountId || revenueEntryId || costEntryId) {
+      if (projectId || contractorAccountId || revenueEntryId || costEntryId || extractId) {
         throw AppError.badRequest(
           ErrorCodes.INVALID_LINE_ASSOCIATION,
-          'التحويل الداخلي بين البنك والعهدة لا يرتبط بمشروع أو إيراد أو تكلفة',
+          'التحويل الداخلي بين البنك والعهدة لا يرتبط بمشروع أو إيراد أو تكلفة أو مستخلص',
         );
       }
       normalized.push({
@@ -233,10 +236,18 @@ async function validateAndNormalizeLines(
         expenseCategoryId: null,
         revenueEntryId: null,
         costEntryId: null,
+        extractId: null,
         relatedLineId: null,
         description: line.description ?? null,
       });
       continue;
+    }
+
+    if (extractId && input.purpose !== 'contractor_payment' && input.purpose !== 'correction') {
+      throw AppError.badRequest(
+        ErrorCodes.INVALID_LINE_ASSOCIATION,
+        'لا يمكن ربط المستخلص إلا بسند دفعة مقاول',
+      );
     }
 
     if (input.purpose === 'contractor_payment') {
@@ -264,6 +275,36 @@ async function validateAndNormalizeLines(
         }
       } else {
         expenseCategoryId = account.expense_category_id ?? null;
+      }
+      if (extractId) {
+        const extract = await ContractorExtract.findByPk(extractId, { transaction });
+        if (!extract) {
+          throw AppError.notFound('المستخلص المحدد غير موجود');
+        }
+        if (extract.contractor_account_id !== contractorAccountId) {
+          throw AppError.badRequest(
+            ErrorCodes.INVALID_LINE_ASSOCIATION,
+            'المستخلص المحدد لا ينتمي لحساب المقاول في السطر',
+          );
+        }
+        if (extract.status !== 'issued' && extract.status !== 'partially_paid') {
+          throw AppError.conflict(
+            ErrorCodes.CONFLICT,
+            'لا يمكن الصرف على مستخلص مكتمل الصرف أو ملغى',
+          );
+        }
+        const remaining = toDecimal(extract.amount).minus(toDecimal(extract.paid_amount));
+        if (toDecimal(line.amount).greaterThan(remaining)) {
+          throw AppError.unprocessable(
+            ErrorCodes.EXCEEDS_CONTRACTOR_AVAILABLE_AMOUNT,
+            'مبلغ السطر يتجاوز الرصيد المتبقي للصرف في المستخلص المحدد',
+            {
+              extractId,
+              requestedAmount: line.amount,
+              extractRemaining: formatMoney(remaining),
+            },
+          );
+        }
       }
     } else if (input.purpose === 'direct_expense') {
       if (!projectId) {
@@ -351,6 +392,7 @@ async function validateAndNormalizeLines(
       expenseCategoryId,
       revenueEntryId,
       costEntryId,
+      extractId,
       relatedLineId,
       description: line.description ?? null,
     });
@@ -369,6 +411,7 @@ export async function getVoucherById(voucherId: number, transaction?: Transactio
           { model: Project, as: 'project' },
           { model: ContractorProjectAccount, as: 'contractorAccount' },
           { model: ExpenseCategory, as: 'expenseCategory' },
+          { model: ContractorExtract, as: 'extract', required: false },
         ],
       },
       { model: BankAccount, as: 'bankAccount' },
@@ -478,6 +521,7 @@ export async function createDraftVoucher(actorUserId: number, input: CreateVouch
         expense_category_id: l.expenseCategoryId ?? null,
         revenue_entry_id: l.revenueEntryId ?? null,
         cost_entry_id: l.costEntryId ?? null,
+        extract_id: l.extractId ?? null,
         related_line_id: l.relatedLineId ?? null,
         description: l.description ?? null,
       })),
@@ -572,6 +616,7 @@ export async function updateDraftVoucher(
         expense_category_id: l.expenseCategoryId ?? null,
         revenue_entry_id: l.revenueEntryId ?? null,
         cost_entry_id: l.costEntryId ?? null,
+        extract_id: l.extractId ?? null,
         related_line_id: l.relatedLineId ?? null,
         description: l.description ?? null,
       })),
@@ -761,6 +806,35 @@ async function confirmVoucherInternal(
       transaction,
       lines.map((l) => l.id),
     );
+
+    // Reverse paid_amount on any ContractorExtract linked to the original lines
+    const extractReversalTotals = new Map<number, Decimal>();
+    for (const line of lines) {
+      const origLine = origLineMap.get(line.related_line_id!);
+      const extId = line.extract_id ?? origLine?.extract_id ?? null;
+      if (extId) {
+        const prev = extractReversalTotals.get(extId) ?? new Decimal(0);
+        extractReversalTotals.set(extId, prev.plus(toDecimal(line.amount)));
+      }
+    }
+    const sortedReversalExtracts = Array.from(extractReversalTotals.entries()).sort(([a], [b]) => a - b);
+    for (const [extractId, reversedAmount] of sortedReversalExtracts) {
+      const extract = await ContractorExtract.findByPk(extractId, {
+        transaction,
+        lock: Transaction.LOCK.UPDATE,
+      });
+      if (extract) {
+        const newPaid = Decimal.max(
+          new Decimal(0),
+          toDecimal(extract.paid_amount).minus(reversedAmount),
+        );
+        extract.paid_amount = formatMoney(newPaid);
+        if (extract.status !== 'cancelled') {
+          extract.status = newPaid.greaterThan(0) ? 'partially_paid' : 'issued';
+        }
+        await extract.save({ transaction });
+      }
+    }
   }
 
   // Check contractor available amounts before confirming contractor disbursements
@@ -800,6 +874,66 @@ async function confirmVoucherInternal(
           },
         );
       }
+    }
+
+    // Lock and update any linked ContractorExtracts
+    const extractPayments = new Map<number, { amount: Decimal; accountIds: Set<number> }>();
+    for (const line of lines) {
+      if (line.extract_id) {
+        const entry = extractPayments.get(line.extract_id) ?? {
+          amount: new Decimal(0),
+          accountIds: new Set<number>(),
+        };
+        entry.amount = entry.amount.plus(toDecimal(line.amount));
+        if (line.contractor_account_id) {
+          entry.accountIds.add(line.contractor_account_id);
+        }
+        extractPayments.set(line.extract_id, entry);
+      }
+    }
+
+    const sortedExtractEntries = Array.from(extractPayments.entries()).sort(([a], [b]) => a - b);
+    for (const [extractId, info] of sortedExtractEntries) {
+      const extract = await ContractorExtract.findByPk(extractId, {
+        transaction,
+        lock: Transaction.LOCK.UPDATE,
+      });
+      if (!extract) {
+        throw AppError.notFound('المستخلص المحدد غير موجود');
+      }
+      for (const accId of info.accountIds) {
+        if (extract.contractor_account_id !== accId) {
+          throw AppError.badRequest(
+            ErrorCodes.INVALID_LINE_ASSOCIATION,
+            'المستخلص المحدد لا ينتمي لحساب المقاول في السطر',
+          );
+        }
+      }
+      if (extract.status !== 'issued' && extract.status !== 'partially_paid') {
+        throw AppError.conflict(
+          ErrorCodes.CONFLICT,
+          'لا يمكن الصرف على مستخلص مكتمل الصرف أو ملغى',
+        );
+      }
+      const remaining = toDecimal(extract.amount).minus(toDecimal(extract.paid_amount));
+      if (info.amount.greaterThan(remaining)) {
+        throw AppError.unprocessable(
+          ErrorCodes.EXCEEDS_CONTRACTOR_AVAILABLE_AMOUNT,
+          'مبلغ السطر يتجاوز الرصيد المتبقي للصرف في المستخلص المحدد',
+          {
+            extractId,
+            requestedAmount: formatMoney(info.amount),
+            extractRemaining: formatMoney(remaining),
+          },
+        );
+      }
+
+      const newPaid = toDecimal(extract.paid_amount).plus(info.amount);
+      extract.paid_amount = formatMoney(newPaid);
+      extract.status = newPaid.greaterThanOrEqualTo(toDecimal(extract.amount))
+        ? 'paid'
+        : 'partially_paid';
+      await extract.save({ transaction });
     }
   }
 
@@ -1173,6 +1307,7 @@ export async function correctVoucher(
         expenseCategoryId: origLine.expense_category_id,
         revenueEntryId: origLine.revenue_entry_id,
         costEntryId: origLine.cost_entry_id,
+        extractId: origLine.extract_id,
         relatedLineId: origLine.id,
         description: item.description ?? `تصحيح / استرجاع: ${input.reason}`,
       });
@@ -1219,6 +1354,7 @@ export async function correctVoucher(
         expense_category_id: l.expenseCategoryId ?? null,
         revenue_entry_id: l.revenueEntryId ?? null,
         cost_entry_id: l.costEntryId ?? null,
+        extract_id: l.extractId ?? null,
         related_line_id: l.relatedLineId ?? null,
         description: l.description ?? null,
       })),

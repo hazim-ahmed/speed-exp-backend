@@ -20,7 +20,7 @@ describe('Phase 1: Database Schema, Migrations & Constraints', () => {
 
   it('registers all migrations in sequelize_meta and enforces project cost_center_code uniqueness', async () => {
     const [metaRows] = await sequelize.query('SELECT name FROM sequelize_meta ORDER BY name');
-    expect((metaRows as Array<{ name: string }>).length).toBe(8);
+    expect((metaRows as Array<{ name: string }>).length).toBe(9);
 
     const p1 = await Project.create({
       cost_center_code: '111',

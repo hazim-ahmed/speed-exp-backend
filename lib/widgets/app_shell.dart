@@ -47,6 +47,7 @@ class AppShell extends StatelessWidget {
 
   static const Map<String, String> _secondarySubtitles = {
     'contractors': 'العقود وكشوف الحساب',
+    'extracts': 'إصدار وصرف المستخلصات',
     'banks': 'الأرصدة والتحويلات',
     'cheques': 'المتابعة والتحصيل',
     'project_pnl': 'الأرباح والخسائر',

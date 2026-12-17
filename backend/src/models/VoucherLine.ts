@@ -19,6 +19,7 @@ export class VoucherLine extends Model<
   declare expense_category_id: number | null;
   declare revenue_entry_id: number | null;
   declare cost_entry_id: number | null;
+  declare extract_id: CreationOptional<number | null>;
   declare related_line_id: number | null;
   declare description: string | null;
 }
@@ -34,6 +35,7 @@ export function initVoucherLineModel(sequelize: Sequelize): typeof VoucherLine {
       expense_category_id: { type: DataTypes.INTEGER, allowNull: true },
       revenue_entry_id: { type: DataTypes.INTEGER, allowNull: true },
       cost_entry_id: { type: DataTypes.INTEGER, allowNull: true },
+      extract_id: { type: DataTypes.INTEGER, allowNull: true },
       related_line_id: { type: DataTypes.INTEGER, allowNull: true },
       description: { type: DataTypes.TEXT, allowNull: true },
     },

@@ -14,6 +14,7 @@ class VoucherFormDialog extends StatefulWidget {
     super.key,
     required this.apiService,
     this.existingDraft,
+    this.initialExtract,
     required this.projects,
     required this.bankAccounts,
     required this.expenseCategories,
@@ -23,6 +24,7 @@ class VoucherFormDialog extends StatefulWidget {
 
   final ApiService apiService;
   final VoucherModel? existingDraft;
+  final ContractorExtractModel? initialExtract;
   final List<ProjectModel> projects;
   final List<BankAccountModel> bankAccounts;
   final List<ExpenseCategoryModel> expenseCategories;
@@ -40,6 +42,7 @@ class _DraftLineState {
     this.projectId,
     this.contractorId,
     this.contractorAccountId,
+    this.extractId,
     this.expenseCategoryId,
     this.costEntryId,
     this.revenueEntryId,
@@ -52,6 +55,7 @@ class _DraftLineState {
   int? projectId;
   int? contractorId;
   int? contractorAccountId;
+  int? extractId;
   int? expenseCategoryId;
   int? costEntryId;
   int? revenueEntryId;
@@ -119,6 +123,8 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
   final Map<int, ContractorDetailModel> _contractorDetailsCache = {};
   final Map<int, bool> _loadingContractor = {};
   final Map<int, ContractorAccountStatement> _accountStatementCache = {};
+  final Map<int, List<ContractorExtractModel>> _accountExtractsCache = {};
+  final Map<int, bool> _loadingAccountExtracts = {};
 
   final Map<int, List<ProjectCostEntryModel>> _projectCostsCache = {};
   final Map<int, bool> _loadingProjectCosts = {};
@@ -162,6 +168,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
             projectId: l.projectId,
             contractorId: l.contractorAccount?.contractorId,
             contractorAccountId: l.contractorAccountId,
+            extractId: l.extractId,
             expenseCategoryId: l.expenseCategoryId,
             costEntryId: l.costEntryId,
             revenueEntryId: l.revenueEntryId,
@@ -171,6 +178,30 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       } else {
         _lines.add(_DraftLineState(amount: draft.amount));
       }
+      _hydrateExistingLines();
+    } else if (widget.initialExtract != null) {
+      final ext = widget.initialExtract!;
+      final acc = ext.contractorAccount;
+      _direction = 'disbursement';
+      _purpose = 'contractor_payment';
+      _paymentMethod = 'cash';
+      _voucherDate = AppFormatters.todayIso();
+      _bankExecutionDate = AppFormatters.todayIso();
+      _partyNameController.text = acc?.contractor?.name ?? '';
+      _amountController.text = ext.remainingAmount;
+      _descriptionController.text = 'صرف مستخلص ${ext.extractNo}';
+      _accountExtractsCache[ext.contractorAccountId] = [ext];
+      _lines.add(
+        _DraftLineState(
+          amount: ext.remainingAmount,
+          description: ext.workSummary,
+          projectId: acc?.projectId,
+          contractorId: acc?.contractorId,
+          contractorAccountId: ext.contractorAccountId,
+          extractId: ext.id,
+          expenseCategoryId: acc?.expenseCategoryId,
+        ),
+      );
       _hydrateExistingLines();
     } else {
       _direction = 'disbursement';
@@ -190,11 +221,32 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
         } else if (line.contractorAccountId != null) {
           await _loadStatementForAccount(line.contractorAccountId!, line);
         }
+        if (line.contractorAccountId != null) {
+          await _ensureAccountExtracts(line.contractorAccountId!);
+        }
       } else if (_purpose == 'direct_expense' && line.projectId != null) {
         await _ensureProjectCosts(line.projectId!);
       } else if (_purpose == 'client_receipt' && line.projectId != null) {
         await _ensureProjectRevenues(line.projectId!);
       }
+    }
+  }
+
+  Future<void> _ensureAccountExtracts(int accountId) async {
+    if (_loadingAccountExtracts[accountId] == true) return;
+    setState(() => _loadingAccountExtracts[accountId] = true);
+    try {
+      final list = await widget.apiService.listExtracts(
+        contractorAccountId: accountId,
+      );
+      if (!mounted) return;
+      setState(() {
+        _accountExtractsCache[accountId] = list;
+        _loadingAccountExtracts[accountId] = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadingAccountExtracts[accountId] = false);
     }
   }
 
@@ -336,6 +388,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
     for (final line in _lines) {
       line.contractorId = null;
       line.contractorAccountId = null;
+      line.extractId = null;
       line.expenseCategoryId = null;
       line.costEntryId = null;
       line.revenueEntryId = null;
@@ -509,6 +562,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
               : l.projectId,
           contractorAccountId:
               _purpose == 'contractor_payment' ? l.contractorAccountId : null,
+          extractId: _purpose == 'contractor_payment' ? l.extractId : null,
           expenseCategoryId: (_purpose == 'direct_expense' ||
                   _purpose == 'contractor_payment' ||
                   _purpose == 'other')
@@ -671,6 +725,43 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                           onDismiss: () => setState(() => _errorMessage = null),
                         ),
                         const SizedBox(height: 16),
+                      ],
+                      if (widget.initialExtract != null) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppTheme.primaryColor.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color:
+                                  AppTheme.primaryColor.withValues(alpha: 0.25),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.receipt_long_rounded,
+                                size: 18,
+                                color: AppTheme.primaryColor,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'صرف مرتبط بالمستخلص ${widget.initialExtract!.extractNo} • المتبقي: ${AppFormatters.formatMoney(widget.initialExtract!.remainingAmount, showCurrency: true)}',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppTheme.primaryColor,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
                       ],
 
                       // Row 1: Direction, Purpose, Payment Method, Date
@@ -1319,6 +1410,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                               setState(() {
                                 line.contractorId = cId;
                                 line.contractorAccountId = null;
+                                line.extractId = null;
                                 line.projectId = null;
                                 if (cId != null &&
                                     _partyNameController.text.trim().isEmpty) {
@@ -1388,6 +1480,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                                         .firstOrNull;
                                     setState(() {
                                       line.contractorAccountId = accId;
+                                      line.extractId = null;
                                       line.projectId = acc?.projectId;
                                       line.expenseCategoryId =
                                           acc?.expenseCategoryId;
@@ -1396,6 +1489,9 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                                             acc;
                                       }
                                     });
+                                    if (accId != null) {
+                                      _ensureAccountExtracts(accId);
+                                    }
                                   },
                           ),
                   ),
@@ -1431,8 +1527,124 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                           : (v) => setState(() => line.expenseCategoryId = v),
                     ),
                   ),
+                  if (line.contractorAccountId != null)
+                    SizedBox(
+                      width: 280,
+                      child: _loadingAccountExtracts[line.contractorAccountId!] ==
+                              true
+                          ? const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 12),
+                              child: Row(
+                                children: [
+                                  SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  ),
+                                  SizedBox(width: 8),
+                                  Text('جاري تحميل المستخلصات...'),
+                                ],
+                              ),
+                            )
+                          : Builder(
+                              builder: (context) {
+                                final allExtracts = _accountExtractsCache[
+                                        line.contractorAccountId!] ??
+                                    const <ContractorExtractModel>[];
+                                final availableExtracts = allExtracts
+                                    .where(
+                                      (e) => e.canPay || e.id == line.extractId,
+                                    )
+                                    .toList();
+                                final hasMatch = availableExtracts.any(
+                                  (e) => e.id == line.extractId,
+                                );
+                                return DropdownButtonFormField<int?>(
+                                  initialValue:
+                                      hasMatch ? line.extractId : null,
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(
+                                    labelText: 'ربط بمستخلص (اختياري)',
+                                  ),
+                                  items: [
+                                    const DropdownMenuItem<int?>(
+                                      value: null,
+                                      child: Text('بدون ربط بمستخلص'),
+                                    ),
+                                    ...availableExtracts.map(
+                                      (ext) => DropdownMenuItem<int?>(
+                                        value: ext.id,
+                                        child: Text(
+                                          '${ext.extractNo} • المتبقي: ${AppFormatters.formatMoney(ext.remainingAmount)}',
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                  onChanged: _isSaving
+                                      ? null
+                                      : (extId) {
+                                          final selected = availableExtracts
+                                              .where((e) => e.id == extId)
+                                              .firstOrNull;
+                                          setState(() {
+                                            line.extractId = extId;
+                                            if (selected != null &&
+                                                line.amountController.text
+                                                    .trim()
+                                                    .isEmpty) {
+                                              line.amountController.text =
+                                                  selected.remainingAmount;
+                                              _syncAmountFromLines();
+                                            }
+                                          });
+                                        },
+                                );
+                              },
+                            ),
+                    ),
                 ],
               ),
+              if (line.extractId != null) ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Builder(
+                    builder: (context) {
+                      final ext = (_accountExtractsCache[
+                                  line.contractorAccountId ?? -1] ??
+                              const <ContractorExtractModel>[])
+                          .where((e) => e.id == line.extractId)
+                          .firstOrNull;
+                      final label = ext != null
+                          ? 'مرتبط بالمستخلص ${ext.extractNo}'
+                          : 'مرتبط بمستخلص #${line.extractId}';
+                      return Chip(
+                        avatar: const Icon(
+                          Icons.receipt_long_rounded,
+                          size: 16,
+                          color: AppTheme.primaryColor,
+                        ),
+                        label: Text(
+                          label,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.primaryColor,
+                          ),
+                        ),
+                        backgroundColor:
+                            AppTheme.primaryColor.withValues(alpha: 0.08),
+                        side: BorderSide(
+                          color: AppTheme.primaryColor.withValues(alpha: 0.25),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
               if (selectedStatement != null) ...[
                 const SizedBox(height: 10),
                 ContractorAccountSummaryCard(

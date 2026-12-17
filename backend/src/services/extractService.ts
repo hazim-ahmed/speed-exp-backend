@@ -1,0 +1,300 @@
+import Decimal from 'decimal.js';
+import { Op, QueryTypes, Transaction } from 'sequelize';
+import { sequelize } from '../config/database';
+import { AppError } from '../errors/AppError';
+import { ErrorCodes } from '../errors/errorCodes';
+import {
+  AuditEvent,
+  Contractor,
+  ContractorExtract,
+  ContractorProjectAccount,
+  ExpenseCategory,
+  ExtractStatus,
+  Project,
+  User,
+  Voucher,
+  VoucherLine,
+} from '../models';
+import { formatMoney, toDecimal } from '../utils/decimal';
+import { computeContractorAccountStatement } from './contractorService';
+
+export interface CreateExtractInput {
+  contractorAccountId: number;
+  amount: string;
+  extractDate: string;
+  workSummary: string;
+  notes?: string | null;
+}
+
+export interface ListExtractsFilters {
+  status?: ExtractStatus;
+  contractorAccountId?: number;
+  projectId?: number;
+  supervisorUserId?: number;
+  q?: string;
+}
+
+export interface ActorContext {
+  id: number;
+  role: string;
+}
+
+async function generateExtractNumber(
+  actorUserId: number,
+  transaction: Transaction,
+): Promise<string> {
+  const user = await User.findByPk(actorUserId, { transaction });
+  const supervisorCode = user?.supervisor_code || String(actorUserId % 100).padStart(2, '0');
+  const prefix = `EXT-${supervisorCode}`;
+
+  const rows = (await sequelize.query(
+    `
+    INSERT INTO voucher_sequences (prefix, year, last_seq)
+    VALUES (:prefix, 0, 1001)
+    ON CONFLICT (prefix, year)
+    DO UPDATE SET last_seq = GREATEST(voucher_sequences.last_seq + 1, 1001)
+    RETURNING last_seq;
+    `,
+    {
+      replacements: { prefix },
+      type: QueryTypes.SELECT,
+      transaction,
+    },
+  )) as Array<{ last_seq: number }>;
+
+  const serial = String(rows[0].last_seq).padStart(4, '0');
+  return `M-${supervisorCode}-${serial}`;
+}
+
+export async function getExtractById(
+  extractId: number,
+  transaction?: Transaction,
+  actor?: ActorContext,
+) {
+  const extract = await ContractorExtract.findByPk(extractId, {
+    include: [
+      {
+        model: User,
+        as: 'supervisor',
+        attributes: ['id', 'full_name', 'supervisor_code'],
+      },
+      {
+        model: ContractorProjectAccount,
+        as: 'contractorAccount',
+        include: [
+          { model: Contractor, as: 'contractor' },
+          { model: Project, as: 'project' },
+          { model: ExpenseCategory, as: 'expenseCategory', required: false },
+        ],
+      },
+      {
+        model: VoucherLine,
+        as: 'voucherLines',
+        required: false,
+        include: [
+          {
+            model: Voucher,
+            as: 'voucher',
+            attributes: ['id', 'voucher_no', 'voucher_date', 'status', 'payment_method', 'amount'],
+          },
+        ],
+      },
+    ],
+    transaction,
+  });
+
+  if (!extract) {
+    throw AppError.notFound('المستخلص غير موجود');
+  }
+
+  if (actor?.role === 'supervisor' && extract.supervisor_user_id !== actor.id) {
+    throw AppError.forbidden('لا يمكنك الوصول إلى مستخلص لمشرف آخر');
+  }
+
+  return extract;
+}
+
+export async function createExtract(actorUserId: number, input: CreateExtractInput) {
+  return sequelize.transaction(async (transaction) => {
+    const account = await ContractorProjectAccount.findByPk(input.contractorAccountId, {
+      transaction,
+      lock: Transaction.LOCK.UPDATE,
+    });
+    if (!account) {
+      throw AppError.notFound('حساب المقاول في المشروع غير موجود');
+    }
+
+    const statement = await computeContractorAccountStatement(input.contractorAccountId, {
+      transaction,
+    });
+    const availableToPay = toDecimal(statement.availableToPay);
+
+    const openExtracts = await ContractorExtract.findAll({
+      where: {
+        contractor_account_id: input.contractorAccountId,
+        status: { [Op.in]: ['issued', 'partially_paid'] },
+      },
+      transaction,
+      lock: Transaction.LOCK.UPDATE,
+    });
+
+    let unpaidExtractsTotal = new Decimal(0);
+    for (const ext of openExtracts) {
+      const rem = toDecimal(ext.amount).minus(toDecimal(ext.paid_amount));
+      if (rem.greaterThan(0)) {
+        unpaidExtractsTotal = unpaidExtractsTotal.plus(rem);
+      }
+    }
+
+    const availableForNewExtract = Decimal.max(
+      new Decimal(0),
+      availableToPay.minus(unpaidExtractsTotal),
+    );
+    const requested = toDecimal(input.amount);
+
+    if (requested.greaterThan(availableForNewExtract)) {
+      throw AppError.unprocessable(
+        ErrorCodes.EXCEEDS_CONTRACTOR_AVAILABLE_AMOUNT,
+        'مبلغ المستخلص يتجاوز الرصيد المتاح للصرف على حساب المقاول بعد احتساب المستخلصات المفتوحة',
+        {
+          contractorAccountId: input.contractorAccountId,
+          requestedAmount: formatMoney(requested),
+          availableToPay: statement.availableToPay,
+          unpaidExtractsTotal: formatMoney(unpaidExtractsTotal),
+          availableForNewExtract: formatMoney(availableForNewExtract),
+        },
+      );
+    }
+
+    const extractNo = await generateExtractNumber(actorUserId, transaction);
+
+    const extract = await ContractorExtract.create(
+      {
+        extract_no: extractNo,
+        contractor_account_id: input.contractorAccountId,
+        supervisor_user_id: actorUserId,
+        extract_date: input.extractDate,
+        amount: input.amount,
+        paid_amount: '0.00',
+        work_summary: input.workSummary,
+        notes: input.notes ?? null,
+        status: 'issued',
+      },
+      { transaction },
+    );
+
+    await AuditEvent.create(
+      {
+        entity_type: 'contractor_extract',
+        entity_id: extract.id,
+        action: 'created',
+        actor_user_id: actorUserId,
+        metadata: {
+          extractNo,
+          contractorAccountId: input.contractorAccountId,
+          amount: input.amount,
+        },
+      },
+      { transaction },
+    );
+
+    return getExtractById(extract.id, transaction);
+  });
+}
+
+export async function listExtracts(filters: ListExtractsFilters, actor: ActorContext) {
+  const where: Record<string, unknown> = {};
+
+  if (actor.role === 'supervisor') {
+    where.supervisor_user_id = actor.id;
+  } else if (filters.supervisorUserId) {
+    where.supervisor_user_id = filters.supervisorUserId;
+  }
+
+  if (filters.status) {
+    where.status = filters.status;
+  }
+  if (filters.contractorAccountId) {
+    where.contractor_account_id = filters.contractorAccountId;
+  }
+  if (filters.q) {
+    where[Op.or as unknown as string] = [
+      { extract_no: { [Op.iLike]: `%${filters.q}%` } },
+      { work_summary: { [Op.iLike]: `%${filters.q}%` } },
+    ];
+  }
+
+  return ContractorExtract.findAll({
+    where,
+    include: [
+      {
+        model: User,
+        as: 'supervisor',
+        attributes: ['id', 'full_name', 'supervisor_code'],
+      },
+      {
+        model: ContractorProjectAccount,
+        as: 'contractorAccount',
+        required: Boolean(filters.projectId),
+        where: filters.projectId ? { project_id: filters.projectId } : undefined,
+        include: [
+          { model: Contractor, as: 'contractor' },
+          { model: Project, as: 'project' },
+          { model: ExpenseCategory, as: 'expenseCategory', required: false },
+        ],
+      },
+    ],
+    order: [
+      ['extract_date', 'DESC'],
+      ['id', 'DESC'],
+    ],
+  });
+}
+
+export async function cancelExtract(
+  extractId: number,
+  actor: ActorContext,
+  reason?: string,
+) {
+  return sequelize.transaction(async (transaction) => {
+    const extract = await ContractorExtract.findByPk(extractId, {
+      transaction,
+      lock: Transaction.LOCK.UPDATE,
+    });
+    if (!extract) {
+      throw AppError.notFound('المستخلص غير موجود');
+    }
+
+    if (actor.role === 'supervisor' && extract.supervisor_user_id !== actor.id) {
+      throw AppError.forbidden('يمكن للمشرف إلغاء مستخلصاته فقط');
+    }
+
+    if (extract.status === 'cancelled') {
+      throw AppError.conflict(ErrorCodes.CONFLICT, 'المستخلص ملغى بالفعل');
+    }
+
+    if (toDecimal(extract.paid_amount).greaterThan(0)) {
+      throw AppError.conflict(
+        ErrorCodes.CONFLICT,
+        'لا يمكن إلغاء مستخلص تم صرف جزء منه أو كله',
+      );
+    }
+
+    extract.status = 'cancelled';
+    await extract.save({ transaction });
+
+    await AuditEvent.create(
+      {
+        entity_type: 'contractor_extract',
+        entity_id: extract.id,
+        action: 'cancelled',
+        actor_user_id: actor.id,
+        reason: reason ?? null,
+        metadata: { extractNo: extract.extract_no },
+      },
+      { transaction },
+    );
+
+    return getExtractById(extract.id, transaction);
+  });
+}

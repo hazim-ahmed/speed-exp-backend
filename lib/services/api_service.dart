@@ -805,4 +805,63 @@ class ApiService {
       },
     );
   }
+
+  // ===========================================================================
+  // Contractor Extracts (المستخلصات)
+  // ===========================================================================
+
+  Future<List<ContractorExtractModel>> listExtracts({
+    String? status,
+    int? contractorAccountId,
+    int? projectId,
+    int? supervisorUserId,
+    String? q,
+  }) async {
+    final res = await client.get(
+      '/extracts',
+      queryParameters: {
+        if (status != null && status.isNotEmpty) 'status': status,
+        'contractorAccountId': ?contractorAccountId,
+        'projectId': ?projectId,
+        'supervisorUserId': ?supervisorUserId,
+        if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
+      },
+    );
+    return asJsonList(res['data'])
+        .map(ContractorExtractModel.fromJson)
+        .toList();
+  }
+
+  Future<ContractorExtractModel> createExtract({
+    required int contractorAccountId,
+    required String amount,
+    required String extractDate,
+    required String workSummary,
+    String? notes,
+  }) async {
+    final res = await client.post(
+      '/extracts',
+      body: {
+        'contractorAccountId': contractorAccountId,
+        'amount': amount.trim(),
+        'extractDate': extractDate.trim(),
+        'workSummary': workSummary.trim(),
+        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+      },
+    );
+    return ContractorExtractModel.fromJson(
+      asJsonMap(res['data']) ?? const {},
+    );
+  }
+
+  Future<ContractorExtractModel> cancelExtract(int extractId) async {
+    final res = await client.post('/extracts/$extractId/cancel');
+    return ContractorExtractModel.fromJson(
+      asJsonMap(res['data']) ?? const {},
+    );
+  }
+
+  Future<DownloadedFile> downloadExtractPdf(int extractId) {
+    return client.downloadBytes('/extracts/$extractId/pdf');
+  }
 }

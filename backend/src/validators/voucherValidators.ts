@@ -8,6 +8,7 @@ export const voucherLineInputSchema = z.object({
   expenseCategoryId: z.number().int().positive().optional().nullable(),
   revenueEntryId: z.number().int().positive().optional().nullable(),
   costEntryId: z.number().int().positive().optional().nullable(),
+  extractId: z.number().int().positive().optional().nullable(),
   relatedLineId: z.number().int().positive().optional().nullable(),
   description: z.string().trim().optional().nullable(),
 });

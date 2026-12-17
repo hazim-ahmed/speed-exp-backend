@@ -7,7 +7,11 @@ import { ErrorCodes } from '../errors/errorCodes';
 import {
   AuditEvent,
   Cheque,
+  Contractor,
   ContractorAccountAdjustment,
+  ContractorExtract,
+  ContractorProjectAccount,
+  ExpenseCategory,
   Project,
   User,
   Voucher,
@@ -16,6 +20,7 @@ import {
 import { resolveChromiumPath } from '../utils/chromium';
 import { tafqeetSar } from '../utils/tafqeet';
 import { computeContractorAccountStatement, ContractorAccountStatement } from './contractorService';
+import { ActorContext, getExtractById } from './extractService';
 
 function escapeHtml(value: string): string {
   return value
@@ -667,6 +672,333 @@ export async function renderContractorStatementPdf(
       500,
       ErrorCodes.PDF_GENERATION_FAILED,
       'تعذر توليد ملف PDF لكشف حساب المقاول',
+    );
+  }
+}
+
+function extractStatusLabelAr(status: string): string {
+  const labels: Record<string, string> = {
+    issued: 'جاهز للصرف',
+    partially_paid: 'مصروف جزئياً',
+    paid: 'تم الصرف',
+    cancelled: 'ملغى',
+  };
+  return labels[status] ?? status;
+}
+
+export function buildExtractHtml(extract: ContractorExtract): string {
+  const hydrated = extract as ContractorExtract & {
+    supervisor?: User | null;
+    contractorAccount?: ContractorProjectAccount & {
+      contractor?: Contractor | null;
+      project?: Project | null;
+      expenseCategory?: ExpenseCategory | null;
+    };
+    voucherLines?: Array<VoucherLine & { voucher?: Voucher | null }>;
+  };
+
+  const contractorName = hydrated.contractorAccount?.contractor?.name ?? '—';
+  const project = hydrated.contractorAccount?.project;
+  const projectLabel = project
+    ? `${escapeHtml(project.cost_center_code)} - ${escapeHtml(project.name)}`
+    : '—';
+  const categoryName = hydrated.contractorAccount?.expenseCategory?.name ?? '—';
+  const supervisorLabel = hydrated.supervisor
+    ? `${escapeHtml(hydrated.supervisor.full_name)}${
+        hydrated.supervisor.supervisor_code
+          ? ` (${escapeHtml(hydrated.supervisor.supervisor_code)})`
+          : ''
+      }`
+    : '—';
+
+  const amountNum = Number(extract.amount);
+  const paidNum = Number(extract.paid_amount ?? 0);
+  const remainingNum = Math.max(0, amountNum - paidNum);
+  const amountWords = tafqeetSar(extract.amount);
+
+  const voucherRows = (hydrated.voucherLines ?? [])
+    .filter((l) => l.voucher && l.voucher.status === 'confirmed')
+    .map(
+      (l, idx) => `
+      <tr>
+        <td>${idx + 1}</td>
+        <td>${escapeHtml(l.voucher?.voucher_no ?? `#${l.voucher_id}`)}</td>
+        <td>${escapeHtml(l.voucher?.voucher_date ?? '')}</td>
+        <td>${escapeHtml(l.description || '—')}</td>
+        <td class="num">${formatNumberWithCommas(l.amount)} ريال</td>
+      </tr>`,
+    )
+    .join('');
+
+  return `<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    @page { size: A4; margin: 12mm 10mm; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: "Tahoma", "Arial", "DejaVu Sans", sans-serif;
+      color: #102a43;
+      direction: rtl;
+      font-size: 12px;
+      line-height: 1.5;
+      margin: 0;
+    }
+    .frame {
+      border: 1.5px solid #0f4c5c;
+      border-radius: 6px;
+      padding: 16px 18px;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 2px solid #0f4c5c;
+      padding-bottom: 10px;
+      margin-bottom: 14px;
+    }
+    .company { font-size: 17px; font-weight: bold; color: #0f4c5c; }
+    .doc-title {
+      font-size: 15px;
+      font-weight: bold;
+      background: #0f4c5c;
+      color: #ffffff;
+      padding: 5px 16px;
+      border-radius: 4px;
+    }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      background: #f4f7f9;
+      border: 1px solid #d9e2ec;
+      border-radius: 5px;
+      padding: 10px 12px;
+      margin-bottom: 14px;
+    }
+    .meta-item label { display: block; font-size: 10.5px; color: #52606d; }
+    .meta-item strong { font-size: 12.5px; color: #102a43; }
+    .info-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .info-box {
+      border: 1px solid #d9e2ec;
+      border-radius: 5px;
+      padding: 8px 12px;
+    }
+    .info-box label { display: block; font-size: 10.5px; color: #52606d; }
+    .info-box strong { font-size: 12.5px; color: #102a43; }
+    .amount-box {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #eef6f7;
+      border: 1px solid #0f4c5c;
+      border-radius: 5px;
+      padding: 10px 14px;
+      margin-bottom: 14px;
+      gap: 12px;
+    }
+    .amount-words { flex: 1; }
+    .amount-numeric {
+      font-size: 16px;
+      font-weight: bold;
+      color: #0f4c5c;
+      direction: ltr;
+      white-space: nowrap;
+      border: 1px dashed #0f4c5c;
+      background: #ffffff;
+      padding: 5px 12px;
+      border-radius: 4px;
+    }
+    .section-title {
+      font-size: 13px;
+      font-weight: bold;
+      color: #0f4c5c;
+      margin: 12px 0 6px;
+    }
+    .work-box {
+      border: 1px solid #bcccdc;
+      background: #fafcfe;
+      border-radius: 5px;
+      padding: 10px 12px;
+      white-space: pre-wrap;
+      margin-bottom: 12px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 14px;
+      font-size: 11.5px;
+    }
+    th, td {
+      border: 1px solid #bcccdc;
+      padding: 6px 8px;
+      text-align: right;
+    }
+    th { background: #f0f4f8; font-weight: bold; }
+    td.num { text-align: left; direction: ltr; font-weight: bold; white-space: nowrap; }
+    .signatures {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin-top: 28px;
+      padding-top: 10px;
+      break-inside: avoid;
+    }
+    .sig-box {
+      border-top: 1px solid #486581;
+      padding-top: 6px;
+      text-align: center;
+    }
+    .sig-title { font-weight: bold; color: #243b53; font-size: 12px; }
+    .sig-sub { font-size: 10.5px; color: #627d98; margin-top: 20px; }
+    .footer {
+      margin-top: 14px;
+      font-size: 10px;
+      color: #627d98;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <div class="header">
+      <div class="company">${escapeHtml(config.companyName)}</div>
+      <div class="doc-title">شهادة مستخلص مقاول</div>
+    </div>
+
+    <div class="meta-grid">
+      <div class="meta-item">
+        <label>رقم المستخلص</label>
+        <strong>${escapeHtml(extract.extract_no)}</strong>
+      </div>
+      <div class="meta-item">
+        <label>تاريخ المستخلص</label>
+        <strong>${escapeHtml(extract.extract_date)}</strong>
+      </div>
+      <div class="meta-item">
+        <label>المشرف المُصدر</label>
+        <strong>${supervisorLabel}</strong>
+      </div>
+      <div class="meta-item">
+        <label>الحالة</label>
+        <strong>${escapeHtml(extractStatusLabelAr(extract.status))}</strong>
+      </div>
+    </div>
+
+    <div class="info-grid">
+      <div class="info-box">
+        <label>المقاول</label>
+        <strong>${escapeHtml(contractorName)}</strong>
+      </div>
+      <div class="info-box">
+        <label>المشروع / مركز التكلفة</label>
+        <strong>${projectLabel}</strong>
+      </div>
+      <div class="info-box">
+        <label>بند المصروف</label>
+        <strong>${escapeHtml(categoryName)}</strong>
+      </div>
+      <div class="info-box">
+        <label>رقم حساب المقاول</label>
+        <strong>#${extract.contractor_account_id}</strong>
+      </div>
+    </div>
+
+    <div class="amount-box">
+      <div class="amount-words">
+        <strong>قيمة المستخلص كتابةً:</strong>
+        <span>${escapeHtml(amountWords)}</span>
+      </div>
+      <div class="amount-numeric">${formatNumberWithCommas(extract.amount)} SAR</div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>إجمالي المستخلص</th>
+          <th>المصروف حتى الآن</th>
+          <th>المتبقي للصرف</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="num">${formatNumberWithCommas(extract.amount)} ريال</td>
+          <td class="num">${formatNumberWithCommas(paidNum.toFixed(2))} ريال</td>
+          <td class="num">${formatNumberWithCommas(remainingNum.toFixed(2))} ريال</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="section-title">بيان الأعمال المنجزة</div>
+    <div class="work-box">${escapeHtml(extract.work_summary)}</div>
+
+    ${
+      extract.notes
+        ? `<div class="section-title">ملاحظات</div><div class="work-box">${escapeHtml(extract.notes)}</div>`
+        : ''
+    }
+
+    ${
+      voucherRows
+        ? `<div class="section-title">سندات الصرف المرتبطة</div>
+           <table>
+             <thead>
+               <tr><th>#</th><th>رقم السند</th><th>التاريخ</th><th>البيان</th><th>المبلغ</th></tr>
+             </thead>
+             <tbody>${voucherRows}</tbody>
+           </table>`
+        : ''
+    }
+
+    <div class="signatures">
+      <div class="sig-box">
+        <div class="sig-title">المشرف المُصدر</div>
+        <div class="sig-sub">${supervisorLabel}</div>
+      </div>
+      <div class="sig-box">
+        <div class="sig-title">المقاول</div>
+        <div class="sig-sub">${escapeHtml(contractorName)}</div>
+      </div>
+      <div class="sig-box">
+        <div class="sig-title">اعتماد الصرف / المحاسب العام</div>
+        <div class="sig-sub">الاسم والتوقيع</div>
+      </div>
+    </div>
+
+    <div class="footer">${escapeHtml(config.companyName)} — مستند صادر آليًا</div>
+  </div>
+</body>
+</html>`;
+}
+
+export async function renderExtractPdf(
+  extractId: number,
+  actor?: ActorContext,
+): Promise<{ pdfBuffer: Buffer; extractNo: string }> {
+  const extract = await getExtractById(extractId, undefined, actor);
+  const html = buildExtractHtml(extract);
+  try {
+    const pdfBuffer = await renderHtmlToPdf(html, {
+      format: 'A4',
+      printBackground: true,
+      margin: { top: '12mm', right: '10mm', bottom: '12mm', left: '10mm' },
+    });
+    return {
+      pdfBuffer,
+      extractNo: extract.extract_no,
+    };
+  } catch (err) {
+    logger.error({ err, extractId }, 'Extract PDF generation failed');
+    throw new AppError(
+      500,
+      ErrorCodes.PDF_GENERATION_FAILED,
+      'تعذر توليد ملف PDF للمستخلص',
     );
   }
 }

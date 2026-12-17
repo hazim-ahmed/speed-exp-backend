@@ -12,6 +12,7 @@ import 'features/banks/banks_screen.dart';
 import 'features/cheques/cheques_screen.dart';
 import 'features/contractors/contractors_screen.dart';
 import 'features/custody/custody_screen.dart';
+import 'features/extracts/extracts_screen.dart';
 import 'features/journal/daily_journal_screen.dart';
 import 'features/projects/projects_screen.dart';
 import 'features/reports/executive_overview_screen.dart';
@@ -63,6 +64,7 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
       '/custody',
       '/projects',
       '/contractors',
+      '/extracts',
       '/banks',
       '/cheques',
       '/reports',
@@ -111,6 +113,16 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
         icon: Icons.engineering_outlined,
         selectedIcon: Icons.engineering_rounded,
         builder: (_) => ContractorsScreen(apiService: _apiService),
+      ),
+      AppDestination(
+        id: 'extracts',
+        label: 'المستخلصات',
+        icon: Icons.assignment_outlined,
+        selectedIcon: Icons.assignment_rounded,
+        builder: (_) => ExtractsScreen(
+          apiService: _apiService,
+          currentUser: _authController.currentUser,
+        ),
       ),
       AppDestination(
         id: 'banks',
