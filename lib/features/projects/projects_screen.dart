@@ -10,9 +10,11 @@ class ProjectsScreen extends StatefulWidget {
   const ProjectsScreen({
     super.key,
     required this.apiService,
+    this.currentUser,
   });
 
   final ApiService apiService;
+  final UserModel? currentUser;
 
   @override
   State<ProjectsScreen> createState() => _ProjectsScreenState();
@@ -20,6 +22,9 @@ class ProjectsScreen extends StatefulWidget {
 
 class _ProjectsScreenState extends State<ProjectsScreen>
     with SingleTickerProviderStateMixin {
+  bool get _isReadOnly =>
+      widget.currentUser?.isBoardMember == true ||
+      widget.currentUser?.isSupervisor == true;
   late final TabController _mainTabController;
   final TextEditingController _searchController = TextEditingController();
 
@@ -429,14 +434,16 @@ class _ProjectsScreenState extends State<ProjectsScreen>
                 label: const Text('تحديث'),
               ),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: FilledButton.icon(
-                onPressed: _onCreateProject,
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('مشروع جديد'),
+            if (!_isReadOnly) ...[
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: _onCreateProject,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('مشروع جديد'),
+                ),
               ),
-            ),
+            ],
           ],
         ),
         const SizedBox(height: 12),
@@ -452,11 +459,13 @@ class _ProjectsScreenState extends State<ProjectsScreen>
             title: 'لا توجد مشاريع مطابقة',
             subtitle: 'أنشئ مشروعًا جديدًا لبدء إثبات الإيرادات والتكاليف.',
             icon: Icons.apartment_outlined,
-            action: FilledButton.icon(
-              onPressed: _onCreateProject,
-              icon: const Icon(Icons.add),
-              label: const Text('إنشاء مشروع'),
-            ),
+            action: _isReadOnly
+                ? null
+                : FilledButton.icon(
+                    onPressed: _onCreateProject,
+                    icon: const Icon(Icons.add),
+                    label: const Text('إنشاء مشروع'),
+                  ),
           )
         else if (scrollable)
           Expanded(
@@ -541,11 +550,12 @@ class _ProjectsScreenState extends State<ProjectsScreen>
                 ],
               ),
             ),
-            IconButton(
-              tooltip: 'تعديل المشروع',
-              icon: const Icon(Icons.edit_outlined, size: 19),
-              onPressed: () => _onEditProject(project),
-            ),
+            if (!_isReadOnly)
+              IconButton(
+                tooltip: 'تعديل المشروع',
+                icon: const Icon(Icons.edit_outlined, size: 19),
+                onPressed: () => _onEditProject(project),
+              ),
           ],
         ),
       ),
@@ -591,32 +601,33 @@ class _ProjectsScreenState extends State<ProjectsScreen>
               onSelectionChanged: (s) =>
                   setState(() => _detailTabIndex = s.first),
             ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                if (_detailTabIndex == 0)
-                  FilledButton.icon(
-                    onPressed: _onAddRevenue,
-                    icon: const Icon(Icons.add, size: 18),
-                    label: const Text('إثبات إيراد جديد'),
-                  )
-                else ...[
-                  OutlinedButton.icon(
-                    onPressed: () =>
-                        _onAddCost(initialCostType: 'direct_expense'),
-                    icon: const Icon(Icons.add, size: 18),
-                    label: const Text('إثبات مصروف مباشر'),
-                  ),
-                  FilledButton.icon(
-                    onPressed: () =>
-                        _onAddCost(initialCostType: 'contractor_work'),
-                    icon: const Icon(Icons.engineering_outlined, size: 18),
-                    label: const Text('إثبات عمل مقاول منفذ'),
-                  ),
+            if (!_isReadOnly)
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (_detailTabIndex == 0)
+                    FilledButton.icon(
+                      onPressed: _onAddRevenue,
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('إثبات إيراد جديد'),
+                    )
+                  else ...[
+                    OutlinedButton.icon(
+                      onPressed: () =>
+                          _onAddCost(initialCostType: 'direct_expense'),
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('إثبات مصروف مباشر'),
+                    ),
+                    FilledButton.icon(
+                      onPressed: () =>
+                          _onAddCost(initialCostType: 'contractor_work'),
+                      icon: const Icon(Icons.engineering_outlined, size: 18),
+                      label: const Text('إثبات عمل مقاول منفذ'),
+                    ),
+                  ],
                 ],
-              ],
-            ),
+              ),
           ],
         ),
         const SizedBox(height: 14),
@@ -648,11 +659,12 @@ class _ProjectsScreenState extends State<ProjectsScreen>
             onPressed: () => _loadProjectDetail(project),
             icon: const Icon(Icons.refresh, size: 20),
           ),
-          IconButton(
-            tooltip: 'تعديل المشروع',
-            onPressed: () => _onEditProject(project),
-            icon: const Icon(Icons.edit_outlined, size: 20),
-          ),
+          if (!_isReadOnly)
+            IconButton(
+              tooltip: 'تعديل المشروع',
+              onPressed: () => _onEditProject(project),
+              icon: const Icon(Icons.edit_outlined, size: 20),
+            ),
         ],
       ),
       child: scrollable
@@ -670,11 +682,13 @@ class _ProjectsScreenState extends State<ProjectsScreen>
         title: 'لا توجد إيرادات مثبتة لهذا المشروع بعد',
         subtitle: 'قم بإثبات مستخلصات أو فواتير العملاء للمشروع.',
         icon: Icons.monetization_on_outlined,
-        action: FilledButton.icon(
-          onPressed: _onAddRevenue,
-          icon: const Icon(Icons.add),
-          label: const Text('إثبات إيراد'),
-        ),
+        action: _isReadOnly
+            ? null
+            : FilledButton.icon(
+                onPressed: _onAddRevenue,
+                icon: const Icon(Icons.add),
+                label: const Text('إثبات إيراد'),
+              ),
       );
     }
 
@@ -730,21 +744,25 @@ class _ProjectsScreenState extends State<ProjectsScreen>
         title: 'لا توجد تكاليف مثبتة لهذا المشروع بعد',
         subtitle: 'يمكنك إثبات مصروف مباشر أو قيمة عمل مقاول منفذ.',
         icon: Icons.receipt_long_outlined,
-        action: Wrap(
-          spacing: 8,
-          children: [
-            OutlinedButton.icon(
-              onPressed: () => _onAddCost(initialCostType: 'direct_expense'),
-              icon: const Icon(Icons.add),
-              label: const Text('مصروف مباشر'),
-            ),
-            FilledButton.icon(
-              onPressed: () => _onAddCost(initialCostType: 'contractor_work'),
-              icon: const Icon(Icons.engineering_outlined),
-              label: const Text('عمل مقاول منفذ'),
-            ),
-          ],
-        ),
+        action: _isReadOnly
+            ? null
+            : Wrap(
+                spacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () =>
+                        _onAddCost(initialCostType: 'direct_expense'),
+                    icon: const Icon(Icons.add),
+                    label: const Text('مصروف مباشر'),
+                  ),
+                  FilledButton.icon(
+                    onPressed: () =>
+                        _onAddCost(initialCostType: 'contractor_work'),
+                    icon: const Icon(Icons.engineering_outlined),
+                    label: const Text('عمل مقاول منفذ'),
+                  ),
+                ],
+              ),
       );
     }
 
@@ -842,12 +860,14 @@ class _ProjectsScreenState extends State<ProjectsScreen>
               onPressed: _loadCategories,
               icon: const Icon(Icons.refresh),
             ),
-            const SizedBox(width: 8),
-            FilledButton.icon(
-              onPressed: () => _onCreateOrEditCategory(),
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('بند مصروف جديد'),
-            ),
+            if (!_isReadOnly) ...[
+              const SizedBox(width: 8),
+              FilledButton.icon(
+                onPressed: () => _onCreateOrEditCategory(),
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('بند مصروف جديد'),
+              ),
+            ],
           ],
         ),
         child: _categoriesError != null
@@ -863,21 +883,25 @@ class _ProjectsScreenState extends State<ProjectsScreen>
                         subtitle:
                             'أضف بنودًا مثل: مواد بناء، نقل، إيجار معدات، عمالة يومية.',
                         icon: Icons.category_outlined,
-                        action: FilledButton.icon(
-                          onPressed: () => _onCreateOrEditCategory(),
-                          icon: const Icon(Icons.add),
-                          label: const Text('إضافة بند مصروف'),
-                        ),
+                        action: _isReadOnly
+                            ? null
+                            : FilledButton.icon(
+                                onPressed: () => _onCreateOrEditCategory(),
+                                icon: const Icon(Icons.add),
+                                label: const Text('إضافة بند مصروف'),
+                              ),
                       )
                     : SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         child: DataTable(
-                          columns: const [
-                            DataColumn(label: Text('#')),
-                            DataColumn(label: Text('اسم البند')),
-                            DataColumn(label: Text('الحالة')),
-                            DataColumn(label: Text('تفعيل / تعطيل')),
-                            DataColumn(label: Text('إجراءات')),
+                          columns: [
+                            const DataColumn(label: Text('#')),
+                            const DataColumn(label: Text('اسم البند')),
+                            const DataColumn(label: Text('الحالة')),
+                            if (!_isReadOnly) ...[
+                              const DataColumn(label: Text('تفعيل / تعطيل')),
+                              const DataColumn(label: Text('إجراءات')),
+                            ],
                           ],
                           rows: _categories.map((cat) {
                             final busy = _togglingCategoryIds.contains(cat.id);
@@ -893,25 +917,30 @@ class _ProjectsScreenState extends State<ProjectsScreen>
                                   ),
                                 ),
                                 DataCell(StatusBadge.activeFlag(cat.isActive)),
-                                DataCell(
-                                  Switch(
-                                    value: cat.isActive,
-                                    onChanged: busy
-                                        ? null
-                                        : (v) => _onToggleCategory(cat, v),
+                                if (!_isReadOnly) ...[
+                                  DataCell(
+                                    Switch(
+                                      value: cat.isActive,
+                                      onChanged: busy
+                                          ? null
+                                          : (v) => _onToggleCategory(cat, v),
+                                    ),
                                   ),
-                                ),
-                                DataCell(
-                                  TextButton.icon(
-                                    onPressed: busy
-                                        ? null
-                                        : () => _onCreateOrEditCategory(
-                                              existing: cat,
-                                            ),
-                                    icon: const Icon(Icons.edit_outlined, size: 17),
-                                    label: const Text('تعديل الاسم'),
+                                  DataCell(
+                                    TextButton.icon(
+                                      onPressed: busy
+                                          ? null
+                                          : () => _onCreateOrEditCategory(
+                                                existing: cat,
+                                              ),
+                                      icon: const Icon(
+                                        Icons.edit_outlined,
+                                        size: 17,
+                                      ),
+                                      label: const Text('تعديل الاسم'),
+                                    ),
                                   ),
-                                ),
+                                ],
                               ],
                             );
                           }).toList(),

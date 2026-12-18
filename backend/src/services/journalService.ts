@@ -32,19 +32,28 @@ export async function getDailyJournal(userId: number, filters: DailyJournalFilte
   const toDate = filters.date || filters.toDate || fromDate;
 
   // Cash custody summary for the date window
-  const custody = await CashCustody.findOne({ where: { holder_user_id: userId } });
+  const personalCustody = await CashCustody.findOne({ where: { holder_user_id: userId } });
+  const custodies = personalCustody ? [personalCustody] : await CashCustody.findAll();
+
   let openingCashBalance = new Decimal(0);
   let cashReceiptsTotal = new Decimal(0);
   let cashDisbursementsTotal = new Decimal(0);
   let closingCashBalance = new Decimal(0);
 
-  if (custody) {
-    openingCashBalance = await computeCustodyBalance(custody.id, {
-      strictlyBeforeDate: fromDate,
-    });
+  if (custodies.length > 0) {
+    const custodyIds = custodies.map((c) => c.id);
+    const openingBalances = await Promise.all(
+      custodyIds.map((custodyId) =>
+        computeCustodyBalance(custodyId, { strictlyBeforeDate: fromDate }),
+      ),
+    );
+    for (const bal of openingBalances) {
+      openingCashBalance = openingCashBalance.plus(bal);
+    }
+
     const periodMovements = await CashMovement.findAll({
       where: {
-        custody_id: custody.id,
+        custody_id: { [Op.in]: custodyIds },
         effective_date: { [Op.between]: [fromDate, toDate] },
       },
     });

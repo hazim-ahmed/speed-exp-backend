@@ -19,6 +19,7 @@ import 'features/reports/executive_overview_screen.dart';
 import 'features/reports/project_pnl_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'features/vouchers/vouchers_screen.dart';
+import 'models/auth_models.dart';
 import 'services/api_service.dart';
 import 'widgets/app_shell.dart';
 import 'widgets/loading_view.dart';
@@ -105,14 +106,20 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
         label: 'المشاريع',
         icon: Icons.apartment_outlined,
         selectedIcon: Icons.apartment_rounded,
-        builder: (_) => ProjectsScreen(apiService: _apiService),
+        builder: (_) => ProjectsScreen(
+          apiService: _apiService,
+          currentUser: _authController.currentUser,
+        ),
       ),
       AppDestination(
         id: 'contractors',
         label: 'المقاولون',
         icon: Icons.engineering_outlined,
         selectedIcon: Icons.engineering_rounded,
-        builder: (_) => ContractorsScreen(apiService: _apiService),
+        builder: (_) => ContractorsScreen(
+          apiService: _apiService,
+          currentUser: _authController.currentUser,
+        ),
       ),
       AppDestination(
         id: 'extracts',
@@ -129,14 +136,20 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
         label: 'الحسابات البنكية',
         icon: Icons.account_balance_outlined,
         selectedIcon: Icons.account_balance_rounded,
-        builder: (_) => BanksScreen(apiService: _apiService),
+        builder: (_) => BanksScreen(
+          apiService: _apiService,
+          currentUser: _authController.currentUser,
+        ),
       ),
       AppDestination(
         id: 'cheques',
         label: 'الشيكات',
         icon: Icons.payments_outlined,
         selectedIcon: Icons.payments_rounded,
-        builder: (_) => ChequesScreen(apiService: _apiService),
+        builder: (_) => ChequesScreen(
+          apiService: _apiService,
+          currentUser: _authController.currentUser,
+        ),
       ),
       AppDestination(
         id: 'project_pnl',
@@ -165,7 +178,7 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
     ];
 
     _router = GoRouter(
-      initialLocation: '/journal',
+      initialLocation: _defaultLandingPath(widget.initialSession?.user),
       refreshListenable: _authController,
       redirect: (context, state) {
         if (_authController.isInitializing) return null;
@@ -175,8 +188,12 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
         if (!isLoggedIn) {
           return path == '/login' ? null : '/login';
         }
+        final user = _authController.currentUser;
         if (path == '/login' || path == '/') {
-          return '/journal';
+          return _defaultLandingPath(user);
+        }
+        if (user?.isSupervisor == true && _isSupervisorBlockedPath(path)) {
+          return '/vouchers';
         }
         return null;
       },
@@ -235,6 +252,28 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
     );
 
     _authController.initialize();
+  }
+
+  static const List<String> _supervisorBlockedPaths = [
+    '/journal',
+    '/banks',
+    '/cheques',
+    '/reports',
+    '/executive-overview',
+    '/projects',
+    '/contractors',
+  ];
+
+  String _defaultLandingPath(UserModel? user) {
+    if (user?.isSupervisor == true) return '/vouchers';
+    if (user?.isBoardMember == true) return '/executive-overview';
+    return '/journal';
+  }
+
+  bool _isSupervisorBlockedPath(String path) {
+    return _supervisorBlockedPaths.any(
+      (blocked) => path == blocked || path.startsWith('$blocked/'),
+    );
   }
 
   @override

@@ -10,15 +10,20 @@ class BanksScreen extends StatefulWidget {
   const BanksScreen({
     super.key,
     required this.apiService,
+    this.currentUser,
   });
 
   final ApiService apiService;
+  final UserModel? currentUser;
 
   @override
   State<BanksScreen> createState() => _BanksScreenState();
 }
 
 class _BanksScreenState extends State<BanksScreen> {
+  bool get _isReadOnly =>
+      widget.currentUser?.isBoardMember == true ||
+      widget.currentUser?.isSupervisor == true;
   bool _loadingAccounts = true;
   String? _accountsError;
   List<BankAccountModel> _accounts = const [];
@@ -172,11 +177,12 @@ class _BanksScreenState extends State<BanksScreen> {
                   icon: const Icon(Icons.refresh, size: 18),
                   label: const Text('تحديث'),
                 ),
-                FilledButton.icon(
-                  onPressed: _onCreateBankAccount,
-                  icon: const Icon(Icons.add, size: 18),
-                  label: const Text('حساب بنكي جديد'),
-                ),
+                if (!_isReadOnly)
+                  FilledButton.icon(
+                    onPressed: _onCreateBankAccount,
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('حساب بنكي جديد'),
+                  ),
               ],
             ),
             child: _accountsError != null
@@ -192,11 +198,13 @@ class _BanksScreenState extends State<BanksScreen> {
                             subtitle:
                                 'أضف حسابًا بنكيًا لتسجيل التحويلات والشيكات وكشوف الحساب.',
                             icon: Icons.account_balance_outlined,
-                            action: FilledButton.icon(
-                              onPressed: _onCreateBankAccount,
-                              icon: const Icon(Icons.add),
-                              label: const Text('إضافة حساب بنكي'),
-                            ),
+                            action: _isReadOnly
+                                ? null
+                                : FilledButton.icon(
+                                    onPressed: _onCreateBankAccount,
+                                    icon: const Icon(Icons.add),
+                                    label: const Text('إضافة حساب بنكي'),
+                                  ),
                           )
                         : Wrap(
                             spacing: 12,

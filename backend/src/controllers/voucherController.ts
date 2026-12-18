@@ -12,6 +12,7 @@ export async function updateDraftVoucher(req: Request, res: Response): Promise<v
     Number(req.params.id),
     req.user!.id,
     req.body,
+    req.user!.role,
   );
   res.json({ success: true, data: voucher });
 }
@@ -21,6 +22,7 @@ export async function cancelDraftVoucher(req: Request, res: Response): Promise<v
     Number(req.params.id),
     req.user!.id,
     req.body?.reason,
+    req.user!.role,
   );
   res.json({ success: true, data: voucher });
 }
@@ -30,6 +32,7 @@ export async function confirmVoucher(req: Request, res: Response): Promise<void>
     Number(req.params.id),
     req.user!.id,
     req.body,
+    req.user!.role,
   );
   res.json({ success: true, data: result.voucher, idempotent: result.idempotent });
 }
@@ -44,20 +47,31 @@ export async function correctVoucher(req: Request, res: Response): Promise<void>
 }
 
 export async function getVoucher(req: Request, res: Response): Promise<void> {
-  const voucher = await voucherService.getVoucherById(Number(req.params.id));
+  const voucher = await voucherService.getVoucherById(Number(req.params.id), undefined, {
+    id: req.user!.id,
+    role: req.user!.role,
+  });
   res.json({ success: true, data: voucher });
 }
 
 export async function listVouchers(req: Request, res: Response): Promise<void> {
   const q = ((req as Request & { validatedQuery?: Record<string, unknown> }).validatedQuery ??
     req.query) as Parameters<typeof voucherService.listVouchers>[0];
-  const vouchers = await voucherService.listVouchers(q);
+  const vouchers = await voucherService.listVouchers(q, {
+    id: req.user!.id,
+    role: req.user!.role,
+  });
   res.json({ success: true, data: vouchers });
 }
 
 export async function printCashVoucherPdf(req: Request, res: Response): Promise<void> {
+  const voucherId = Number(req.params.id);
+  await voucherService.getVoucherById(voucherId, undefined, {
+    id: req.user!.id,
+    role: req.user!.role,
+  });
   const { pdfBuffer, voucherNo } = await pdfService.renderCashVoucherPdf(
-    Number(req.params.id),
+    voucherId,
     req.user!.id,
   );
   res.setHeader('Content-Type', 'application/pdf');

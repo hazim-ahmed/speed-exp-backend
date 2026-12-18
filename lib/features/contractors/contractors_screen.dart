@@ -10,15 +10,20 @@ class ContractorsScreen extends StatefulWidget {
   const ContractorsScreen({
     super.key,
     required this.apiService,
+    this.currentUser,
   });
 
   final ApiService apiService;
+  final UserModel? currentUser;
 
   @override
   State<ContractorsScreen> createState() => _ContractorsScreenState();
 }
 
 class _ContractorsScreenState extends State<ContractorsScreen> {
+  bool get _isReadOnly =>
+      widget.currentUser?.isBoardMember == true ||
+      widget.currentUser?.isSupervisor == true;
   final TextEditingController _searchController = TextEditingController();
 
   bool _loadingList = true;
@@ -284,14 +289,16 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
                 label: const Text('تحديث'),
               ),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: FilledButton.icon(
-                onPressed: _onCreateContractor,
-                icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
-                label: const Text('مقاول جديد'),
+            if (!_isReadOnly) ...[
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: _onCreateContractor,
+                  icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
+                  label: const Text('مقاول جديد'),
+                ),
               ),
-            ),
+            ],
           ],
         ),
         const SizedBox(height: 12),
@@ -307,11 +314,13 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
             title: 'لا يوجد مقاولون',
             subtitle: 'أضف مقاولًا جديدًا لفتح حسابات مشاريع له.',
             icon: Icons.engineering_outlined,
-            action: FilledButton.icon(
-              onPressed: _onCreateContractor,
-              icon: const Icon(Icons.add),
-              label: const Text('إضافة مقاول'),
-            ),
+            action: _isReadOnly
+                ? null
+                : FilledButton.icon(
+                    onPressed: _onCreateContractor,
+                    icon: const Icon(Icons.add),
+                    label: const Text('إضافة مقاول'),
+                  ),
           )
         else if (scrollable)
           Expanded(
@@ -451,22 +460,24 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
               'مرجع: ${contractor.referenceNo}',
             'عدد حسابات المشاريع: ${detail.projectAccounts.length}',
           ].join(' • '),
-          trailing: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton.icon(
-                onPressed: () => _onEditContractor(contractor),
-                icon: const Icon(Icons.edit_outlined, size: 17),
-                label: const Text('تعديل البيانات'),
-              ),
-              FilledButton.icon(
-                onPressed: _onOpenProjectAccount,
-                icon: const Icon(Icons.add_business_outlined, size: 18),
-                label: const Text('فتح حساب مشروع جديد'),
-              ),
-            ],
-          ),
+          trailing: _isReadOnly
+              ? null
+              : Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () => _onEditContractor(contractor),
+                      icon: const Icon(Icons.edit_outlined, size: 17),
+                      label: const Text('تعديل البيانات'),
+                    ),
+                    FilledButton.icon(
+                      onPressed: _onOpenProjectAccount,
+                      icon: const Icon(Icons.add_business_outlined, size: 18),
+                      label: const Text('فتح حساب مشروع جديد'),
+                    ),
+                  ],
+                ),
           child: Wrap(
             spacing: 12,
             runSpacing: 12,
@@ -518,11 +529,13 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
                   title: 'لا توجد حسابات مشاريع مفتوحة لهذا المقاول',
                   subtitle: 'افتح حسابًا للمقاول على مشروع لتسجيل الاتفاق والدفعات.',
                   icon: Icons.assignment_outlined,
-                  action: FilledButton.icon(
-                    onPressed: _onOpenProjectAccount,
-                    icon: const Icon(Icons.add),
-                    label: const Text('فتح حساب مشروع'),
-                  ),
+                  action: _isReadOnly
+                      ? null
+                      : FilledButton.icon(
+                          onPressed: _onOpenProjectAccount,
+                          icon: const Icon(Icons.add),
+                          label: const Text('فتح حساب مشروع'),
+                        ),
                 )
               : Column(
                   children: [
@@ -651,11 +664,12 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  OutlinedButton.icon(
-                    onPressed: () => _onAddAdjustment(acc),
-                    icon: const Icon(Icons.tune_rounded, size: 17),
-                    label: const Text('تعديل الاتفاق'),
-                  ),
+                  if (!_isReadOnly)
+                    OutlinedButton.icon(
+                      onPressed: () => _onAddAdjustment(acc),
+                      icon: const Icon(Icons.tune_rounded, size: 17),
+                      label: const Text('تعديل الاتفاق'),
+                    ),
                   FilledButton.tonalIcon(
                     onPressed: () => showContractorAccountStatementDialog(
                       context,

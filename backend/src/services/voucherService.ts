@@ -401,7 +401,16 @@ async function validateAndNormalizeLines(
   return normalized;
 }
 
-export async function getVoucherById(voucherId: number, transaction?: Transaction) {
+export interface VoucherActorContext {
+  id: number;
+  role: string;
+}
+
+export async function getVoucherById(
+  voucherId: number,
+  transaction?: Transaction,
+  actor?: VoucherActorContext,
+) {
   const voucher = await Voucher.findByPk(voucherId, {
     include: [
       {
@@ -431,6 +440,9 @@ export async function getVoucherById(voucherId: number, transaction?: Transactio
 
   if (!voucher) {
     throw AppError.notFound('السند غير موجود');
+  }
+  if (actor?.role === 'supervisor' && voucher.created_by !== actor.id) {
+    throw AppError.forbidden('لا يمكنك الوصول إلى سندات مستخدم آخر');
   }
   return voucher;
 }
@@ -546,6 +558,7 @@ export async function updateDraftVoucher(
   voucherId: number,
   actorUserId: number,
   input: CreateVoucherInput,
+  actorRole?: string,
 ) {
   return sequelize.transaction(async (transaction) => {
     const voucher = await Voucher.findByPk(voucherId, {
@@ -554,6 +567,9 @@ export async function updateDraftVoucher(
     });
     if (!voucher) {
       throw AppError.notFound('السند غير موجود');
+    }
+    if (actorRole === 'supervisor' && voucher.created_by !== actorUserId) {
+      throw AppError.forbidden('لا يمكنك الوصول إلى سندات مستخدم آخر');
     }
     if (voucher.status !== 'draft') {
       throw AppError.conflict(
@@ -637,7 +653,12 @@ export async function updateDraftVoucher(
   });
 }
 
-export async function cancelDraftVoucher(voucherId: number, actorUserId: number, reason?: string) {
+export async function cancelDraftVoucher(
+  voucherId: number,
+  actorUserId: number,
+  reason?: string,
+  actorRole?: string,
+) {
   return sequelize.transaction(async (transaction) => {
     const voucher = await Voucher.findByPk(voucherId, {
       transaction,
@@ -645,6 +666,9 @@ export async function cancelDraftVoucher(voucherId: number, actorUserId: number,
     });
     if (!voucher) {
       throw AppError.notFound('السند غير موجود');
+    }
+    if (actorRole === 'supervisor' && voucher.created_by !== actorUserId) {
+      throw AppError.forbidden('لا يمكنك الوصول إلى سندات مستخدم آخر');
     }
     if (voucher.status !== 'draft') {
       throw AppError.conflict(
@@ -675,6 +699,7 @@ async function confirmVoucherInternal(
   actorUserId: number,
   confirmInput: ConfirmVoucherInput | undefined,
   transaction: Transaction,
+  actorRole?: string,
 ): Promise<{ voucher: Voucher; idempotent: boolean }> {
   const voucher = await Voucher.findByPk(voucherId, {
     transaction,
@@ -682,6 +707,9 @@ async function confirmVoucherInternal(
   });
   if (!voucher) {
     throw AppError.notFound('السند غير موجود');
+  }
+  if (actorRole === 'supervisor' && voucher.created_by !== actorUserId) {
+    throw AppError.forbidden('لا يمكنك الوصول إلى سندات مستخدم آخر');
   }
 
   // Idempotent retry protection
@@ -1222,9 +1250,10 @@ export async function confirmVoucher(
   voucherId: number,
   actorUserId: number,
   confirmInput?: ConfirmVoucherInput,
+  actorRole?: string,
 ) {
   const result = await sequelize.transaction(async (transaction) => {
-    return confirmVoucherInternal(voucherId, actorUserId, confirmInput, transaction);
+    return confirmVoucherInternal(voucherId, actorUserId, confirmInput, transaction, actorRole);
   });
   await redisCache.invalidateAllAccounting();
   return result;
@@ -1391,19 +1420,25 @@ export async function correctVoucher(
   });
 }
 
-export async function listVouchers(filters: {
-  status?: VoucherStatus;
-  direction?: VoucherDirection;
-  purpose?: VoucherPurpose;
-  paymentMethod?: PaymentMethod;
-  projectId?: number;
-  contractorId?: number;
-  bankAccountId?: number;
-  fromDate?: string;
-  toDate?: string;
-  q?: string;
-}) {
+export async function listVouchers(
+  filters: {
+    status?: VoucherStatus;
+    direction?: VoucherDirection;
+    purpose?: VoucherPurpose;
+    paymentMethod?: PaymentMethod;
+    projectId?: number;
+    contractorId?: number;
+    bankAccountId?: number;
+    fromDate?: string;
+    toDate?: string;
+    q?: string;
+  },
+  actor?: VoucherActorContext,
+) {
   const where: Record<string | symbol, unknown> = {};
+  if (actor?.role === 'supervisor') {
+    where.created_by = actor.id;
+  }
   if (filters.status) where.status = filters.status;
   if (filters.direction) where.direction = filters.direction;
   if (filters.purpose) where.purpose = filters.purpose;

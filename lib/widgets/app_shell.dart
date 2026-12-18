@@ -45,6 +45,28 @@ class AppShell extends StatelessWidget {
 
   static const int _primaryNavCount = 4;
 
+  static const Set<String> _supervisorAllowedDestinationIds = {
+    'vouchers',
+    'custody',
+    'extracts',
+    'settings',
+  };
+
+  List<int> _visibleDestinationIndices() {
+    if (!currentUser.isSupervisor) {
+      return List<int>.generate(destinations.length, (i) => i);
+    }
+    final filtered = <int>[];
+    for (var i = 0; i < destinations.length; i++) {
+      if (_supervisorAllowedDestinationIds.contains(destinations[i].id)) {
+        filtered.add(i);
+      }
+    }
+    return filtered.isNotEmpty
+        ? filtered
+        : List<int>.generate(destinations.length, (i) => i);
+  }
+
   static const Map<String, String> _secondarySubtitles = {
     'contractors': 'العقود وكشوف الحساب',
     'extracts': 'إصدار وصرف المستخلصات',
@@ -55,11 +77,13 @@ class AppShell extends StatelessWidget {
     'settings': 'الحساب وكلمة المرور',
   };
 
-  void _showMoreHub(BuildContext context) {
-    final secondaryIndices = List<int>.generate(
-      (destinations.length - _primaryNavCount).clamp(0, destinations.length),
-      (i) => i + _primaryNavCount,
-    );
+  void _showMoreHub(
+    BuildContext context,
+    List<int> visibleIndices,
+  ) {
+    final secondaryIndices = visibleIndices.length > _primaryNavCount
+        ? visibleIndices.sublist(_primaryNavCount)
+        : const <int>[];
 
     showModalBottomSheet<void>(
       context: context,
@@ -259,8 +283,11 @@ class AppShell extends StatelessWidget {
     );
   }
 
-  List<NotchedNavItem> _buildMobileNavItems() {
-    final primary = destinations.take(_primaryNavCount).map((d) {
+  List<NotchedNavItem> _buildMobileNavItems(
+    List<AppDestination> visibleDestinations,
+    bool hasMoreHub,
+  ) {
+    final primary = visibleDestinations.take(_primaryNavCount).map((d) {
       final shortLabel = switch (d.id) {
         'custody' => 'العهدة',
         _ => d.label,
@@ -272,13 +299,15 @@ class AppShell extends StatelessWidget {
       );
     }).toList();
 
-    primary.add(
-      const NotchedNavItem(
-        label: 'المزيد',
-        icon: Icons.grid_view_outlined,
-        selectedIcon: Icons.grid_view_rounded,
-      ),
-    );
+    if (hasMoreHub) {
+      primary.add(
+        const NotchedNavItem(
+          label: 'المزيد',
+          icon: Icons.grid_view_outlined,
+          selectedIcon: Icons.grid_view_rounded,
+        ),
+      );
+    }
     return primary;
   }
 
@@ -287,9 +316,18 @@ class AppShell extends StatelessWidget {
     final width = MediaQuery.sizeOf(context).width;
     final isDesktop = width >= desktopBreakpoint;
     final isExtended = width >= extendedRailBreakpoint;
-    final current = destinations[selectedIndex];
-    final mobileNavIndex =
-        selectedIndex < _primaryNavCount ? selectedIndex : _primaryNavCount;
+    final visibleIndices = _visibleDestinationIndices();
+    final visibleDestinations = [
+      for (final i in visibleIndices) destinations[i],
+    ];
+    final rawVisibleSelected = visibleIndices.indexOf(selectedIndex);
+    final visibleSelectedIndex =
+        rawVisibleSelected >= 0 ? rawVisibleSelected : 0;
+    final current = visibleDestinations[visibleSelectedIndex];
+    final hasMoreHub = visibleDestinations.length > _primaryNavCount;
+    final mobileNavIndex = !hasMoreHub || visibleSelectedIndex < _primaryNavCount
+        ? visibleSelectedIndex
+        : _primaryNavCount;
 
     return Scaffold(
       appBar: AppBar(
@@ -363,10 +401,10 @@ class AppShell extends StatelessWidget {
                 ],
               ),
             )
-          else
+          else if (hasMoreHub)
             IconButton(
               tooltip: 'الأقسام والمزيد',
-              onPressed: () => _showMoreHub(context),
+              onPressed: () => _showMoreHub(context, visibleIndices),
               icon: const Icon(Icons.grid_view_rounded),
             ),
           IconButton(
@@ -380,13 +418,13 @@ class AppShell extends StatelessWidget {
       bottomNavigationBar: isDesktop
           ? null
           : AnimatedNotchedNavBar(
-              items: _buildMobileNavItems(),
+              items: _buildMobileNavItems(visibleDestinations, hasMoreHub),
               selectedIndex: mobileNavIndex,
               onTap: (idx) {
-                if (idx < _primaryNavCount) {
-                  onSelect(idx);
+                if (!hasMoreHub || idx < _primaryNavCount) {
+                  onSelect(visibleIndices[idx]);
                 } else {
-                  _showMoreHub(context);
+                  _showMoreHub(context, visibleIndices);
                 }
               },
             ),
@@ -396,8 +434,8 @@ class AppShell extends StatelessWidget {
             NavigationRail(
               extended: isExtended,
               minExtendedWidth: 220,
-              selectedIndex: selectedIndex,
-              onDestinationSelected: onSelect,
+              selectedIndex: visibleSelectedIndex,
+              onDestinationSelected: (idx) => onSelect(visibleIndices[idx]),
               labelType: isExtended
                   ? NavigationRailLabelType.none
                   : NavigationRailLabelType.all,
@@ -433,7 +471,7 @@ class AppShell extends StatelessWidget {
                   ],
                 ),
               ),
-              destinations: destinations
+              destinations: visibleDestinations
                   .map(
                     (d) => NavigationRailDestination(
                       icon: Icon(d.icon),

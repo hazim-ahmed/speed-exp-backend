@@ -10,15 +10,20 @@ class ChequesScreen extends StatefulWidget {
   const ChequesScreen({
     super.key,
     required this.apiService,
+    this.currentUser,
   });
 
   final ApiService apiService;
+  final UserModel? currentUser;
 
   @override
   State<ChequesScreen> createState() => _ChequesScreenState();
 }
 
 class _ChequesScreenState extends State<ChequesScreen> {
+  bool get _isReadOnly =>
+      widget.currentUser?.isBoardMember == true ||
+      widget.currentUser?.isSupervisor == true;
   String _statusFilter = '';
   int? _bankAccountIdFilter;
   String? _fromDueDate;
@@ -368,16 +373,17 @@ class _ChequesScreenState extends State<ChequesScreen> {
                             child: DataTable(
                               dataRowMinHeight: 54,
                               dataRowMaxHeight: 68,
-                              columns: const [
-                                DataColumn(label: Text('رقم الشيك')),
-                                DataColumn(label: Text('البنك')),
-                                DataColumn(label: Text('المستفيد / السند')),
-                                DataColumn(label: Text('المبلغ')),
-                                DataColumn(label: Text('الإصدار')),
-                                DataColumn(label: Text('الاستحقاق')),
-                                DataColumn(label: Text('الحالة')),
-                                DataColumn(label: Text('إجراءات الحالة')),
-                                DataColumn(label: Text('التفاصيل')),
+                              columns: [
+                                const DataColumn(label: Text('رقم الشيك')),
+                                const DataColumn(label: Text('البنك')),
+                                const DataColumn(label: Text('المستفيد / السند')),
+                                const DataColumn(label: Text('المبلغ')),
+                                const DataColumn(label: Text('الإصدار')),
+                                const DataColumn(label: Text('الاستحقاق')),
+                                const DataColumn(label: Text('الحالة')),
+                                if (!_isReadOnly)
+                                  const DataColumn(label: Text('إجراءات الحالة')),
+                                const DataColumn(label: Text('التفاصيل')),
                               ],
                               rows: _cheques.map(_buildChequeRow).toList(),
                             ),
@@ -431,7 +437,7 @@ class _ChequesScreenState extends State<ChequesScreen> {
         DataCell(Text(cheque.issuedOn)),
         DataCell(Text(cheque.dueOn)),
         DataCell(StatusBadge.chequeStatus(cheque.currentStatus)),
-        DataCell(_buildTransitionActions(cheque, busy)),
+        if (!_isReadOnly) DataCell(_buildTransitionActions(cheque, busy)),
         DataCell(
           IconButton(
             tooltip: 'تفاصيل الشيك والسجل الزمني والمرفقات',
