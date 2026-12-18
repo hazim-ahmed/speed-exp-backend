@@ -307,7 +307,38 @@ export async function transferBetweenCustodies(
   });
 }
 
+async function ensureSupervisorCustodies(): Promise<void> {
+  const supervisors = await User.findAll({
+    where: { role: 'supervisor', is_active: true },
+    attributes: ['id', 'full_name'],
+  });
+  if (supervisors.length === 0) return;
+
+  const existingCustodies = await CashCustody.findAll({
+    where: { holder_user_id: supervisors.map((s) => s.id) },
+    attributes: ['holder_user_id'],
+  });
+  const existingHolderIds = new Set(existingCustodies.map((c) => c.holder_user_id));
+  const missing = supervisors.filter((s) => !existingHolderIds.has(s.id));
+  if (missing.length === 0) return;
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  for (const sup of missing) {
+    try {
+      await createCustody({
+        holderUserId: sup.id,
+        name: `عهدة مصاريف المشرف - ${sup.full_name}`,
+        openedOn: todayIso,
+        openingBalance: '0.00',
+      });
+    } catch {
+      // Ignore race condition if custody was created concurrently.
+    }
+  }
+}
+
 export async function listCustodies() {
+  await ensureSupervisorCustodies();
   const custodies = await CashCustody.findAll({
     include: [
       {

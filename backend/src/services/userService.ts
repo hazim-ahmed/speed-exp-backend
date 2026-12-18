@@ -167,12 +167,22 @@ export async function createUser(input: CreateUserInput): Promise<UserDto> {
       { transaction },
     );
 
-    if (input.openCustody) {
+    const shouldAutoOpenSupervisorCustody =
+      !input.openCustody && input.role === 'supervisor';
+
+    if (input.openCustody || shouldAutoOpenSupervisorCustody) {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const custodyName =
+        input.openCustody?.custodyName?.trim() ||
+        `عهدة مصاريف المشرف - ${input.fullName.trim()}`;
+      const openedOn = input.openCustody?.openedOn || todayIso;
+      const openingAmount = input.openCustody?.openingAmount ?? '0.00';
+
       const custody = await CashCustody.create(
         {
           holder_user_id: user.id,
-          name: input.openCustody.custodyName.trim(),
-          opened_on: input.openCustody.openedOn,
+          name: custodyName,
+          opened_on: openedOn,
         },
         { transaction },
       );
@@ -182,8 +192,8 @@ export async function createUser(input: CreateUserInput): Promise<UserDto> {
           custody_id: custody.id,
           voucher_id: null,
           movement_type: 'opening',
-          amount: input.openCustody.openingAmount ?? '0.00',
-          effective_date: input.openCustody.openedOn,
+          amount: openingAmount,
+          effective_date: openedOn,
           note: 'الرصيد الافتتاحي للعهدة',
         },
         { transaction },
