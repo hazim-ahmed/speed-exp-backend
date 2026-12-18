@@ -11,12 +11,22 @@ import {
 
 const router = Router();
 router.use(authMiddleware);
-router.use(requireRole('admin'));
 
-router.get('/', validate({ query: listUsersQuerySchema }), userController.listUsers);
-router.post('/', validate({ body: createUserSchema }), userController.createUser);
+router.get(
+  '/',
+  requireRole('admin', 'treasury'),
+  validate({ query: listUsersQuerySchema }),
+  userController.listUsers,
+);
+router.post(
+  '/',
+  requireRole('admin', 'treasury'),
+  validate({ body: createUserSchema }),
+  userController.createUser,
+);
 router.patch(
   '/:id',
+  requireRole('admin'),
   validate({ params: idParamSchema, body: updateUserSchema }),
   userController.updateUser,
 );

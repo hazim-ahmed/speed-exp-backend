@@ -179,6 +179,8 @@ class AuthController extends ChangeNotifier {
         'fullName': user.fullName,
         'loginName': user.loginName,
         'role': user.role,
+        'supervisorCode': user.supervisorCode,
+        'canCreateSupervisors': user.canCreateSupervisors,
       }),
     );
   }

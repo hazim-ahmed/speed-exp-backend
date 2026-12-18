@@ -49,6 +49,7 @@ export async function login(loginName: string, password: string) {
       loginName: user.login_name,
       role: user.role,
       supervisorCode: user.supervisor_code ?? null,
+      canCreateSupervisors: Boolean(user.can_create_supervisors),
     },
   };
 }
@@ -61,6 +62,7 @@ export async function getCurrentUserProfile(userId: number) {
       'login_name',
       'role',
       'supervisor_code',
+      'can_create_supervisors',
       'is_active',
       'created_at',
     ],
@@ -72,6 +74,7 @@ export async function getCurrentUserProfile(userId: number) {
   return {
     ...user.toJSON(),
     supervisorCode: user.supervisor_code ?? null,
+    canCreateSupervisors: Boolean(user.can_create_supervisors),
   };
 }
 

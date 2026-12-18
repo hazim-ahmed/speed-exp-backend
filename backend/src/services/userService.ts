@@ -13,6 +13,7 @@ export interface CreateUserInput {
   role: UserRole;
   supervisorCode?: string | null;
   isActive?: boolean;
+  canCreateSupervisors?: boolean;
   openCustody?: {
     custodyName: string;
     openingAmount?: string;
@@ -25,6 +26,7 @@ export interface UpdateUserInput {
   role?: UserRole;
   supervisorCode?: string | null;
   isActive?: boolean;
+  canCreateSupervisors?: boolean;
   password?: string;
 }
 
@@ -35,6 +37,7 @@ export interface UserDto {
   role: string;
   supervisorCode: string | null;
   isActive: boolean;
+  canCreateSupervisors: boolean;
   createdAt: Date;
   updatedAt: Date;
   cashCustody: {
@@ -52,6 +55,7 @@ function toUserDto(user: User & { cashCustody?: CashCustody | null }): UserDto {
     role: user.role,
     supervisorCode: user.supervisor_code ?? null,
     isActive: user.is_active,
+    canCreateSupervisors: Boolean(user.can_create_supervisors),
     createdAt: user.created_at,
     updatedAt: user.updated_at,
     cashCustody: user.cashCustody
@@ -157,6 +161,8 @@ export async function createUser(input: CreateUserInput): Promise<UserDto> {
         role: input.role,
         supervisor_code: supervisorCode,
         is_active: input.isActive ?? true,
+        can_create_supervisors:
+          input.role === 'treasury' ? Boolean(input.canCreateSupervisors) : false,
       },
       { transaction },
     );
@@ -214,6 +220,9 @@ export async function updateUser(userId: number, input: UpdateUserInput): Promis
 
     if (input.role !== undefined) {
       user.role = input.role;
+      if (input.role !== 'treasury') {
+        user.can_create_supervisors = false;
+      }
       if (
         input.supervisorCode === undefined &&
         !user.supervisor_code &&
@@ -225,6 +234,11 @@ export async function updateUser(userId: number, input: UpdateUserInput): Promis
 
     if (input.isActive !== undefined) {
       user.is_active = input.isActive;
+    }
+
+    if (input.canCreateSupervisors !== undefined) {
+      user.can_create_supervisors =
+        user.role === 'treasury' ? Boolean(input.canCreateSupervisors) : false;
     }
 
     if (input.password !== undefined) {

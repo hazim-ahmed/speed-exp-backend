@@ -34,22 +34,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String? _errorMessage;
   String? _successMessage;
 
-  // User management state (admin only)
+  // User management state (admin or treasury with canCreateSupervisors)
   bool _loadingUsers = false;
   String? _usersError;
   List<UserProfileModel> _users = const [];
   final Set<int> _togglingUserIds = {};
+  bool _usersLoadedOnce = false;
 
   @override
   void initState() {
     super.initState();
-    if (widget.authController.currentUser?.isAdmin ?? false) {
+    widget.authController.addListener(_handleAuthChanged);
+    if (widget.authController.currentUser?.canManageSupervisors ?? false) {
+      _usersLoadedOnce = true;
       _loadUsers();
     }
   }
 
+  void _handleAuthChanged() {
+    if (!mounted) return;
+    final canManage =
+        widget.authController.currentUser?.canManageSupervisors ?? false;
+    if (canManage && !_usersLoadedOnce && !_loadingUsers) {
+      _usersLoadedOnce = true;
+      _loadUsers();
+    }
+    setState(() {});
+  }
+
   @override
   void dispose() {
+    widget.authController.removeListener(_handleAuthChanged);
     _currentPasswordController.dispose();
     _newPasswordController.dispose();
     _confirmPasswordController.dispose();
@@ -154,15 +169,65 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _toggleCanCreateSupervisors(UserProfileModel target) async {
+    if (_togglingUserIds.contains(target.id)) return;
+    setState(() => _togglingUserIds.add(target.id));
+    try {
+      final updated = await widget.apiService.updateUser(
+        target.id,
+        canCreateSupervisors: !target.canCreateSupervisors,
+      );
+      if (!mounted) return;
+      setState(() {
+        _users = _users
+            .map((u) => u.id == updated.id ? updated : u)
+            .toList();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            updated.canCreateSupervisors
+                ? 'تم تفعيل صلاحية إنشاء المشرفين لحساب "${updated.fullName}"'
+                : 'تم إغلاق صلاحية إنشاء المشرفين لحساب "${updated.fullName}"',
+          ),
+        ),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر تحديث صلاحية إنشاء المشرفين.')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _togglingUserIds.remove(target.id));
+      }
+    }
+  }
+
   Future<void> _openCreateUserDialog() async {
+    final isAdmin = widget.authController.currentUser?.isAdmin ?? false;
     final created = await showDialog<UserProfileModel>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _CreateUserDialog(apiService: widget.apiService),
+      builder: (_) => _CreateUserDialog(
+        apiService: widget.apiService,
+        supervisorOnly: !isAdmin,
+      ),
     );
     if (created != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('تم إنشاء المستخدم "${created.fullName}" بنجاح')),
+        SnackBar(
+          content: Text(
+            isAdmin
+                ? 'تم إنشاء المستخدم "${created.fullName}" بنجاح'
+                : 'تم إنشاء المشرف "${created.fullName}" بنجاح',
+          ),
+        ),
       );
       await _loadUsers();
     }
@@ -372,7 +437,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                if (user != null && user.isAdmin) ...[
+                if (user != null && user.canManageSupervisors) ...[
                   _buildUserManagementCard(theme, user),
                   const SizedBox(height: 16),
                 ],
@@ -390,6 +455,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _buildUserManagementCard(ThemeData theme, UserModel currentUser) {
+    final isAdmin = currentUser.isAdmin;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -403,7 +469,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               runSpacing: 8,
               children: [
                 Text(
-                  'إدارة المستخدمين والصلاحيات',
+                  isAdmin ? 'إدارة المستخدمين والصلاحيات' : 'إدارة مشرفي المشاريع',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
@@ -419,7 +485,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     FilledButton.icon(
                       onPressed: _openCreateUserDialog,
                       icon: const Icon(Icons.person_add_outlined, size: 18),
-                      label: const Text('إضافة مستخدم'),
+                      label: Text(isAdmin ? 'إضافة مستخدم' : 'إضافة مشرف'),
                     ),
                   ],
                 ),
@@ -456,12 +522,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: Center(child: CircularProgressIndicator()),
               )
             else if (_users.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 16),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
                 child: Center(
                   child: Text(
-                    'لا يوجد مستخدمون مسجلون حاليًا',
-                    style: TextStyle(color: AppTheme.textSecondary),
+                    isAdmin
+                        ? 'لا يوجد مستخدمون مسجلون حاليًا'
+                        : 'لا يوجد مشرفون مسجلون حاليًا',
+                    style: const TextStyle(color: AppTheme.textSecondary),
                   ),
                 ),
               )
@@ -475,87 +543,171 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   final u = _users[index];
                   final isSelf = u.id == currentUser.id;
                   final isBusy = _togglingUserIds.contains(u.id);
-                  return ListTile(
-                    contentPadding: const EdgeInsets.symmetric(vertical: 4),
-                    leading: CircleAvatar(
-                      backgroundColor: u.isActive
-                          ? AppTheme.primaryColor.withValues(alpha: 0.12)
-                          : AppTheme.borderColor,
-                      child: Text(
-                        u.fullName.isNotEmpty ? u.fullName[0] : 'م',
-                        style: TextStyle(
-                          color: u.isActive
-                              ? AppTheme.primaryColor
-                              : AppTheme.textSecondary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    title: Row(
-                      children: [
-                        Flexible(
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ListTile(
+                        contentPadding: const EdgeInsets.symmetric(vertical: 4),
+                        leading: CircleAvatar(
+                          backgroundColor: u.isActive
+                              ? AppTheme.primaryColor.withValues(alpha: 0.12)
+                              : AppTheme.borderColor,
                           child: Text(
-                            u.fullName,
-                            overflow: TextOverflow.ellipsis,
+                            u.fullName.isNotEmpty ? u.fullName[0] : 'م',
                             style: TextStyle(
-                              fontWeight: FontWeight.w700,
                               color: u.isActive
-                                  ? AppTheme.textPrimary
+                                  ? AppTheme.primaryColor
                                   : AppTheme.textSecondary,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
-                        if (u.supervisorCode != null &&
-                            u.supervisorCode!.isNotEmpty) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppTheme.primaryColor.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              '#${u.supervisorCode}',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: AppTheme.primaryColor,
+                        title: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                u.fullName,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: u.isActive
+                                      ? AppTheme.textPrimary
+                                      : AppTheme.textSecondary,
+                                ),
                               ),
                             ),
+                            if (u.supervisorCode != null &&
+                                u.supervisorCode!.isNotEmpty) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.primaryColor
+                                      .withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  '#${u.supervisorCode}',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppTheme.primaryColor,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        subtitle: Text(
+                          '${u.loginName} • ${userRoleLabel(u.role)}'
+                          '${u.cashCustody != null ? ' • ${u.cashCustody!.name}' : ''}',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        trailing: isAdmin
+                            ? Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    u.isActive ? 'نشط' : 'معطل',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: u.isActive
+                                          ? AppTheme.positiveColor
+                                          : AppTheme.textSecondary,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Switch(
+                                    value: u.isActive,
+                                    onChanged: (isSelf || isBusy)
+                                        ? null
+                                        : (_) => _toggleUserActive(u),
+                                  ),
+                                ],
+                              )
+                            : Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: (u.isActive
+                                          ? AppTheme.positiveColor
+                                          : AppTheme.textSecondary)
+                                      .withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  u.isActive ? 'نشط' : 'معطل',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: u.isActive
+                                        ? AppTheme.positiveColor
+                                        : AppTheme.textSecondary,
+                                  ),
+                                ),
+                              ),
+                      ),
+                      if (isAdmin && u.role == 'treasury')
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 4,
                           ),
-                        ],
-                      ],
-                    ),
-                    subtitle: Text(
-                      '${u.loginName} • ${userRoleLabel(u.role)}'
-                      '${u.cashCustody != null ? ' • ${u.cashCustody!.name}' : ''}',
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          u.isActive ? 'نشط' : 'معطل',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: u.isActive
-                                ? AppTheme.positiveColor
-                                : AppTheme.textSecondary,
+                          decoration: BoxDecoration(
+                            color: AppTheme.surfaceBg,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: AppTheme.borderColor),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.supervisor_account_outlined,
+                                size: 18,
+                                color: u.canCreateSupervisors
+                                    ? AppTheme.primaryColor
+                                    : AppTheme.textSecondary,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'صلاحية إنشاء مشرفين',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    Text(
+                                      u.canCreateSupervisors
+                                          ? 'مفتوحة — يمكن للصندوق إضافة مشرفين جدد'
+                                          : 'مغلقة — المحاسب العام فقط ينشئ المشرفين',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: AppTheme.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Switch(
+                                value: u.canCreateSupervisors,
+                                onChanged: isBusy
+                                    ? null
+                                    : (_) => _toggleCanCreateSupervisors(u),
+                              ),
+                            ],
                           ),
                         ),
-                        const SizedBox(width: 4),
-                        Switch(
-                          value: u.isActive,
-                          onChanged: (isSelf || isBusy)
-                              ? null
-                              : (_) => _toggleUserActive(u),
-                        ),
-                      ],
-                    ),
+                    ],
                   );
                 },
               ),
@@ -567,9 +719,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
 }
 
 class _CreateUserDialog extends StatefulWidget {
-  const _CreateUserDialog({required this.apiService});
+  const _CreateUserDialog({
+    required this.apiService,
+    this.supervisorOnly = false,
+  });
 
   final ApiService apiService;
+  final bool supervisorOnly;
 
   @override
   State<_CreateUserDialog> createState() => _CreateUserDialogState();
@@ -588,6 +744,7 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
   final _custodyNameController = TextEditingController();
 
   String _role = 'supervisor';
+  bool _canCreateSupervisors = false;
   bool _submitting = false;
   String? _error;
 
@@ -614,16 +771,20 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
     try {
       final openingAmount = _openingAmountController.text.trim();
       final custodyName = _custodyNameController.text.trim();
+      final effectiveRole = widget.supervisorOnly ? 'supervisor' : _role;
       final created = await widget.apiService.createUser(
         fullName: _fullNameController.text.trim(),
         loginName: _loginNameController.text.trim(),
         password: _passwordController.text,
-        role: _role,
+        role: effectiveRole,
         supervisorCode: _supervisorCodeController.text.trim(),
+        canCreateSupervisors: (!widget.supervisorOnly && effectiveRole == 'treasury')
+            ? _canCreateSupervisors
+            : null,
         openingAmount: openingAmount.isEmpty ? null : openingAmount,
         custodyName: custodyName.isEmpty
             ? (openingAmount.isNotEmpty
-                ? (_role == 'supervisor'
+                ? (effectiveRole == 'supervisor'
                     ? 'عهدة مصاريف المشرف - ${_fullNameController.text.trim()}'
                     : 'عهدة ${_fullNameController.text.trim()}')
                 : null)
@@ -650,7 +811,9 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('إضافة مستخدم جديد'),
+      title: Text(
+        widget.supervisorOnly ? 'إضافة مشرف مشاريع جديد' : 'إضافة مستخدم جديد',
+      ),
       content: SizedBox(
         width: 440,
         child: SingleChildScrollView(
@@ -715,36 +878,92 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
                   },
                 ),
                 const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: _role,
-                  decoration: const InputDecoration(
-                    labelText: 'الدور والصلاحية *',
-                    prefixIcon: Icon(Icons.admin_panel_settings_outlined),
+                if (!widget.supervisorOnly) ...[
+                  DropdownButtonFormField<String>(
+                    initialValue: _role,
+                    decoration: const InputDecoration(
+                      labelText: 'الدور والصلاحية *',
+                      prefixIcon: Icon(Icons.admin_panel_settings_outlined),
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'admin',
+                        child: Text('المحاسب العام (admin)'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'treasury',
+                        child: Text('الصندوق (treasury)'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'supervisor',
+                        child: Text('مشرف مشاريع (supervisor)'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'board_member',
+                        child: Text('عضو مجلس إدارة (board_member)'),
+                      ),
+                    ],
+                    onChanged: _submitting
+                        ? null
+                        : (v) {
+                            if (v != null) {
+                              setState(() {
+                                _role = v;
+                                if (_role != 'treasury') {
+                                  _canCreateSupervisors = false;
+                                }
+                              });
+                            }
+                          },
                   ),
-                  items: const [
-                    DropdownMenuItem(
-                      value: 'admin',
-                      child: Text('المحاسب العام (admin)'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'treasury',
-                      child: Text('الصندوق (treasury)'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'supervisor',
-                      child: Text('مشرف مشاريع (supervisor)'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'board_member',
-                      child: Text('عضو مجلس إدارة (board_member)'),
+                  if (_role == 'treasury') ...[
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                      value: _canCreateSupervisors,
+                      onChanged: _submitting
+                          ? null
+                          : (val) =>
+                              setState(() => _canCreateSupervisors = val),
+                      title: const Text(
+                        'صلاحية إنشاء مشرفين',
+                        style: TextStyle(fontSize: 14),
+                      ),
+                      subtitle: const Text(
+                        'السماح لحساب الصندوق بإضافة مشرفي مشاريع جدد',
+                        style: TextStyle(fontSize: 12),
+                      ),
                     ),
                   ],
-                  onChanged: _submitting
-                      ? null
-                      : (v) {
-                          if (v != null) setState(() => _role = v);
-                        },
-                ),
+                ] else
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppTheme.surfaceBg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppTheme.borderColor),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(
+                          Icons.engineering_outlined,
+                          size: 18,
+                          color: AppTheme.primaryColor,
+                        ),
+                        SizedBox(width: 8),
+                        Text(
+                          'الدور: مشرف مشاريع (supervisor)',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _supervisorCodeController,
@@ -810,7 +1029,11 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
         ),
         FilledButton(
           onPressed: _submitting ? null : _submit,
-          child: Text(_submitting ? 'جاري الإنشاء...' : 'إنشاء المستخدم'),
+          child: Text(
+            _submitting
+                ? 'جاري الإنشاء...'
+                : (widget.supervisorOnly ? 'إنشاء المشرف' : 'إنشاء المستخدم'),
+          ),
         ),
       ],
     );

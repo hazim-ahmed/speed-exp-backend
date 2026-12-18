@@ -24,6 +24,7 @@ class UserModel {
     required this.role,
     this.supervisorCode,
     this.isActive = true,
+    this.canCreateSupervisors = false,
   });
 
   final int id;
@@ -32,12 +33,15 @@ class UserModel {
   final String role;
   final String? supervisorCode;
   final bool isActive;
+  final bool canCreateSupervisors;
 
   bool get isAdmin => role == 'admin';
   bool get isTreasury => role == 'treasury';
   bool get isSupervisor => role == 'supervisor';
   bool get isBoardMember => role == 'board_member';
   bool get canWriteVouchers => isAdmin || isTreasury || isSupervisor;
+  bool get canManageSupervisors =>
+      isAdmin || (isTreasury && canCreateSupervisors);
   bool get isReadOnlyBoard => isBoardMember;
   String get roleLabel => userRoleLabel(role);
 
@@ -51,6 +55,10 @@ class UserModel {
         json['supervisorCode'] ?? json['supervisor_code'],
       ),
       isActive: parseBool(json['isActive'] ?? json['is_active'], true),
+      canCreateSupervisors: parseBool(
+        json['canCreateSupervisors'] ?? json['can_create_supervisors'],
+        false,
+      ),
     );
   }
 }
@@ -80,6 +88,7 @@ class UserProfileModel {
     required this.role,
     this.supervisorCode,
     required this.isActive,
+    this.canCreateSupervisors = false,
     this.createdAt,
     this.cashCustody,
   });
@@ -90,6 +99,7 @@ class UserProfileModel {
   final String role;
   final String? supervisorCode;
   final bool isActive;
+  final bool canCreateSupervisors;
   final String? createdAt;
   final CashCustodyModel? cashCustody;
 
@@ -108,6 +118,10 @@ class UserProfileModel {
         json['supervisorCode'] ?? json['supervisor_code'],
       ),
       isActive: parseBool(json['is_active'] ?? json['isActive'], true),
+      canCreateSupervisors: parseBool(
+        json['canCreateSupervisors'] ?? json['can_create_supervisors'],
+        false,
+      ),
       createdAt: parseNullableString(json['created_at'] ?? json['createdAt']),
       cashCustody:
           custodyMap != null ? CashCustodyModel.fromJson(custodyMap) : null,
@@ -122,6 +136,7 @@ class UserProfileModel {
       role: role,
       supervisorCode: supervisorCode,
       isActive: isActive,
+      canCreateSupervisors: canCreateSupervisors,
     );
   }
 }
