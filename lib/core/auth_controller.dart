@@ -181,6 +181,7 @@ class AuthController extends ChangeNotifier {
         'role': user.role,
         'supervisorCode': user.supervisorCode,
         'canCreateSupervisors': user.canCreateSupervisors,
+        'assignedProjectIds': user.assignedProjectIds,
       }),
     );
   }

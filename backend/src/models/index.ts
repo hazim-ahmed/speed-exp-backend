@@ -25,6 +25,7 @@ import { initProjectRevenueModel, ProjectRevenue } from './ProjectRevenue';
 import { initProjectCostEntryModel, ProjectCostEntry } from './ProjectCostEntry';
 import { initAuditEventModel, AuditEvent } from './AuditEvent';
 import { initContractorExtractModel, ContractorExtract } from './ContractorExtract';
+import { initSupervisorProjectModel, SupervisorProject } from './SupervisorProject';
 
 export function initModels(sequelize: Sequelize) {
   initUserModel(sequelize);
@@ -47,6 +48,7 @@ export function initModels(sequelize: Sequelize) {
   initProjectCostEntryModel(sequelize);
   initAuditEventModel(sequelize);
   initContractorExtractModel(sequelize);
+  initSupervisorProjectModel(sequelize);
 
   // Contractor <-> Project accounts
   Contractor.hasMany(ContractorProjectAccount, { foreignKey: 'contractor_id', as: 'accounts' });
@@ -169,6 +171,22 @@ export function initModels(sequelize: Sequelize) {
   // Audit events
   AuditEvent.belongsTo(User, { foreignKey: 'actor_user_id', as: 'actor' });
 
+  // Supervisor <-> Project assignments
+  User.belongsToMany(Project, {
+    through: SupervisorProject,
+    foreignKey: 'supervisor_user_id',
+    otherKey: 'project_id',
+    as: 'assignedProjects',
+  });
+  Project.belongsToMany(User, {
+    through: SupervisorProject,
+    foreignKey: 'project_id',
+    otherKey: 'supervisor_user_id',
+    as: 'assignedSupervisors',
+  });
+  SupervisorProject.belongsTo(User, { foreignKey: 'supervisor_user_id', as: 'supervisor' });
+  SupervisorProject.belongsTo(Project, { foreignKey: 'project_id', as: 'project' });
+
   return {
     User,
     Project,
@@ -190,6 +208,7 @@ export function initModels(sequelize: Sequelize) {
     ProjectCostEntry,
     AuditEvent,
     ContractorExtract,
+    SupervisorProject,
   };
 }
 
@@ -214,6 +233,7 @@ export {
   ProjectCostEntry,
   AuditEvent,
   ContractorExtract,
+  SupervisorProject,
 };
 
 export type { ProjectStatus } from './Project';

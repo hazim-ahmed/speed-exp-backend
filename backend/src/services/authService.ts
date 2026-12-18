@@ -3,10 +3,21 @@ import jwt, { SignOptions } from 'jsonwebtoken';
 import { config } from '../config/env';
 import { AppError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/errorCodes';
-import { CashCustody, User } from '../models';
+import { CashCustody, Project, User } from '../models';
 
 export async function login(loginName: string, password: string) {
-  const user = await User.findOne({ where: { login_name: loginName } });
+  const user = await User.findOne({
+    where: { login_name: loginName },
+    include: [
+      {
+        model: Project,
+        as: 'assignedProjects',
+        attributes: ['id', 'cost_center_code', 'name'],
+        through: { attributes: [] },
+        required: false,
+      },
+    ],
+  });
   if (!user) {
     throw new AppError(
       401,
@@ -41,6 +52,13 @@ export async function login(loginName: string, password: string) {
     signOptions,
   );
 
+  const assignedProjects = ((user as User & { assignedProjects?: Project[] }).assignedProjects ?? [])
+    .map((p) => ({
+      id: p.id,
+      costCenterCode: p.cost_center_code,
+      name: p.name,
+    }));
+
   return {
     token,
     user: {
@@ -50,6 +68,8 @@ export async function login(loginName: string, password: string) {
       role: user.role,
       supervisorCode: user.supervisor_code ?? null,
       canCreateSupervisors: Boolean(user.can_create_supervisors),
+      assignedProjectIds: assignedProjects.map((p) => p.id),
+      assignedProjects,
     },
   };
 }
@@ -66,15 +86,32 @@ export async function getCurrentUserProfile(userId: number) {
       'is_active',
       'created_at',
     ],
-    include: [{ model: CashCustody, as: 'cashCustody' }],
+    include: [
+      { model: CashCustody, as: 'cashCustody' },
+      {
+        model: Project,
+        as: 'assignedProjects',
+        attributes: ['id', 'cost_center_code', 'name'],
+        through: { attributes: [] },
+        required: false,
+      },
+    ],
   });
   if (!user) {
     throw AppError.notFound('المستخدم غير موجود');
   }
+  const assignedProjects = ((user as User & { assignedProjects?: Project[] }).assignedProjects ?? [])
+    .map((p) => ({
+      id: p.id,
+      costCenterCode: p.cost_center_code,
+      name: p.name,
+    }));
   return {
     ...user.toJSON(),
     supervisorCode: user.supervisor_code ?? null,
     canCreateSupervisors: Boolean(user.can_create_supervisors),
+    assignedProjectIds: assignedProjects.map((p) => p.id),
+    assignedProjects,
   };
 }
 

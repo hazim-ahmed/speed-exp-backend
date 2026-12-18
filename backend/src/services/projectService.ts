@@ -3,6 +3,11 @@ import { redisCache } from '../config/redis';
 import { AppError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/errorCodes';
 import { ExpenseCategory, Project, ProjectStatus } from '../models';
+import {
+  assertSupervisorProjectAccess,
+  getSupervisorProjectIds,
+  ScopeActor,
+} from './supervisorScopeService';
 
 export async function createProject(input: {
   costCenterCode: string;
@@ -28,12 +33,26 @@ export async function createProject(input: {
   return project;
 }
 
-export async function listProjects(filters: { status?: ProjectStatus; search?: string }) {
-  const cacheKey = `projects:list:${filters.status ?? 'all'}:${filters.search ?? ''}`;
+export async function listProjects(
+  filters: { status?: ProjectStatus; search?: string },
+  actor?: ScopeActor,
+) {
+  const isSupervisor = actor?.role === 'supervisor';
+  const cacheKey = isSupervisor
+    ? `projects:list:sup:${actor.id}:${filters.status ?? 'all'}:${filters.search ?? ''}`
+    : `projects:list:${filters.status ?? 'all'}:${filters.search ?? ''}`;
   const cached = await redisCache.getJson<Project[]>(cacheKey);
   if (cached) return cached;
 
   const where: Record<string, unknown> = {};
+  if (isSupervisor) {
+    const assignedIds = await getSupervisorProjectIds(actor.id);
+    if (assignedIds.length === 0) {
+      await redisCache.setJson(cacheKey, [], 120);
+      return [];
+    }
+    where.id = { [Op.in]: assignedIds };
+  }
   if (filters.status) {
     where.status = filters.status;
   }
@@ -51,7 +70,8 @@ export async function listProjects(filters: { status?: ProjectStatus; search?: s
   return rows;
 }
 
-export async function getProjectById(projectId: number) {
+export async function getProjectById(projectId: number, actor?: ScopeActor) {
+  await assertSupervisorProjectAccess(actor, projectId);
   const project = await Project.findByPk(projectId);
   if (!project) {
     throw AppError.notFound('المشروع غير موجود');

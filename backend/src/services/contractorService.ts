@@ -20,6 +20,11 @@ import {
   VoucherLine,
 } from '../models';
 import { formatMoney, toDecimal } from '../utils/decimal';
+import {
+  assertSupervisorProjectAccess,
+  getSupervisorProjectIds,
+  ScopeActor,
+} from './supervisorScopeService';
 
 export function resolveChequeStatusAsOf(
   cheque: Cheque & { events?: ChequeEvent[] },
@@ -279,20 +284,54 @@ export async function createContractor(input: {
   });
 }
 
-export async function listContractors() {
+export async function listContractors(actor?: ScopeActor) {
+  if (actor?.role === 'supervisor') {
+    const assignedProjectIds = await getSupervisorProjectIds(actor.id);
+    if (assignedProjectIds.length === 0) {
+      return [];
+    }
+    const accounts = await ContractorProjectAccount.findAll({
+      where: {
+        project_id: { [Op.in]: assignedProjectIds },
+        status: 'active',
+      },
+      attributes: ['contractor_id'],
+    });
+    const contractorIds = Array.from(new Set(accounts.map((a) => a.contractor_id)));
+    if (contractorIds.length === 0) {
+      return [];
+    }
+    return Contractor.findAll({
+      where: { id: { [Op.in]: contractorIds } },
+      order: [['name', 'ASC']],
+    });
+  }
   return Contractor.findAll({ order: [['name', 'ASC']] });
 }
 
-export async function getContractorWithSummary(contractorId: number) {
+export async function getContractorWithSummary(contractorId: number, actor?: ScopeActor) {
   const contractor = await Contractor.findByPk(contractorId);
   if (!contractor) {
     throw AppError.notFound('المقاول غير موجود');
   }
 
+  const accountWhere: Record<string, unknown> = { contractor_id: contractorId };
+  if (actor?.role === 'supervisor') {
+    const assignedProjectIds = await getSupervisorProjectIds(actor.id);
+    if (assignedProjectIds.length === 0) {
+      throw AppError.forbidden('لا توجد مشاريع مخصصة لحسابك لعرض المقاولين');
+    }
+    accountWhere.project_id = { [Op.in]: assignedProjectIds };
+  }
+
   const accounts = await ContractorProjectAccount.findAll({
-    where: { contractor_id: contractorId },
+    where: accountWhere,
     order: [['id', 'ASC']],
   });
+
+  if (actor?.role === 'supervisor' && accounts.length === 0) {
+    throw AppError.forbidden('هذا المقاول غير مرتبط بأي مشروع مخصص لك');
+  }
 
   const projectStatements: ContractorAccountStatement[] = [];
   let totalAgreed = new Decimal(0);

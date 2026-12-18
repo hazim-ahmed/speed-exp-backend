@@ -1,0 +1,43 @@
+import { Transaction } from 'sequelize';
+import { AppError } from '../errors/AppError';
+import { SupervisorProject } from '../models';
+
+export interface ScopeActor {
+  id: number;
+  role: string;
+}
+
+export async function getSupervisorProjectIds(
+  userId: number,
+  transaction?: Transaction,
+): Promise<number[]> {
+  const rows = await SupervisorProject.findAll({
+    where: { supervisor_user_id: userId },
+    attributes: ['project_id'],
+    transaction,
+  });
+  return rows.map((r) => r.project_id);
+}
+
+export async function assertSupervisorProjectAccess(
+  actor: ScopeActor | undefined,
+  projectId: number | null | undefined,
+  transaction?: Transaction,
+): Promise<void> {
+  if (!actor || actor.role !== 'supervisor' || projectId == null) {
+    return;
+  }
+  const assignment = await SupervisorProject.findOne({
+    where: {
+      supervisor_user_id: actor.id,
+      project_id: projectId,
+    },
+    attributes: ['id'],
+    transaction,
+  });
+  if (!assignment) {
+    throw AppError.forbidden(
+      'هذا المشروع غير مخصص لك. يمكنك العمل فقط على المشاريع المرتبطة بحسابك.',
+    );
+  }
+}

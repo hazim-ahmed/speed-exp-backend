@@ -17,6 +17,7 @@ import {
 } from '../models';
 import { formatMoney, toDecimal } from '../utils/decimal';
 import { computeContractorAccountStatement } from './contractorService';
+import { assertSupervisorProjectAccess } from './supervisorScopeService';
 
 export interface CreateExtractInput {
   contractorAccountId: number;
@@ -114,7 +115,11 @@ export async function getExtractById(
   return extract;
 }
 
-export async function createExtract(actorUserId: number, input: CreateExtractInput) {
+export async function createExtract(
+  actorUserId: number,
+  input: CreateExtractInput,
+  actorRole?: string,
+) {
   return sequelize.transaction(async (transaction) => {
     const account = await ContractorProjectAccount.findByPk(input.contractorAccountId, {
       transaction,
@@ -123,6 +128,12 @@ export async function createExtract(actorUserId: number, input: CreateExtractInp
     if (!account) {
       throw AppError.notFound('حساب المقاول في المشروع غير موجود');
     }
+
+    await assertSupervisorProjectAccess(
+      actorRole ? { id: actorUserId, role: actorRole } : undefined,
+      account.project_id,
+      transaction,
+    );
 
     const statement = await computeContractorAccountStatement(input.contractorAccountId, {
       transaction,

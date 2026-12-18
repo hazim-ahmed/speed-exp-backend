@@ -1,9 +1,10 @@
 import bcrypt from 'bcryptjs';
 import { Op, Transaction } from 'sequelize';
 import { sequelize } from '../config/database';
+import { redisCache } from '../config/redis';
 import { AppError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/errorCodes';
-import { CashCustody, CashMovement, User } from '../models';
+import { CashCustody, CashMovement, Project, SupervisorProject, User } from '../models';
 import { UserRole } from '../models/User';
 
 export interface CreateUserInput {
@@ -14,6 +15,7 @@ export interface CreateUserInput {
   supervisorCode?: string | null;
   isActive?: boolean;
   canCreateSupervisors?: boolean;
+  assignedProjectIds?: number[];
   openCustody?: {
     custodyName: string;
     openingAmount?: string;
@@ -27,6 +29,7 @@ export interface UpdateUserInput {
   supervisorCode?: string | null;
   isActive?: boolean;
   canCreateSupervisors?: boolean;
+  assignedProjectIds?: number[];
   password?: string;
 }
 
@@ -45,9 +48,36 @@ export interface UserDto {
     name: string;
     openedOn: string;
   } | null;
+  assignedProjectIds: number[];
+  assignedProjects: Array<{
+    id: number;
+    costCenterCode: string;
+    name: string;
+  }>;
 }
 
-function toUserDto(user: User & { cashCustody?: CashCustody | null }): UserDto {
+type HydratedUser = User & {
+  cashCustody?: CashCustody | null;
+  assignedProjects?: Project[];
+};
+
+const USER_INCLUDES = [
+  { model: CashCustody, as: 'cashCustody', attributes: ['id', 'name', 'opened_on'] },
+  {
+    model: Project,
+    as: 'assignedProjects',
+    attributes: ['id', 'cost_center_code', 'name'],
+    through: { attributes: [] },
+    required: false,
+  },
+];
+
+function toUserDto(user: HydratedUser): UserDto {
+  const projects = (user.assignedProjects ?? []).map((p) => ({
+    id: p.id,
+    costCenterCode: p.cost_center_code,
+    name: p.name,
+  }));
   return {
     id: user.id,
     fullName: user.full_name,
@@ -65,7 +95,40 @@ function toUserDto(user: User & { cashCustody?: CashCustody | null }): UserDto {
           openedOn: user.cashCustody.opened_on,
         }
       : null,
+    assignedProjectIds: projects.map((p) => p.id),
+    assignedProjects: projects,
   };
+}
+
+async function syncSupervisorProjects(
+  userId: number,
+  projectIds: number[],
+  transaction: Transaction,
+): Promise<void> {
+  const uniqueIds = Array.from(new Set(projectIds));
+  if (uniqueIds.length > 0) {
+    const found = await Project.findAll({
+      where: { id: { [Op.in]: uniqueIds } },
+      attributes: ['id'],
+      transaction,
+    });
+    if (found.length !== uniqueIds.length) {
+      throw AppError.notFound('أحد المشاريع المحددة غير موجود');
+    }
+  }
+  await SupervisorProject.destroy({
+    where: { supervisor_user_id: userId },
+    transaction,
+  });
+  if (uniqueIds.length > 0) {
+    await SupervisorProject.bulkCreate(
+      uniqueIds.map((projectId) => ({
+        supervisor_user_id: userId,
+        project_id: projectId,
+      })),
+      { transaction },
+    );
+  }
 }
 
 async function assignNextSupervisorCode(transaction: Transaction): Promise<string> {
@@ -122,11 +185,11 @@ export async function listUsers(filters?: {
   const users = await User.findAll({
     where,
     attributes: { exclude: ['password_hash'] },
-    include: [{ model: CashCustody, as: 'cashCustody', attributes: ['id', 'name', 'opened_on'] }],
+    include: USER_INCLUDES,
     order: [['id', 'ASC']],
   });
 
-  return users.map((u) => toUserDto(u as User & { cashCustody?: CashCustody | null }));
+  return users.map((u) => toUserDto(u as HydratedUser));
 }
 
 export async function createUser(input: CreateUserInput): Promise<UserDto> {
@@ -200,13 +263,18 @@ export async function createUser(input: CreateUserInput): Promise<UserDto> {
       );
     }
 
+    if (input.role === 'supervisor' && input.assignedProjectIds !== undefined) {
+      await syncSupervisorProjects(user.id, input.assignedProjectIds, transaction);
+    }
+
     const reloaded = await User.findByPk(user.id, {
       attributes: { exclude: ['password_hash'] },
-      include: [{ model: CashCustody, as: 'cashCustody', attributes: ['id', 'name', 'opened_on'] }],
+      include: USER_INCLUDES,
       transaction,
     });
 
-    return toUserDto(reloaded as User & { cashCustody?: CashCustody | null });
+    await redisCache.invalidatePrefix('projects:');
+    return toUserDto(reloaded as HydratedUser);
   });
 }
 
@@ -257,12 +325,22 @@ export async function updateUser(userId: number, input: UpdateUserInput): Promis
 
     await user.save({ transaction });
 
+    if (user.role !== 'supervisor') {
+      await SupervisorProject.destroy({
+        where: { supervisor_user_id: user.id },
+        transaction,
+      });
+    } else if (input.assignedProjectIds !== undefined) {
+      await syncSupervisorProjects(user.id, input.assignedProjectIds, transaction);
+    }
+
     const reloaded = await User.findByPk(user.id, {
       attributes: { exclude: ['password_hash'] },
-      include: [{ model: CashCustody, as: 'cashCustody', attributes: ['id', 'name', 'opened_on'] }],
+      include: USER_INCLUDES,
       transaction,
     });
 
-    return toUserDto(reloaded as User & { cashCustody?: CashCustody | null });
+    await redisCache.invalidatePrefix('projects:');
+    return toUserDto(reloaded as HydratedUser);
   });
 }

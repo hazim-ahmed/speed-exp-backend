@@ -16,6 +16,28 @@ String userRoleLabel(String role) {
   }
 }
 
+class AssignedProjectSummary {
+  const AssignedProjectSummary({
+    required this.id,
+    required this.costCenterCode,
+    required this.name,
+  });
+
+  final int id;
+  final String costCenterCode;
+  final String name;
+
+  factory AssignedProjectSummary.fromJson(Map<String, dynamic> json) {
+    return AssignedProjectSummary(
+      id: parseInt(json['id']),
+      costCenterCode: parseString(
+        json['costCenterCode'] ?? json['cost_center_code'],
+      ),
+      name: parseString(json['name']),
+    );
+  }
+}
+
 class UserModel {
   const UserModel({
     required this.id,
@@ -25,6 +47,7 @@ class UserModel {
     this.supervisorCode,
     this.isActive = true,
     this.canCreateSupervisors = false,
+    this.assignedProjectIds = const [],
   });
 
   final int id;
@@ -34,6 +57,7 @@ class UserModel {
   final String? supervisorCode;
   final bool isActive;
   final bool canCreateSupervisors;
+  final List<int> assignedProjectIds;
 
   bool get isAdmin => role == 'admin';
   bool get isTreasury => role == 'treasury';
@@ -59,6 +83,11 @@ class UserModel {
         json['canCreateSupervisors'] ?? json['can_create_supervisors'],
         false,
       ),
+      assignedProjectIds: (json['assignedProjectIds'] as List<dynamic>? ??
+              const [])
+          .map(parseInt)
+          .where((id) => id > 0)
+          .toList(),
     );
   }
 }
@@ -89,6 +118,8 @@ class UserProfileModel {
     this.supervisorCode,
     required this.isActive,
     this.canCreateSupervisors = false,
+    this.assignedProjectIds = const [],
+    this.assignedProjects = const [],
     this.createdAt,
     this.cashCustody,
   });
@@ -100,6 +131,8 @@ class UserProfileModel {
   final String? supervisorCode;
   final bool isActive;
   final bool canCreateSupervisors;
+  final List<int> assignedProjectIds;
+  final List<AssignedProjectSummary> assignedProjects;
   final String? createdAt;
   final CashCustodyModel? cashCustody;
 
@@ -109,6 +142,17 @@ class UserProfileModel {
     final custodyMap = asJsonMap(
       json['cashCustody'] ?? json['cash_custody'] ?? json['custody'],
     );
+    final rawProjects = asJsonList(
+      json['assignedProjects'] ?? json['assigned_projects'],
+    );
+    final parsedProjects = rawProjects
+        .map(AssignedProjectSummary.fromJson)
+        .toList();
+    final parsedIds = (json['assignedProjectIds'] as List<dynamic>?)
+            ?.map(parseInt)
+            .where((id) => id > 0)
+            .toList() ??
+        parsedProjects.map((p) => p.id).toList();
     return UserProfileModel(
       id: parseInt(json['id']),
       fullName: parseString(json['full_name'] ?? json['fullName']),
@@ -122,6 +166,8 @@ class UserProfileModel {
         json['canCreateSupervisors'] ?? json['can_create_supervisors'],
         false,
       ),
+      assignedProjectIds: parsedIds,
+      assignedProjects: parsedProjects,
       createdAt: parseNullableString(json['created_at'] ?? json['createdAt']),
       cashCustody:
           custodyMap != null ? CashCustodyModel.fromJson(custodyMap) : null,
@@ -137,6 +183,7 @@ class UserProfileModel {
       supervisorCode: supervisorCode,
       isActive: isActive,
       canCreateSupervisors: canCreateSupervisors,
+      assignedProjectIds: assignedProjectIds,
     );
   }
 }

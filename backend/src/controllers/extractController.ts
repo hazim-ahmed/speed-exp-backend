@@ -3,7 +3,11 @@ import * as extractService from '../services/extractService';
 import * as pdfService from '../services/pdfService';
 
 export async function createExtract(req: Request, res: Response): Promise<void> {
-  const extract = await extractService.createExtract(req.user!.id, req.body);
+  const extract = await extractService.createExtract(
+    req.user!.id,
+    req.body,
+    req.user!.role,
+  );
   res.status(201).json({ success: true, data: extract });
 }
 

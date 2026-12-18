@@ -67,6 +67,7 @@ class ApiService {
     required String role,
     String? supervisorCode,
     bool? canCreateSupervisors,
+    List<int>? assignedProjectIds,
     String? custodyName,
     String? openingAmount,
     String? openedOn,
@@ -84,6 +85,7 @@ class ApiService {
         if (supervisorCode != null && supervisorCode.trim().isNotEmpty)
           'supervisorCode': supervisorCode.trim(),
         'canCreateSupervisors': ?canCreateSupervisors,
+        'assignedProjectIds': ?assignedProjectIds,
         if (hasOpeningCustody)
           'openCustody': {
             if (custodyName != null && custodyName.trim().isNotEmpty)
@@ -106,6 +108,7 @@ class ApiService {
     String? supervisorCode,
     bool? isActive,
     bool? canCreateSupervisors,
+    List<int>? assignedProjectIds,
   }) async {
     final res = await client.patch(
       '/users/$userId',
@@ -118,6 +121,7 @@ class ApiService {
               : supervisorCode.trim(),
         'isActive': ?isActive,
         'canCreateSupervisors': ?canCreateSupervisors,
+        'assignedProjectIds': ?assignedProjectIds,
       },
     );
     return UserProfileModel.fromJson(asJsonMap(res['data']) ?? const {});

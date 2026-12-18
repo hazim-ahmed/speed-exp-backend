@@ -4,7 +4,7 @@ import '../../core/api_exception.dart';
 import '../../core/auth_controller.dart';
 import '../../core/formatters.dart';
 import '../../core/theme.dart';
-import '../../models/auth_models.dart';
+import '../../models/models.dart';
 import '../../services/api_service.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -38,6 +38,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _loadingUsers = false;
   String? _usersError;
   List<UserProfileModel> _users = const [];
+  List<ProjectModel> _projects = const [];
   final Set<int> _togglingUserIds = {};
   bool _usersLoadedOnce = false;
 
@@ -117,10 +118,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _usersError = null;
     });
     try {
-      final list = await widget.apiService.listUsers();
+      final results = await Future.wait([
+        widget.apiService.listUsers(),
+        widget.apiService.listProjects().catchError((_) => <ProjectModel>[]),
+      ]);
       if (!mounted) return;
       setState(() {
-        _users = list;
+        _users = results[0] as List<UserProfileModel>;
+        _projects = results[1] as List<ProjectModel>;
         _loadingUsers = false;
       });
     } on ApiException catch (e) {
@@ -209,6 +214,138 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _openAssignProjectsDialog(UserProfileModel target) async {
+    if (_projects.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('لا توجد مشاريع مسجلة لتخصيصها.')),
+      );
+      return;
+    }
+
+    final selectedIds = target.assignedProjectIds.toSet();
+    bool saving = false;
+    String? dialogError;
+
+    final updated = await showDialog<UserProfileModel>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('تحديد مشاريع المشرف: ${target.fullName}'),
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'اختر المشاريع التي يُسمح لهذا المشرف بالعمل عليها (المستخلصات والمصروفات والمقاولين):',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  if (dialogError != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Theme.of(ctx).colorScheme.errorContainer,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        dialogError!,
+                        style: TextStyle(
+                          color: Theme.of(ctx).colorScheme.onErrorContainer,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  ..._projects.map((p) {
+                    final checked = selectedIds.contains(p.id);
+                    return CheckboxListTile(
+                      value: checked,
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: Text(
+                        '${p.costCenterCode} - ${p.name}',
+                        style: const TextStyle(fontSize: 13.5),
+                      ),
+                      onChanged: saving
+                          ? null
+                          : (val) {
+                              setDialogState(() {
+                                if (val == true) {
+                                  selectedIds.add(p.id);
+                                } else {
+                                  selectedIds.remove(p.id);
+                                }
+                              });
+                            },
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      setDialogState(() {
+                        saving = true;
+                        dialogError = null;
+                      });
+                      try {
+                        final res = await widget.apiService.updateUser(
+                          target.id,
+                          assignedProjectIds: selectedIds.toList(),
+                        );
+                        if (ctx.mounted) Navigator.of(ctx).pop(res);
+                      } on ApiException catch (e) {
+                        setDialogState(() {
+                          dialogError = e.message;
+                          saving = false;
+                        });
+                      } catch (_) {
+                        setDialogState(() {
+                          dialogError = 'تعذر حفظ المشاريع المخصصة.';
+                          saving = false;
+                        });
+                      }
+                    },
+              child: Text(saving ? 'جاري الحفظ...' : 'حفظ المشاريع'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (updated != null && mounted) {
+      setState(() {
+        _users = _users
+            .map((u) => u.id == updated.id ? updated : u)
+            .toList();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'تم تحديث المشاريع المخصصة للمشرف "${updated.fullName}"',
+          ),
+        ),
+      );
+    }
+  }
+
   Future<void> _openCreateUserDialog() async {
     final isAdmin = widget.authController.currentUser?.isAdmin ?? false;
     final created = await showDialog<UserProfileModel>(
@@ -217,6 +354,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       builder: (_) => _CreateUserDialog(
         apiService: widget.apiService,
         supervisorOnly: !isAdmin,
+        projects: _projects,
       ),
     );
     if (created != null && mounted) {
@@ -653,6 +791,52 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 ),
                               ),
                       ),
+                      if (u.role == 'supervisor')
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppTheme.surfaceBg,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: AppTheme.borderColor),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.apartment_outlined,
+                                size: 18,
+                                color: u.assignedProjects.isNotEmpty
+                                    ? AppTheme.primaryColor
+                                    : AppTheme.warningColor,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  u.assignedProjects.isEmpty
+                                      ? 'المشاريع المخصصة: لم يتم تحديد مشاريع بعد'
+                                      : 'المشاريع: ${u.assignedProjects.map((p) => p.name).join(' • ')}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: u.assignedProjects.isNotEmpty
+                                        ? AppTheme.textPrimary
+                                        : AppTheme.warningColor,
+                                  ),
+                                ),
+                              ),
+                              if (isAdmin)
+                                TextButton.icon(
+                                  onPressed: isBusy
+                                      ? null
+                                      : () => _openAssignProjectsDialog(u),
+                                  icon: const Icon(Icons.edit_outlined, size: 16),
+                                  label: const Text('تحديد المشاريع'),
+                                ),
+                            ],
+                          ),
+                        ),
                       if (isAdmin && u.role == 'treasury')
                         Container(
                           margin: const EdgeInsets.only(bottom: 8),
@@ -722,10 +906,12 @@ class _CreateUserDialog extends StatefulWidget {
   const _CreateUserDialog({
     required this.apiService,
     this.supervisorOnly = false,
+    this.projects = const [],
   });
 
   final ApiService apiService;
   final bool supervisorOnly;
+  final List<ProjectModel> projects;
 
   @override
   State<_CreateUserDialog> createState() => _CreateUserDialogState();
@@ -745,6 +931,7 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
 
   String _role = 'supervisor';
   bool _canCreateSupervisors = false;
+  final Set<int> _selectedProjectIds = {};
   bool _submitting = false;
   String? _error;
 
@@ -780,6 +967,9 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
         supervisorCode: _supervisorCodeController.text.trim(),
         canCreateSupervisors: (!widget.supervisorOnly && effectiveRole == 'treasury')
             ? _canCreateSupervisors
+            : null,
+        assignedProjectIds: effectiveRole == 'supervisor'
+            ? _selectedProjectIds.toList()
             : null,
         openingAmount: openingAmount.isEmpty ? null : openingAmount,
         custodyName: custodyName.isEmpty
@@ -965,6 +1155,43 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
                     ),
                   ),
                 const SizedBox(height: 12),
+                if ((widget.supervisorOnly || _role == 'supervisor') &&
+                    widget.projects.isNotEmpty) ...[
+                  const Text(
+                    'المشاريع المخصصة للمشرف',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: widget.projects.map((p) {
+                      final selected = _selectedProjectIds.contains(p.id);
+                      return FilterChip(
+                        label: Text(
+                          '${p.costCenterCode} - ${p.name}',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        selected: selected,
+                        onSelected: _submitting
+                            ? null
+                            : (val) {
+                                setState(() {
+                                  if (val) {
+                                    _selectedProjectIds.add(p.id);
+                                  } else {
+                                    _selectedProjectIds.remove(p.id);
+                                  }
+                                });
+                              },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 TextFormField(
                   controller: _supervisorCodeController,
                   enabled: !_submitting,

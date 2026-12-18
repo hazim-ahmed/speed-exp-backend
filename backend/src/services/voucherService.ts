@@ -29,6 +29,7 @@ import {
 import { formatMoney, sumMoney, toDecimal } from '../utils/decimal';
 import { computeContractorAccountStatement } from './contractorService';
 import { assertCustodyOutflowAllowed, lockUserCustodyAndGetBalance } from './custodyService';
+import { assertSupervisorProjectAccess } from './supervisorScopeService';
 
 export interface VoucherLineInput {
   amount: string;
@@ -472,6 +473,32 @@ async function assertSupervisorVoucherRules(
   }
 }
 
+async function assertSupervisorLineProjects(
+  actorUserId: number,
+  lines: Array<{ projectId?: number | null }>,
+  transaction: Transaction,
+): Promise<void> {
+  const user = await User.findByPk(actorUserId, {
+    attributes: ['id', 'role'],
+    transaction,
+  });
+  if (!user || user.role !== 'supervisor') return;
+
+  const projectIds = new Set<number>();
+  for (const line of lines) {
+    if (line.projectId != null) {
+      projectIds.add(line.projectId);
+    }
+  }
+  for (const projectId of projectIds) {
+    await assertSupervisorProjectAccess(
+      { id: user.id, role: user.role },
+      projectId,
+      transaction,
+    );
+  }
+}
+
 export async function createDraftVoucher(actorUserId: number, input: CreateVoucherInput) {
   return sequelize.transaction(async (transaction) => {
     await assertSupervisorVoucherRules(
@@ -500,6 +527,8 @@ export async function createDraftVoucher(actorUserId: number, input: CreateVouch
       },
       transaction,
     );
+
+    await assertSupervisorLineProjects(actorUserId, lines, transaction);
 
     const voucher = await Voucher.create(
       {
@@ -605,6 +634,8 @@ export async function updateDraftVoucher(
       },
       transaction,
     );
+
+    await assertSupervisorLineProjects(actorUserId, lines, transaction);
 
     voucher.direction = input.direction;
     voucher.purpose = input.purpose;
@@ -759,6 +790,12 @@ async function confirmVoucherInternal(
   if (lines.length === 0) {
     throw AppError.badRequest(ErrorCodes.VALIDATION_ERROR, 'السند لا يحتوي على أي سطور');
   }
+
+  await assertSupervisorLineProjects(
+    actorUserId,
+    lines.map((l) => ({ projectId: l.project_id })),
+    transaction,
+  );
 
   const linesTotal = sumMoney(lines.map((l) => l.amount));
   if (!linesTotal.equals(toDecimal(voucher.amount))) {

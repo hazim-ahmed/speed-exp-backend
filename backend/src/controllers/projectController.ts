@@ -9,12 +9,12 @@ export async function createProject(req: Request, res: Response): Promise<void> 
 export async function listProjects(req: Request, res: Response): Promise<void> {
   const q = ((req as Request & { validatedQuery?: Record<string, unknown> }).validatedQuery ??
     req.query) as { status?: 'active' | 'completed' | 'on_hold'; search?: string };
-  const projects = await projectService.listProjects(q);
+  const projects = await projectService.listProjects(q, req.user);
   res.json({ success: true, data: projects });
 }
 
 export async function getProject(req: Request, res: Response): Promise<void> {
-  const project = await projectService.getProjectById(Number(req.params.id));
+  const project = await projectService.getProjectById(Number(req.params.id), req.user);
   res.json({ success: true, data: project });
 }
 

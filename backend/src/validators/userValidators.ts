@@ -23,6 +23,7 @@ export const createUserSchema = z.object({
   supervisorCode: supervisorCodeSchema.nullable().optional(),
   canCreateSupervisors: z.boolean().optional().default(false),
   isActive: z.boolean().optional().default(true),
+  assignedProjectIds: z.array(z.number().int().positive()).optional(),
   openCustody: openCustodySchema.optional(),
 });
 
@@ -33,6 +34,7 @@ export const updateUserSchema = z
     supervisorCode: supervisorCodeSchema.nullable().optional(),
     canCreateSupervisors: z.boolean().optional(),
     isActive: z.boolean().optional(),
+    assignedProjectIds: z.array(z.number().int().positive()).optional(),
     password: z.string().min(6, 'كلمة المرور يجب أن تكون 6 أحرف على الأقل').max(128).optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
