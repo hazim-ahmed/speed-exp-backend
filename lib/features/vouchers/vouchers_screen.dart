@@ -62,23 +62,35 @@ class _VouchersScreenState extends State<VouchersScreen> {
   }
 
   Future<void> _loadReferenceData() async {
-    try {
-      final results = await Future.wait([
-        widget.apiService.listProjects(),
-        widget.apiService.listBankAccounts(),
-        widget.apiService.listExpenseCategories(),
-        widget.apiService.listContractors(),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _projects = results[0] as List<ProjectModel>;
-        _bankAccounts = results[1] as List<BankAccountModel>;
-        _expenseCategories = results[2] as List<ExpenseCategoryModel>;
-        _contractors = results[3] as List<ContractorModel>;
-      });
-    } catch (_) {
-      // Non-fatal: individual lists default to empty
-    }
+    final isSupervisor = widget.currentUser?.isSupervisor ?? false;
+    final projectsFuture = widget.apiService
+        .listProjects()
+        .catchError((_) => <ProjectModel>[]);
+    final bankAccountsFuture = isSupervisor
+        ? Future.value(<BankAccountModel>[])
+        : widget.apiService
+            .listBankAccounts()
+            .catchError((_) => <BankAccountModel>[]);
+    final categoriesFuture = widget.apiService
+        .listExpenseCategories()
+        .catchError((_) => <ExpenseCategoryModel>[]);
+    final contractorsFuture = widget.apiService
+        .listContractors()
+        .catchError((_) => <ContractorModel>[]);
+
+    final results = await Future.wait([
+      projectsFuture,
+      bankAccountsFuture,
+      categoriesFuture,
+      contractorsFuture,
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _projects = results[0] as List<ProjectModel>;
+      _bankAccounts = results[1] as List<BankAccountModel>;
+      _expenseCategories = results[2] as List<ExpenseCategoryModel>;
+      _contractors = results[3] as List<ContractorModel>;
+    });
   }
 
   Future<void> _loadVouchers() async {
