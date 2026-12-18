@@ -220,7 +220,6 @@ export async function transferBetweenCustodies(
     );
 
     const targetCustody = await CashCustody.findByPk(input.targetCustodyId, {
-      include: [{ model: User, as: 'holder', attributes: ['id', 'full_name', 'role'] }],
       transaction,
       lock: Transaction.LOCK.UPDATE,
     });
@@ -242,7 +241,10 @@ export async function transferBetweenCustodies(
       transaction,
     );
 
-    const targetHolder = (targetCustody as CashCustody & { holder?: User }).holder;
+    const targetHolder = await User.findByPk(targetCustody.holder_user_id, {
+      attributes: ['id', 'full_name', 'role'],
+      transaction,
+    });
     const targetLabel = targetHolder?.full_name || targetCustody.name;
     const customNote = input.note?.trim();
 

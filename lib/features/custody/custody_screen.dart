@@ -290,8 +290,13 @@ class _CustodyScreenState extends State<CustodyScreen> {
   }
 
   Future<void> _openTransferToSupervisorDialog() async {
-    final myCustodyId = _overview?.custody.id;
-    final targets = _allCustodies.where((c) => c.custody.id != myCustodyId).toList();
+    final currentUserId = widget.currentUser?.id;
+    final targets = _allCustodies.where((c) {
+      if (currentUserId != null) {
+        return c.custody.holderUserId != currentUserId;
+      }
+      return c.custody.id != _overview?.custody.id;
+    }).toList();
     if (targets.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
