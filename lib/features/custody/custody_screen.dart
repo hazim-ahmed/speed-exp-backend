@@ -4,6 +4,7 @@ import '../../core/core.dart';
 import '../../models/models.dart';
 import '../../services/services.dart';
 import '../../widgets/widgets.dart';
+import '../vouchers/voucher_form_dialog.dart';
 
 class CustodyScreen extends StatefulWidget {
   const CustodyScreen({
@@ -289,6 +290,34 @@ class _CustodyScreenState extends State<CustodyScreen> {
     );
   }
 
+  Future<void> _openFundOwnCustodyDialog() async {
+    List<BankAccountModel> banks = const [];
+    try {
+      banks = await widget.apiService.listBankAccounts();
+    } catch (_) {
+      // Non-fatal: custody_funding works even without bank accounts.
+    }
+    if (!mounted) return;
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => VoucherFormDialog(
+        apiService: widget.apiService,
+        initialDirection: 'receipt',
+        initialPurpose: 'custody_funding',
+        projects: const [],
+        bankAccounts: banks,
+        expenseCategories: const [],
+        contractors: const [],
+        isSupervisor: false,
+        isAdmin: widget.currentUser?.isAdmin ?? false,
+      ),
+    );
+    if (saved == true && mounted) {
+      await _loadCustody();
+    }
+  }
+
   Future<void> _openTransferToSupervisorDialog() async {
     final currentUserId = widget.currentUser?.id;
     final targets = _allCustodies.where((c) {
@@ -497,10 +526,17 @@ class _CustodyScreenState extends State<CustodyScreen> {
           spacing: 8,
           runSpacing: 8,
           children: [
+            if (widget.currentUser?.isAdmin == true ||
+                widget.currentUser?.isTreasury == true)
+              FilledButton.icon(
+                onPressed: _isLoading ? null : _openFundOwnCustodyDialog,
+                icon: const Icon(Icons.add_card_rounded, size: 18),
+                label: const Text('تغذية العهدة (سند قبض)'),
+              ),
             if ((widget.currentUser?.isAdmin == true ||
                     widget.currentUser?.isTreasury == true) &&
                 _overview != null)
-              FilledButton.icon(
+              OutlinedButton.icon(
                 onPressed: _isLoading ? null : _openTransferToSupervisorDialog,
                 icon: const Icon(Icons.swap_horiz_rounded, size: 18),
                 label: const Text('تغذية عهدة مشرف'),

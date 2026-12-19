@@ -1171,6 +1171,22 @@ async function confirmVoucherInternal(
       },
       { transaction },
     );
+  } else if (voucher.purpose === 'custody_funding' && !voucher.bank_account_id) {
+    const effectiveDate = voucher.bank_execution_date || voucher.voucher_date;
+    const { custody } = await lockUserCustodyAndGetBalance(actorUserId, transaction);
+    const refPart = voucher.bank_reference ? ` - مرجع: ${voucher.bank_reference}` : '';
+
+    await CashMovement.create(
+      {
+        custody_id: custody.id,
+        voucher_id: voucher.id,
+        movement_type: 'inflow',
+        amount: voucher.amount,
+        effective_date: effectiveDate,
+        note: voucher.description ?? `تغذية العهدة بحوالة (${voucher.party_name}${refPart})`,
+      },
+      { transaction },
+    );
   } else if (voucher.purpose === 'custody_funding' || voucher.purpose === 'custody_return') {
     if (!voucher.bank_account_id || !voucher.bank_reference) {
       throw AppError.badRequest(

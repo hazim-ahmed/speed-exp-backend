@@ -304,14 +304,16 @@ export async function createUser(input: CreateUserInput): Promise<UserDto> {
       { transaction },
     );
 
-    const shouldAutoOpenSupervisorCustody =
-      !input.openCustody && input.role === 'supervisor';
+    const shouldAutoOpenCustody =
+      !input.openCustody && (input.role === 'supervisor' || input.role === 'treasury');
 
-    if (input.openCustody || shouldAutoOpenSupervisorCustody) {
+    if (input.openCustody || shouldAutoOpenCustody) {
       const todayIso = new Date().toISOString().slice(0, 10);
       const custodyName =
         input.openCustody?.custodyName?.trim() ||
-        `عهدة مصاريف المشرف - ${input.fullName.trim()}`;
+        (input.role === 'treasury'
+          ? `عهدة الصندوق - ${input.fullName.trim()}`
+          : `عهدة مصاريف المشرف - ${input.fullName.trim()}`);
       const openedOn = input.openCustody?.openedOn || todayIso;
       const openingAmount = input.openCustody?.openingAmount ?? '0.00';
 

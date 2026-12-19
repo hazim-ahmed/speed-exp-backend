@@ -15,6 +15,8 @@ class VoucherFormDialog extends StatefulWidget {
     required this.apiService,
     this.existingDraft,
     this.initialExtract,
+    this.initialDirection,
+    this.initialPurpose,
     required this.projects,
     required this.bankAccounts,
     required this.expenseCategories,
@@ -26,6 +28,8 @@ class VoucherFormDialog extends StatefulWidget {
   final ApiService apiService;
   final VoucherModel? existingDraft;
   final ContractorExtractModel? initialExtract;
+  final String? initialDirection;
+  final String? initialPurpose;
   final List<ProjectModel> projects;
   final List<BankAccountModel> bankAccounts;
   final List<ExpenseCategoryModel> expenseCategories;
@@ -223,8 +227,11 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       );
       _hydrateExistingLines();
     } else {
-      _direction = 'disbursement';
-      _purpose = widget.isSupervisor ? 'direct_expense' : 'contractor_payment';
+      _direction = widget.initialDirection ?? 'disbursement';
+      _purpose = widget.initialPurpose ??
+          (_direction == 'receipt'
+              ? 'custody_funding'
+              : (widget.isSupervisor ? 'direct_expense' : 'contractor_payment'));
       _paymentMethod = 'cash';
       _voucherDate = AppFormatters.todayIso();
       _bankExecutionDate = AppFormatters.todayIso();
@@ -541,8 +548,9 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
     }
 
     // Validate bank / cheque requirements
-    if ((_paymentMethod == 'bank_transfer' || _paymentMethod == 'cheque') &&
-        _bankAccountId == null) {
+    final requiresBankAccount = _paymentMethod == 'cheque' ||
+        (_paymentMethod == 'bank_transfer' && _purpose != 'custody_funding');
+    if (requiresBankAccount && _bankAccountId == null) {
       setState(() {
         _errorMessage = 'يرجى اختيار الحساب البنكي.';
       });
@@ -1202,24 +1210,36 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
               DropdownButtonFormField<int?>(
                 initialValue: _bankAccountId,
                 isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'الحساب البنكي *',
+                decoration: InputDecoration(
+                  labelText: _purpose == 'custody_funding'
+                      ? 'الحساب البنكي (اختياري للحوالة الواردة)'
+                      : 'الحساب البنكي *',
                 ),
-                items: widget.bankAccounts
-                    .map(
-                      (b) => DropdownMenuItem<int?>(
-                        value: b.id,
-                        child: Text(
-                          b.displayName,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                items: [
+                  if (_purpose == 'custody_funding')
+                    const DropdownMenuItem<int?>(
+                      value: null,
+                      child: Text(
+                        'حوالة واردة مباشرة للعهدة (بدون حساب بنكي)',
+                        overflow: TextOverflow.ellipsis,
                       ),
-                    )
-                    .toList(),
+                    ),
+                  ...widget.bankAccounts.map(
+                    (b) => DropdownMenuItem<int?>(
+                      value: b.id,
+                      child: Text(
+                        b.displayName,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ],
                 onChanged: _isSaving
                     ? null
                     : (v) => setState(() => _bankAccountId = v),
-                validator: (v) => v == null ? 'يرجى اختيار الحساب البنكي' : null,
+                validator: (v) => (_purpose != 'custody_funding' && v == null)
+                    ? 'يرجى اختيار الحساب البنكي'
+                    : null,
               ),
               TextFormField(
                 controller: _bankReferenceController,

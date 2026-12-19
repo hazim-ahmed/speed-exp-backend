@@ -54,11 +54,45 @@ export async function lockUserCustodyAndGetBalance(
   userId: number,
   transaction: Transaction,
 ): Promise<{ custody: CashCustody; balance: Decimal }> {
-  const custody = await CashCustody.findOne({
+  let custody = await CashCustody.findOne({
     where: { holder_user_id: userId },
     transaction,
     lock: Transaction.LOCK.UPDATE,
   });
+  if (!custody) {
+    const user = await User.findByPk(userId, {
+      attributes: ['id', 'full_name', 'role'],
+      transaction,
+    });
+    if (user && (user.role === 'admin' || user.role === 'treasury' || user.role === 'supervisor')) {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const name =
+        user.role === 'supervisor'
+          ? `عهدة مصاريف المشرف - ${user.full_name}`
+          : user.role === 'treasury'
+            ? `عهدة الصندوق - ${user.full_name}`
+            : 'العهدة النقدية الرئيسية';
+      custody = await CashCustody.create(
+        {
+          holder_user_id: user.id,
+          name,
+          opened_on: todayIso,
+        },
+        { transaction },
+      );
+      await CashMovement.create(
+        {
+          custody_id: custody.id,
+          voucher_id: null,
+          movement_type: 'opening',
+          amount: '0.00',
+          effective_date: todayIso,
+          note: 'الرصيد الافتتاحي للعهدة',
+        },
+        { transaction },
+      );
+    }
+  }
   if (!custody) {
     throw new AppError(
       404,
@@ -394,10 +428,38 @@ export async function listCustodies() {
 }
 
 export async function getMyCustody(userId: number) {
-  const custody = await CashCustody.findOne({
+  let custody = await CashCustody.findOne({
     where: { holder_user_id: userId },
     include: [{ model: User, as: 'holder', attributes: ['id', 'full_name', 'login_name'] }],
   });
+  if (!custody) {
+    const user = await User.findByPk(userId, {
+      attributes: ['id', 'full_name', 'role'],
+    });
+    if (user && (user.role === 'admin' || user.role === 'treasury' || user.role === 'supervisor')) {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const name =
+        user.role === 'supervisor'
+          ? `عهدة مصاريف المشرف - ${user.full_name}`
+          : user.role === 'treasury'
+            ? `عهدة الصندوق - ${user.full_name}`
+            : 'العهدة النقدية الرئيسية';
+      try {
+        await createCustody({
+          holderUserId: user.id,
+          name,
+          openedOn: todayIso,
+          openingBalance: '0.00',
+        });
+      } catch {
+        // Ignore race condition if created concurrently.
+      }
+      custody = await CashCustody.findOne({
+        where: { holder_user_id: userId },
+        include: [{ model: User, as: 'holder', attributes: ['id', 'full_name', 'login_name'] }],
+      });
+    }
+  }
   if (!custody) {
     throw new AppError(
       404,
