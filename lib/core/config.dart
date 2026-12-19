@@ -10,6 +10,6 @@ class AppConfig {
   );
 
   static const String tokenStorageKey = 'speed_exp_jwt_token';
-  static const String appTitle = 'نظام حسابات المقاولات والعهدة النقدية';
+  static const String appTitle = 'بنيان المالي';
   static const String defaultCurrency = 'ر.س';
 }
