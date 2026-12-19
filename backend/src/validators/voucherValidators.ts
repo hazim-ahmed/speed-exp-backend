@@ -42,6 +42,13 @@ export const createVoucherSchema = z
     bankReference: z.string().trim().max(150).optional().nullable(),
     bankExecutionDate: dateOnlySchema.optional().nullable(),
     cheque: draftChequeInputSchema.optional().nullable(),
+    extractOverrideReason: z
+      .string()
+      .trim()
+      .min(3, 'سبب الاستثناء يجب ألا يقل عن 3 أحرف')
+      .max(500)
+      .nullable()
+      .optional(),
     lines: z.array(voucherLineInputSchema).min(1, 'يجب إضافة سطر واحد على الأقل للسند'),
   })
   .superRefine((data, ctx) => {

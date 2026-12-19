@@ -32,6 +32,8 @@ class AppShell extends StatelessWidget {
     required this.onSelect,
     required this.currentUser,
     required this.onLogout,
+    this.unreadNotificationsCount = 0,
+    this.onOpenNotifications,
   });
 
   final List<AppDestination> destinations;
@@ -39,6 +41,8 @@ class AppShell extends StatelessWidget {
   final ValueChanged<int> onSelect;
   final UserModel currentUser;
   final VoidCallback onLogout;
+  final int unreadNotificationsCount;
+  final VoidCallback? onOpenNotifications;
 
   static const double desktopBreakpoint = 960;
   static const double extendedRailBreakpoint = 1240;
@@ -311,6 +315,57 @@ class AppShell extends StatelessWidget {
     return primary;
   }
 
+  Widget _buildNotificationBellButton() {
+    final badgeText = unreadNotificationsCount > 9
+        ? '9+'
+        : '$unreadNotificationsCount';
+    return IconButton(
+      tooltip: 'الإشعارات',
+      onPressed: onOpenNotifications,
+      icon: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Icon(
+            unreadNotificationsCount > 0
+                ? Icons.notifications_active_outlined
+                : Icons.notifications_outlined,
+          ),
+          if (unreadNotificationsCount > 0)
+            PositionedDirectional(
+              top: -5,
+              end: -6,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 4.5,
+                  vertical: 1.5,
+                ),
+                constraints: const BoxConstraints(
+                  minWidth: 17,
+                  minHeight: 17,
+                ),
+                decoration: BoxDecoration(
+                  color: AppTheme.negativeColor,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: Colors.white, width: 1.5),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  badgeText,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    height: 1.0,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
@@ -400,8 +455,9 @@ class AppShell extends StatelessWidget {
                   ),
                 ],
               ),
-            )
-          else if (hasMoreHub)
+            ),
+          _buildNotificationBellButton(),
+          if (!isDesktop && hasMoreHub)
             IconButton(
               tooltip: 'الأقسام والمزيد',
               onPressed: () => _showMoreHub(context, visibleIndices),

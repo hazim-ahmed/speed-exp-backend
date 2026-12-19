@@ -60,11 +60,15 @@ export const uploadAttachmentSchema = z
   .object({
     voucherId: optionalPositiveIntFromMultipart,
     chequeEventId: optionalPositiveIntFromMultipart,
+    extractId: optionalPositiveIntFromMultipart,
     attachmentType: attachmentTypeSchema,
   })
   .refine(
-    (data) => data.voucherId !== undefined || data.chequeEventId !== undefined,
+    (data) =>
+      data.voucherId !== undefined ||
+      data.chequeEventId !== undefined ||
+      data.extractId !== undefined,
     {
-      message: 'يجب ربط المرفق بسند أو بحدث شيك على الأقل',
+      message: 'يجب ربط المرفق بسند أو بحدث شيك أو بمستخلص على الأقل',
     },
   );

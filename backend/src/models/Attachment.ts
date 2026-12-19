@@ -14,6 +14,7 @@ export class Attachment extends Model<
   declare id: CreationOptional<number>;
   declare voucher_id: number | null;
   declare cheque_event_id: number | null;
+  declare extract_id: CreationOptional<number | null>;
   declare attachment_type: string;
   declare original_name: string;
   declare storage_key: string;
@@ -29,6 +30,7 @@ export function initAttachmentModel(sequelize: Sequelize): typeof Attachment {
       id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
       voucher_id: { type: DataTypes.INTEGER, allowNull: true },
       cheque_event_id: { type: DataTypes.INTEGER, allowNull: true },
+      extract_id: { type: DataTypes.INTEGER, allowNull: true },
       attachment_type: { type: DataTypes.STRING(40), allowNull: false },
       original_name: { type: DataTypes.STRING(255), allowNull: false },
       storage_key: { type: DataTypes.STRING(255), allowNull: false, unique: true },

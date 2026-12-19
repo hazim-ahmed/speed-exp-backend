@@ -1,3 +1,4 @@
+import 'attachment_models.dart';
 import 'contractor_models.dart';
 import 'json_helpers.dart';
 import 'project_models.dart';
@@ -82,6 +83,9 @@ class ContractorExtractModel {
     required this.workSummary,
     this.notes,
     required this.status,
+    this.rejectReason,
+    this.needsReview = false,
+    this.attachments = const [],
     this.createdAt,
     this.supervisor,
     this.contractorAccount,
@@ -96,7 +100,10 @@ class ContractorExtractModel {
   final String paidAmount;
   final String workSummary;
   final String? notes;
-  final String status; // issued | partially_paid | paid | cancelled
+  final String status; // issued | partially_paid | paid | rejected | cancelled
+  final String? rejectReason;
+  final bool needsReview;
+  final List<AttachmentModel> attachments;
   final String? createdAt;
   final ExtractSupervisorModel? supervisor;
   final ExtractContractorAccountModel? contractorAccount;
@@ -104,8 +111,12 @@ class ContractorExtractModel {
   bool get isIssued => status == 'issued';
   bool get isPartiallyPaid => status == 'partially_paid';
   bool get isPaid => status == 'paid';
+  bool get isRejected => status == 'rejected';
   bool get isCancelled => status == 'cancelled';
   bool get canPay => isIssued || isPartiallyPaid;
+  double get paidAmountNum =>
+      _toHalalas(paidAmount).toDouble() / 100.0;
+  bool get hasZeroPaid => _toHalalas(paidAmount) <= BigInt.zero;
 
   String get remainingAmount {
     final total = _toHalalas(amount);
@@ -141,6 +152,8 @@ class ContractorExtractModel {
         return 'مصروف جزئياً';
       case 'paid':
         return 'تم الصرف';
+      case 'rejected':
+        return 'مرفوض';
       case 'cancelled':
         return 'ملغى';
       default:
@@ -169,6 +182,16 @@ class ContractorExtractModel {
       workSummary: parseString(json['work_summary'] ?? json['workSummary']),
       notes: parseNullableString(json['notes']),
       status: parseString(json['status'], 'issued'),
+      rejectReason: parseNullableString(
+        json['rejectReason'] ?? json['reject_reason'],
+      ),
+      needsReview: parseBool(
+        json['needsReview'] ?? json['needs_review'],
+        false,
+      ),
+      attachments: asJsonList(json['attachments'])
+          .map(AttachmentModel.fromJson)
+          .toList(),
       createdAt: parseNullableString(json['created_at'] ?? json['createdAt']),
       supervisor: supervisorMap != null
           ? ExtractSupervisorModel.fromJson(supervisorMap)

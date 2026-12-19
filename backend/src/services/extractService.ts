@@ -4,6 +4,7 @@ import { sequelize } from '../config/database';
 import { AppError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/errorCodes';
 import {
+  Attachment,
   AuditEvent,
   Contractor,
   ContractorExtract,
@@ -17,7 +18,9 @@ import {
 } from '../models';
 import { formatMoney, toDecimal } from '../utils/decimal';
 import { computeContractorAccountStatement } from './contractorService';
+import { notifyRoles, notifyUsers } from './notificationService';
 import { assertSupervisorProjectAccess } from './supervisorScopeService';
+import { ensureUserSupervisorCode } from './userService';
 
 export interface CreateExtractInput {
   contractorAccountId: number;
@@ -44,8 +47,7 @@ async function generateExtractNumber(
   actorUserId: number,
   transaction: Transaction,
 ): Promise<string> {
-  const user = await User.findByPk(actorUserId, { transaction });
-  const supervisorCode = user?.supervisor_code || String(actorUserId % 100).padStart(2, '0');
+  const supervisorCode = await ensureUserSupervisorCode(actorUserId, transaction);
   const prefix = `EXT-${supervisorCode}`;
 
   const rows = (await sequelize.query(
@@ -87,6 +89,11 @@ export async function getExtractById(
           { model: Project, as: 'project' },
           { model: ExpenseCategory, as: 'expenseCategory', required: false },
         ],
+      },
+      {
+        model: Attachment,
+        as: 'attachments',
+        required: false,
       },
       {
         model: VoucherLine,
@@ -211,6 +218,18 @@ export async function createExtract(
       { transaction },
     );
 
+    await notifyRoles(
+      ['admin', 'treasury'],
+      {
+        type: 'extract_issued',
+        title: 'مستخلص مقاول جديد',
+        body: `تم إصدار المستخلص رقم ${extractNo} بمبلغ ${formatMoney(input.amount)} ريال`,
+        entityType: 'extract',
+        entityId: extract.id,
+      },
+      { excludeUserId: actorUserId, transaction },
+    );
+
     return getExtractById(extract.id, transaction);
   });
 }
@@ -256,6 +275,11 @@ export async function listExtracts(filters: ListExtractsFilters, actor: ActorCon
           { model: ExpenseCategory, as: 'expenseCategory', required: false },
         ],
       },
+      {
+        model: Attachment,
+        as: 'attachments',
+        required: false,
+      },
     ],
     order: [
       ['extract_date', 'DESC'],
@@ -285,6 +309,9 @@ export async function cancelExtract(
     if (extract.status === 'cancelled') {
       throw AppError.conflict(ErrorCodes.CONFLICT, 'المستخلص ملغى بالفعل');
     }
+    if (extract.status === 'rejected') {
+      throw AppError.conflict(ErrorCodes.CONFLICT, 'لا يمكن إلغاء مستخلص مرفوض');
+    }
 
     if (toDecimal(extract.paid_amount).greaterThan(0)) {
       throw AppError.conflict(
@@ -306,6 +333,62 @@ export async function cancelExtract(
         metadata: { extractNo: extract.extract_no },
       },
       { transaction },
+    );
+
+    return getExtractById(extract.id, transaction);
+  });
+}
+
+export async function rejectExtract(
+  extractId: number,
+  actor: ActorContext,
+  reason: string,
+) {
+  return sequelize.transaction(async (transaction) => {
+    const extract = await ContractorExtract.findByPk(extractId, {
+      transaction,
+      lock: Transaction.LOCK.UPDATE,
+    });
+    if (!extract) {
+      throw AppError.notFound('المستخلص غير موجود');
+    }
+
+    if (extract.status !== 'issued' || toDecimal(extract.paid_amount).greaterThan(0)) {
+      throw AppError.conflict(
+        ErrorCodes.CONFLICT,
+        'لا يمكن رفض المستخلص إلا إذا كان بحالة صادر ولم يتم صرف أي دفعة منه',
+      );
+    }
+
+    const trimmedReason = reason.trim();
+    extract.status = 'rejected';
+    extract.reject_reason = trimmedReason;
+    extract.rejected_by = actor.id;
+    extract.rejected_at = new Date();
+    await extract.save({ transaction });
+
+    await AuditEvent.create(
+      {
+        entity_type: 'contractor_extract',
+        entity_id: extract.id,
+        action: 'rejected',
+        actor_user_id: actor.id,
+        reason: trimmedReason,
+        metadata: { extractNo: extract.extract_no },
+      },
+      { transaction },
+    );
+
+    await notifyUsers(
+      [extract.supervisor_user_id],
+      {
+        type: 'extract_rejected',
+        title: 'تم رفض مستخلص',
+        body: `تم رفض المستخلص رقم ${extract.extract_no}: ${trimmedReason}`,
+        entityType: 'extract',
+        entityId: extract.id,
+      },
+      transaction,
     );
 
     return getExtractById(extract.id, transaction);

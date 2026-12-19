@@ -1,3 +1,4 @@
+import Decimal from 'decimal.js';
 import {
   CreationOptional,
   DataTypes,
@@ -6,8 +7,9 @@ import {
   Model,
   Sequelize,
 } from 'sequelize';
+import { config } from '../config/env';
 
-export type ExtractStatus = 'issued' | 'partially_paid' | 'paid' | 'cancelled';
+export type ExtractStatus = 'issued' | 'partially_paid' | 'paid' | 'rejected' | 'cancelled';
 
 export class ContractorExtract extends Model<
   InferAttributes<ContractorExtract>,
@@ -23,8 +25,33 @@ export class ContractorExtract extends Model<
   declare work_summary: string;
   declare notes: string | null;
   declare status: CreationOptional<ExtractStatus>;
+  declare reject_reason: CreationOptional<string | null>;
+  declare rejected_by: CreationOptional<number | null>;
+  declare rejected_at: CreationOptional<Date | null>;
   declare created_at: CreationOptional<Date>;
   declare updated_at: CreationOptional<Date>;
+
+  override toJSON(): Record<string, unknown> {
+    const raw = super.toJSON() as Record<string, unknown>;
+    const account = (raw.contractorAccount ??
+      (this as unknown as { contractorAccount?: { agreement_mode?: string; agreementMode?: string } })
+        .contractorAccount) as { agreement_mode?: string; agreementMode?: string } | null | undefined;
+    const mode = account?.agreement_mode ?? account?.agreementMode;
+    let needsReview = false;
+    if (mode === 'open' && this.amount != null) {
+      try {
+        const threshold = config.openExtractReviewThreshold || '50000.00';
+        needsReview = new Decimal(String(this.amount)).greaterThanOrEqualTo(new Decimal(threshold));
+      } catch {
+        needsReview = false;
+      }
+    }
+    return {
+      ...raw,
+      needsReview,
+      needs_review: needsReview,
+    };
+  }
 }
 
 export function initContractorExtractModel(
@@ -50,6 +77,9 @@ export function initContractorExtractModel(
         allowNull: false,
         defaultValue: 'issued',
       },
+      reject_reason: { type: DataTypes.TEXT, allowNull: true },
+      rejected_by: { type: DataTypes.INTEGER, allowNull: true },
+      rejected_at: { type: DataTypes.DATE, allowNull: true },
       created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
       updated_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     },

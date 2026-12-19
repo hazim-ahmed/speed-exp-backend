@@ -28,6 +28,8 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
   String? _errorMessage;
   String? _statusFilter;
   List<ContractorExtractModel> _extracts = const [];
+  final Set<int> _uploadingExtractIds = {};
+  final Set<int> _downloadingAttachmentIds = {};
 
   // Reference lists for Create Extract & Pay Extract (VoucherFormDialog)
   List<ProjectModel> _projects = const [];
@@ -44,7 +46,19 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
   }
 
   bool _canCancelExtract(ContractorExtractModel ext) {
-    if (!ext.isIssued) return false;
+    if (!ext.isIssued || ext.paidAmountNum > 0) return false;
+    final user = widget.currentUser;
+    if (user == null) return false;
+    if (user.isAdmin || user.isTreasury) return true;
+    if (user.isSupervisor && ext.supervisorUserId == user.id) return true;
+    return false;
+  }
+
+  bool _canRejectExtract(ContractorExtractModel ext) {
+    return _canPayExtract && ext.isIssued && ext.paidAmountNum == 0;
+  }
+
+  bool _canAttachToExtract(ContractorExtractModel ext) {
     final user = widget.currentUser;
     if (user == null) return false;
     if (user.isAdmin || user.isTreasury) return true;
@@ -156,7 +170,7 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
       await _loadReferenceData();
     }
     if (!mounted) return;
-    final saved = await showDialog<bool>(
+    final saved = await showDialog<VoucherModel>(
       context: context,
       barrierDismissible: false,
       builder: (_) => VoucherFormDialog(
@@ -167,9 +181,17 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
         expenseCategories: _expenseCategories,
         contractors: _contractors,
         isSupervisor: false,
+        isAdmin: widget.currentUser?.isAdmin ?? false,
       ),
     );
-    if (saved == true && mounted) {
+    if (saved != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'تم حفظ مسودة سند الصرف #${saved.id} للمستخلص ${extract.extractNo}',
+          ),
+        ),
+      );
       await _loadExtracts();
     }
   }
@@ -239,6 +261,180 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
     }
   }
 
+  Future<void> _openRejectDialog(ContractorExtractModel extract) async {
+    final rejected = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _RejectExtractDialog(
+        apiService: widget.apiService,
+        extract: extract,
+      ),
+    );
+    if (rejected == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('تم رفض المستخلص ${extract.extractNo} وإشعار المشرف'),
+        ),
+      );
+      await _loadExtracts();
+    }
+  }
+
+  Future<void> _promptAndUploadExtractAttachment(
+    ContractorExtractModel extract,
+  ) async {
+    if (_uploadingExtractIds.contains(extract.id)) return;
+
+    final fromCamera = await showModalBottomSheet<bool>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: Text(
+                  'إرفاق مستند أو صورة للمستخلص ${extract.extractNo}',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(
+                  Icons.camera_alt_outlined,
+                  color: AppTheme.primaryColor,
+                ),
+                title: const Text('التقاط صورة بالكاميرا'),
+                subtitle: const Text('تصوير المستخلص الورقي الموقع مباشرة'),
+                onTap: () => Navigator.of(ctx).pop(true),
+              ),
+              ListTile(
+                leading: const Icon(
+                  Icons.upload_file_outlined,
+                  color: AppTheme.secondaryColor,
+                ),
+                title: const Text('اختيار صورة أو ملف PDF'),
+                subtitle: const Text('من المعرض أو ملفات الجهاز (PDF / صور)'),
+                onTap: () => Navigator.of(ctx).pop(false),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (fromCamera == null || !mounted) return;
+
+    PickedAttachmentData? picked;
+    try {
+      picked = fromCamera
+          ? await AttachmentPickerHelper.pickFromCamera()
+          : await AttachmentPickerHelper.pickFromFiles();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            fromCamera
+                ? 'تعذر التقاط الصورة بالكاميرا.'
+                : 'تعذر اختيار الملف.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    if (picked == null || !mounted) return;
+
+    setState(() => _uploadingExtractIds.add(extract.id));
+    try {
+      await widget.apiService.uploadAttachment(
+        bytes: picked.bytes,
+        filename: picked.filename,
+        mimeType: picked.mimeType,
+        attachmentType: 'extract_document',
+        extractId: extract.id,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'تم إرفاق "${picked.filename}" بالمستخلص ${extract.extractNo}',
+          ),
+        ),
+      );
+      await _loadExtracts();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر رفع المرفق. يرجى المحاولة مرة أخرى.')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _uploadingExtractIds.remove(extract.id));
+      }
+    }
+  }
+
+  Future<void> _openExtractAttachment(AttachmentModel att) async {
+    if (_downloadingAttachmentIds.contains(att.id)) return;
+    setState(() => _downloadingAttachmentIds.add(att.id));
+    try {
+      final file = await widget.apiService.downloadAttachment(att.id);
+      final filename = att.originalName.isNotEmpty
+          ? att.originalName
+          : (file.filename ?? 'extract-attachment-${att.id}');
+      final mimeType =
+          att.mimeType.isNotEmpty ? att.mimeType : file.contentType;
+      final isPdf = mimeType.toLowerCase().contains('pdf') ||
+          filename.toLowerCase().endsWith('.pdf');
+      if (isPdf) {
+        WebFileHelper.openPdfBytes(file.bytes, filename: filename);
+      } else {
+        WebFileHelper.downloadBytes(
+          file.bytes,
+          filename: filename,
+          mimeType: mimeType,
+        );
+      }
+    } on UnsupportedError catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.message ?? 'معاينة الملف غير مدعومة على هذه المنصة'),
+        ),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر تنزيل أو فتح المرفق')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _downloadingAttachmentIds.remove(att.id));
+      }
+    }
+  }
+
   Color _statusColor(String status) {
     switch (status) {
       case 'issued':
@@ -247,6 +443,8 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
         return AppTheme.warningColor;
       case 'paid':
         return AppTheme.positiveColor;
+      case 'rejected':
+        return AppTheme.negativeColor;
       case 'cancelled':
         return AppTheme.negativeColor;
       default:
@@ -347,6 +545,8 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
                     ),
                     const SizedBox(width: 8),
                     _buildFilterChip(label: 'تم الصرف', value: 'paid'),
+                    const SizedBox(width: 8),
+                    _buildFilterChip(label: 'مرفوض', value: 'rejected'),
                     const SizedBox(width: 8),
                     _buildFilterChip(label: 'ملغى', value: 'cancelled'),
                   ],
@@ -528,9 +728,61 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
                 StatusBadge(
                   label: ContractorExtractModel.statusLabel(ext.status),
                   color: statusColor,
+                  icon: ext.isRejected ? Icons.block_outlined : null,
                 ),
               ],
             ),
+            if (ext.needsReview) ...[
+              const SizedBox(height: 8),
+              const Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: StatusBadge(
+                  label: 'يحتاج مراجعة (عقد مفتوح)',
+                  color: AppTheme.warningColor,
+                  icon: Icons.warning_amber_rounded,
+                ),
+              ),
+            ],
+            if (ext.isRejected &&
+                ext.rejectReason != null &&
+                ext.rejectReason!.trim().isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: AppTheme.negativeColor.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: AppTheme.negativeColor.withValues(alpha: 0.3),
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.error_outline_rounded,
+                      size: 18,
+                      color: AppTheme.negativeColor,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'سبب الرفض: ${ext.rejectReason}',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.negativeColor,
+                          height: 1.35,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
 
             // Contractor + Project + Category + Date
@@ -660,17 +912,120 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
             ),
             const SizedBox(height: 12),
 
+            // Attachments list / chips (when present)
+            if (ext.attachments.isNotEmpty) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: AppTheme.surfaceBg,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppTheme.borderColor),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'المرفقات (${ext.attachments.length})',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: ext.attachments.map((att) {
+                        final isDownloading =
+                            _downloadingAttachmentIds.contains(att.id);
+                        final isPdf =
+                            att.mimeType.toLowerCase().contains('pdf') ||
+                                att.originalName.toLowerCase().endsWith('.pdf');
+                        return ActionChip(
+                          avatar: isDownloading
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : Icon(
+                                  isPdf
+                                      ? Icons.picture_as_pdf_outlined
+                                      : Icons.image_outlined,
+                                  size: 16,
+                                  color: AppTheme.primaryColor,
+                                ),
+                          label: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 210),
+                            child: Text(
+                              att.originalName,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          tooltip: 'فتح / تنزيل المرفق',
+                          onPressed: isDownloading
+                              ? null
+                              : () => _openExtractAttachment(att),
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+
             // Actions
             Wrap(
               spacing: 8,
               runSpacing: 8,
               alignment: WrapAlignment.end,
               children: [
+                if (_canAttachToExtract(ext))
+                  OutlinedButton.icon(
+                    onPressed: _uploadingExtractIds.contains(ext.id)
+                        ? null
+                        : () => _promptAndUploadExtractAttachment(ext),
+                    icon: _uploadingExtractIds.contains(ext.id)
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.attach_file_rounded, size: 18),
+                    label: Text(
+                      _uploadingExtractIds.contains(ext.id)
+                          ? 'جاري الرفع...'
+                          : 'إرفاق مستند / صورة',
+                    ),
+                  ),
                 OutlinedButton.icon(
                   onPressed: () => _downloadPdf(ext),
                   icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
                   label: const Text('مشاركة / PDF'),
                 ),
+                if (_canRejectExtract(ext))
+                  OutlinedButton.icon(
+                    onPressed: () => _openRejectDialog(ext),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.negativeColor,
+                      side: BorderSide(
+                        color: AppTheme.negativeColor.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    icon: const Icon(Icons.block_outlined, size: 18),
+                    label: const Text('رفض'),
+                  ),
                 if (_canCancelExtract(ext))
                   TextButton.icon(
                     onPressed: () => _confirmCancel(ext),
@@ -726,6 +1081,138 @@ class _AmountColumn extends StatelessWidget {
             fontWeight: FontWeight.w800,
             color: color,
           ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RejectExtractDialog extends StatefulWidget {
+  const _RejectExtractDialog({
+    required this.apiService,
+    required this.extract,
+  });
+
+  final ApiService apiService;
+  final ContractorExtractModel extract;
+
+  @override
+  State<_RejectExtractDialog> createState() => _RejectExtractDialogState();
+}
+
+class _RejectExtractDialogState extends State<_RejectExtractDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _reasonController = TextEditingController();
+  bool _isSubmitting = false;
+  String? _errorMessage;
+
+  @override
+  void dispose() {
+    _reasonController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_isSubmitting) return;
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    setState(() {
+      _isSubmitting = true;
+      _errorMessage = null;
+    });
+
+    try {
+      await widget.apiService.rejectExtract(
+        widget.extract.id,
+        reason: _reasonController.text.trim(),
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = MoneyMath.friendlyErrorMessage(
+          e.code,
+          e.message,
+          details: e.details,
+        );
+        _isSubmitting = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = 'تعذر رفض المستخلص. يرجى المحاولة مرة أخرى.';
+        _isSubmitting = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('رفض المستخلص ${widget.extract.extractNo}'),
+      content: SizedBox(
+        width: 420,
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'سيتم تغيير حالة المستخلص إلى "مرفوض" ومنع صرفه وإشعار المشرف بسبب الرفض.',
+                style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
+              ),
+              if (_errorMessage != null) ...[
+                const SizedBox(height: 12),
+                ErrorBanner(
+                  message: _errorMessage!,
+                  onDismiss: () => setState(() => _errorMessage = null),
+                ),
+              ],
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _reasonController,
+                enabled: !_isSubmitting,
+                autofocus: true,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'سبب الرفض *',
+                  hintText: 'وضح سبب رفض المستخلص ليتمكن المشرف من معالجته...',
+                ),
+                validator: (val) {
+                  if (val == null || val.trim().length < 2) {
+                    return 'يرجى إدخال سبب الرفض (حرفان على الأقل)';
+                  }
+                  return null;
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed:
+              _isSubmitting ? null : () => Navigator.of(context).pop(false),
+          child: const Text('تراجع'),
+        ),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: AppTheme.negativeColor,
+          ),
+          onPressed: _isSubmitting ? null : _submit,
+          icon: _isSubmitting
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Icon(Icons.block_outlined, size: 18),
+          label: Text(_isSubmitting ? 'جاري الرفض...' : 'تأكيد الرفض'),
         ),
       ],
     );

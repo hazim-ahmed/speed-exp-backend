@@ -92,6 +92,7 @@ class VoucherModel {
     this.draftChequeNo,
     this.draftChequeIssuedOn,
     this.draftChequeDueOn,
+    this.extractOverrideReason,
     this.createdBy,
     this.createdAt,
     this.confirmedBy,
@@ -121,6 +122,7 @@ class VoucherModel {
   final String? draftChequeNo;
   final String? draftChequeIssuedOn;
   final String? draftChequeDueOn;
+  final String? extractOverrideReason;
   final int? createdBy;
   final String? createdAt;
   final int? confirmedBy;
@@ -168,6 +170,9 @@ class VoucherModel {
       draftChequeNo: parseNullableString(json['draft_cheque_no']),
       draftChequeIssuedOn: parseNullableString(json['draft_cheque_issued_on']),
       draftChequeDueOn: parseNullableString(json['draft_cheque_due_on']),
+      extractOverrideReason: parseNullableString(
+        json['extractOverrideReason'] ?? json['extract_override_reason'],
+      ),
       createdBy: parseNullableInt(json['created_by']),
       createdAt: parseNullableString(json['created_at']),
       confirmedBy: parseNullableInt(json['confirmed_by']),
@@ -268,6 +273,7 @@ class CreateVoucherInput {
     this.bankReference,
     this.bankExecutionDate,
     this.cheque,
+    this.extractOverrideReason,
     required this.lines,
   });
 
@@ -283,6 +289,7 @@ class CreateVoucherInput {
   final String? bankReference;
   final String? bankExecutionDate;
   final ChequeInput? cheque;
+  final String? extractOverrideReason;
   final List<VoucherLineInput> lines;
 
   Map<String, dynamic> toJson() {
@@ -302,6 +309,9 @@ class CreateVoucherInput {
       if (bankExecutionDate != null && bankExecutionDate!.trim().isNotEmpty)
         'bankExecutionDate': bankExecutionDate!.trim(),
       if (cheque != null) 'cheque': cheque!.toJson(),
+      if (extractOverrideReason != null &&
+          extractOverrideReason!.trim().isNotEmpty)
+        'extractOverrideReason': extractOverrideReason!.trim(),
       'lines': lines.map((l) => l.toJson()).toList(),
     };
   }

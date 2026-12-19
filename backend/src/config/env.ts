@@ -32,6 +32,7 @@ export interface AppConfig {
     windowMs: number;
     maxAttempts: number;
   };
+  openExtractReviewThreshold: string;
 }
 
 function parseTrustProxy(raw?: string): boolean | number | string {
@@ -85,6 +86,7 @@ export function loadConfig(): AppConfig {
       windowMs: Number(process.env.AUTH_RATE_LIMIT_WINDOW_MS || 15 * 60 * 1000),
       maxAttempts: Number(process.env.AUTH_RATE_LIMIT_MAX || 10),
     },
+    openExtractReviewThreshold: process.env.OPEN_EXTRACT_REVIEW_THRESHOLD || '50000.00',
   };
 }
 

@@ -10,7 +10,7 @@ export const createExtractSchema = z.object({
 });
 
 export const listExtractsQuerySchema = z.object({
-  status: z.enum(['issued', 'partially_paid', 'paid', 'cancelled']).optional(),
+  status: z.enum(['issued', 'partially_paid', 'paid', 'rejected', 'cancelled']).optional(),
   contractorAccountId: z.coerce.number().int().positive().optional(),
   projectId: z.coerce.number().int().positive().optional(),
   supervisorUserId: z.coerce.number().int().positive().optional(),
@@ -22,3 +22,7 @@ export const cancelExtractSchema = z
     reason: z.string().trim().max(500).optional(),
   })
   .optional();
+
+export const rejectExtractSchema = z.object({
+  reason: z.string().trim().min(2, 'يرجى إدخال سبب الرفض').max(500),
+});

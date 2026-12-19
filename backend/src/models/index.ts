@@ -26,6 +26,7 @@ import { initProjectCostEntryModel, ProjectCostEntry } from './ProjectCostEntry'
 import { initAuditEventModel, AuditEvent } from './AuditEvent';
 import { initContractorExtractModel, ContractorExtract } from './ContractorExtract';
 import { initSupervisorProjectModel, SupervisorProject } from './SupervisorProject';
+import { initNotificationModel, Notification } from './Notification';
 
 export function initModels(sequelize: Sequelize) {
   initUserModel(sequelize);
@@ -49,6 +50,7 @@ export function initModels(sequelize: Sequelize) {
   initAuditEventModel(sequelize);
   initContractorExtractModel(sequelize);
   initSupervisorProjectModel(sequelize);
+  initNotificationModel(sequelize);
 
   // Contractor <-> Project accounts
   Contractor.hasMany(ContractorProjectAccount, { foreignKey: 'contractor_id', as: 'accounts' });
@@ -128,7 +130,9 @@ export function initModels(sequelize: Sequelize) {
     as: 'contractorAccount',
   });
   ContractorExtract.belongsTo(User, { foreignKey: 'supervisor_user_id', as: 'supervisor' });
+  ContractorExtract.belongsTo(User, { foreignKey: 'rejected_by', as: 'rejectedByUser' });
   ContractorExtract.hasMany(VoucherLine, { foreignKey: 'extract_id', as: 'voucherLines' });
+  ContractorExtract.hasMany(Attachment, { foreignKey: 'extract_id', as: 'attachments' });
 
   // Cheques & events
   BankAccount.hasMany(Cheque, { foreignKey: 'bank_account_id', as: 'cheques' });
@@ -144,6 +148,7 @@ export function initModels(sequelize: Sequelize) {
   // Attachments
   Attachment.belongsTo(Voucher, { foreignKey: 'voucher_id', as: 'voucher' });
   Attachment.belongsTo(ChequeEvent, { foreignKey: 'cheque_event_id', as: 'chequeEvent' });
+  Attachment.belongsTo(ContractorExtract, { foreignKey: 'extract_id', as: 'extract' });
   Attachment.belongsTo(User, { foreignKey: 'uploaded_by', as: 'uploader' });
 
   // Project revenues & costs
@@ -187,6 +192,10 @@ export function initModels(sequelize: Sequelize) {
   SupervisorProject.belongsTo(User, { foreignKey: 'supervisor_user_id', as: 'supervisor' });
   SupervisorProject.belongsTo(Project, { foreignKey: 'project_id', as: 'project' });
 
+  // Notifications
+  User.hasMany(Notification, { foreignKey: 'user_id', as: 'notifications' });
+  Notification.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
+
   return {
     User,
     Project,
@@ -209,6 +218,7 @@ export function initModels(sequelize: Sequelize) {
     AuditEvent,
     ContractorExtract,
     SupervisorProject,
+    Notification,
   };
 }
 
@@ -234,6 +244,7 @@ export {
   AuditEvent,
   ContractorExtract,
   SupervisorProject,
+  Notification,
 };
 
 export type { ProjectStatus } from './Project';

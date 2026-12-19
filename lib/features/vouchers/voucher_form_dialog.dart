@@ -20,6 +20,7 @@ class VoucherFormDialog extends StatefulWidget {
     required this.expenseCategories,
     required this.contractors,
     this.isSupervisor = false,
+    this.isAdmin = false,
   });
 
   final ApiService apiService;
@@ -30,6 +31,7 @@ class VoucherFormDialog extends StatefulWidget {
   final List<ExpenseCategoryModel> expenseCategories;
   final List<ContractorModel> contractors;
   final bool isSupervisor;
+  final bool isAdmin;
 
   @override
   State<VoucherFormDialog> createState() => _VoucherFormDialogState();
@@ -86,11 +88,13 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
   final _amountKey = GlobalKey();
   final _bankRefKey = GlobalKey();
   final _chequeNoKey = GlobalKey();
+  final _overrideReasonKey = GlobalKey();
 
   final _partyNameFocus = FocusNode();
   final _amountFocus = FocusNode();
   final _bankRefFocus = FocusNode();
   final _chequeNoFocus = FocusNode();
+  final _overrideReasonFocus = FocusNode();
 
   bool _submittedOnce = false;
 
@@ -112,6 +116,15 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
   final _chequeNoController = TextEditingController();
   String _chequeIssuedOn = AppFormatters.todayIso();
   String _chequeDueOn = AppFormatters.todayIso();
+
+  // Admin extract override fields
+  bool _extractOverrideEnabled = false;
+  final _extractOverrideReasonController = TextEditingController();
+
+  bool get _isExtractOverrideActive =>
+      widget.isAdmin &&
+      _purpose == 'contractor_payment' &&
+      _extractOverrideEnabled;
 
   bool _autoSumLines = true;
   bool _isSaving = false;
@@ -159,6 +172,12 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       _chequeDueOn = draft.draftChequeDueOn ??
           draft.cheque?.dueOn ??
           draft.voucherDate;
+      final existingOverride = draft.extractOverrideReason?.trim() ?? '';
+      _extractOverrideReasonController.text = existingOverride;
+      _extractOverrideEnabled = widget.isAdmin &&
+          draft.purpose == 'contractor_payment' &&
+          (existingOverride.isNotEmpty ||
+              draft.lines.any((l) => l.extractId == null));
 
       if (draft.lines.isNotEmpty) {
         for (final l in draft.lines) {
@@ -338,11 +357,13 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
     _amountFocus.dispose();
     _bankRefFocus.dispose();
     _chequeNoFocus.dispose();
+    _overrideReasonFocus.dispose();
     _partyNameController.dispose();
     _amountController.dispose();
     _descriptionController.dispose();
     _bankReferenceController.dispose();
     _chequeNoController.dispose();
+    _extractOverrideReasonController.dispose();
     for (final l in _lines) {
       l.dispose();
     }
@@ -472,13 +493,19 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
     });
 
     if (!(_formKey.currentState?.validate() ?? false)) {
+      final missingOverrideReason = _isExtractOverrideActive &&
+          _extractOverrideReasonController.text.trim().length < 3;
       setState(() {
-        _errorMessage = 'يرجى مراجعة الحقول المطلوبة المميزة باللون الأحمر.';
+        _errorMessage = missingOverrideReason
+            ? 'يرجى إدخال سبب الصرف بدون مستخلص (3 أحرف على الأقل).'
+            : 'يرجى مراجعة الحقول المطلوبة المميزة باللون الأحمر.';
       });
       if (_partyNameController.text.trim().isEmpty) {
         _focusAndScrollTo(_partyNameKey, _partyNameFocus);
       } else if (!_autoSumLines && !MoneyMath.isPositive(_amountController.text.trim())) {
         _focusAndScrollTo(_amountKey, _amountFocus);
+      } else if (missingOverrideReason) {
+        _focusAndScrollTo(_overrideReasonKey, _overrideReasonFocus);
       } else if (_paymentMethod == 'bank_transfer' &&
           _bankReferenceController.text.trim().isEmpty) {
         _focusAndScrollTo(_bankRefKey, _bankRefFocus);
@@ -540,6 +567,26 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
         });
         return;
       }
+      if (_purpose == 'contractor_payment' &&
+          !_isExtractOverrideActive &&
+          l.extractId == null) {
+        setState(() {
+          _errorMessage = 'يجب اختيار مستخلص معتمد لصرف دفعة المقاول';
+        });
+        _scrollToTop();
+        return;
+      }
+      if (_purpose == 'contractor_payment' &&
+          _isExtractOverrideActive &&
+          l.extractId == null &&
+          _extractOverrideReasonController.text.trim().length < 3) {
+        setState(() {
+          _errorMessage =
+              'يرجى إدخال سبب الصرف بدون مستخلص (3 أحرف على الأقل).';
+        });
+        _focusAndScrollTo(_overrideReasonKey, _overrideReasonFocus);
+        return;
+      }
       if (_purpose == 'direct_expense' && l.projectId == null) {
         setState(() {
           _errorMessage = 'البند #${i + 1}: يرجى اختيار المشروع للمصروف المباشر.';
@@ -578,6 +625,11 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       );
     }
 
+    final overrideReason = _isExtractOverrideActive &&
+            _extractOverrideReasonController.text.trim().isNotEmpty
+        ? _extractOverrideReasonController.text.trim()
+        : null;
+
     final input = CreateVoucherInput(
       direction: _direction,
       purpose: _purpose,
@@ -605,6 +657,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
               dueOn: _chequeDueOn,
             )
           : null,
+      extractOverrideReason: overrideReason,
       lines: lineInputs,
     );
 
@@ -616,9 +669,13 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
         saved = await widget.apiService.updateDraftVoucher(
           widget.existingDraft!.id,
           input,
+          extractOverrideReason: overrideReason,
         );
       } else {
-        saved = await widget.apiService.createDraftVoucher(input);
+        saved = await widget.apiService.createDraftVoucher(
+          input,
+          extractOverrideReason: overrideReason,
+        );
       }
 
       // Upload transfer proof immediately if picked
@@ -968,6 +1025,13 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                         _buildChequeSection(),
                       ],
 
+                      // Admin-only extract override section for contractor payments
+                      if (widget.isAdmin &&
+                          _purpose == 'contractor_payment') ...[
+                        const SizedBox(height: 16),
+                        _buildAdminExtractOverrideSection(),
+                      ],
+
                       // Dynamic Lines section
                       const SizedBox(height: 18),
                       Row(
@@ -1227,6 +1291,80 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
             'ملاحظة: يمكنك توزيع التحويل البنكي على عدة مشاريع عبر إضافة عدة بنود وإرفاق إثبات تحويل واحد للسند.',
             style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAdminExtractOverrideSection() {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: _extractOverrideEnabled
+            ? AppTheme.warningColor.withValues(alpha: 0.06)
+            : AppTheme.surfaceBg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: _extractOverrideEnabled
+              ? AppTheme.warningColor.withValues(alpha: 0.35)
+              : AppTheme.borderColor,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            secondary: Icon(
+              Icons.admin_panel_settings_outlined,
+              color: _extractOverrideEnabled
+                  ? AppTheme.warningColor
+                  : AppTheme.textSecondary,
+            ),
+            title: const Text(
+              'صرف استثنائي بدون مستخلص (بصلاحية المحاسب العام)',
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.textPrimary,
+              ),
+            ),
+            subtitle: const Text(
+              'تفعيل هذا الخيار يسمح بصرف دفعة للمقاول بدون ربطها بمستخلص معتمد مع تسجيل السبب في سجل التدقيق',
+              style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+            ),
+            value: _extractOverrideEnabled,
+            onChanged: _isSaving
+                ? null
+                : (val) {
+                    setState(() {
+                      _extractOverrideEnabled = val;
+                    });
+                  },
+          ),
+          if (_extractOverrideEnabled) ...[
+            const SizedBox(height: 10),
+            TextFormField(
+              key: _overrideReasonKey,
+              controller: _extractOverrideReasonController,
+              focusNode: _overrideReasonFocus,
+              enabled: !_isSaving,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'سبب الصرف بدون مستخلص *',
+                hintText:
+                    'اذكر مبرر الصرف الاستثنائي بدون مستخلص معتمد (3 أحرف على الأقل)...',
+              ),
+              validator: (v) {
+                if (!_isExtractOverrideActive) return null;
+                if (v == null || v.trim().length < 3) {
+                  return 'يرجى إدخال سبب الصرف بدون مستخلص (3 أحرف على الأقل)';
+                }
+                return null;
+              },
+            ),
+          ],
         ],
       ),
     );
@@ -1527,84 +1665,118 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                           : (v) => setState(() => line.expenseCategoryId = v),
                     ),
                   ),
-                  if (line.contractorAccountId != null)
-                    SizedBox(
-                      width: 280,
-                      child: _loadingAccountExtracts[line.contractorAccountId!] ==
-                              true
-                          ? const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 12),
-                              child: Row(
-                                children: [
-                                  SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  ),
-                                  SizedBox(width: 8),
-                                  Text('جاري تحميل المستخلصات...'),
-                                ],
+                  SizedBox(
+                    width: 280,
+                    child: line.contractorAccountId == null
+                        ? DropdownButtonFormField<int?>(
+                            initialValue: null,
+                            isExpanded: true,
+                            decoration: InputDecoration(
+                              labelText: _isExtractOverrideActive
+                                  ? 'ربط بمستخلص (اختياري)'
+                                  : 'المستخلص المعتمد للصرف *',
+                            ),
+                            items: const [
+                              DropdownMenuItem<int?>(
+                                value: null,
+                                child: Text('اختر حساب المشروع أولاً'),
                               ),
-                            )
-                          : Builder(
-                              builder: (context) {
-                                final allExtracts = _accountExtractsCache[
-                                        line.contractorAccountId!] ??
-                                    const <ContractorExtractModel>[];
-                                final availableExtracts = allExtracts
-                                    .where(
-                                      (e) => e.canPay || e.id == line.extractId,
-                                    )
-                                    .toList();
-                                final hasMatch = availableExtracts.any(
-                                  (e) => e.id == line.extractId,
-                                );
-                                return DropdownButtonFormField<int?>(
-                                  initialValue:
-                                      hasMatch ? line.extractId : null,
-                                  isExpanded: true,
-                                  decoration: const InputDecoration(
-                                    labelText: 'ربط بمستخلص (اختياري)',
-                                  ),
-                                  items: [
-                                    const DropdownMenuItem<int?>(
-                                      value: null,
-                                      child: Text('بدون ربط بمستخلص'),
+                            ],
+                            onChanged: null,
+                          )
+                        : (_loadingAccountExtracts[line.contractorAccountId!] ==
+                                true
+                            ? const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 12),
+                                child: Row(
+                                  children: [
+                                    SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
                                     ),
-                                    ...availableExtracts.map(
-                                      (ext) => DropdownMenuItem<int?>(
-                                        value: ext.id,
+                                    SizedBox(width: 8),
+                                    Text('جاري تحميل المستخلصات...'),
+                                  ],
+                                ),
+                              )
+                            : Builder(
+                                builder: (context) {
+                                  final allExtracts = _accountExtractsCache[
+                                          line.contractorAccountId!] ??
+                                      const <ContractorExtractModel>[];
+                                  final availableExtracts = allExtracts
+                                      .where(
+                                        (e) =>
+                                            e.canPay || e.id == line.extractId,
+                                      )
+                                      .toList();
+                                  final hasMatch = availableExtracts.any(
+                                    (e) => e.id == line.extractId,
+                                  );
+                                  return DropdownButtonFormField<int?>(
+                                    initialValue:
+                                        hasMatch ? line.extractId : null,
+                                    isExpanded: true,
+                                    decoration: InputDecoration(
+                                      labelText: _isExtractOverrideActive
+                                          ? 'ربط بمستخلص (اختياري)'
+                                          : 'المستخلص المعتمد للصرف *',
+                                      helperText: !_isExtractOverrideActive &&
+                                              availableExtracts.isEmpty
+                                          ? 'لا يوجد مستخلص معتمد جاهز للصرف لهذا العقد'
+                                          : null,
+                                      helperStyle: const TextStyle(
+                                        color: AppTheme.warningColor,
+                                        fontSize: 11.5,
+                                      ),
+                                    ),
+                                    items: [
+                                      DropdownMenuItem<int?>(
+                                        value: null,
                                         child: Text(
-                                          '${ext.extractNo} • المتبقي: ${AppFormatters.formatMoney(ext.remainingAmount)}',
+                                          _isExtractOverrideActive
+                                              ? 'بدون ربط بمستخلص (صرف استثنائي)'
+                                              : (availableExtracts.isEmpty
+                                                  ? 'لا توجد مستخلصات جاهزة للصرف'
+                                                  : 'اختر المستخلص المعتمد...'),
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
-                                    ),
-                                  ],
-                                  onChanged: _isSaving
-                                      ? null
-                                      : (extId) {
-                                          final selected = availableExtracts
-                                              .where((e) => e.id == extId)
-                                              .firstOrNull;
-                                          setState(() {
-                                            line.extractId = extId;
-                                            if (selected != null &&
-                                                line.amountController.text
-                                                    .trim()
-                                                    .isEmpty) {
-                                              line.amountController.text =
-                                                  selected.remainingAmount;
-                                              _syncAmountFromLines();
-                                            }
-                                          });
-                                        },
-                                );
-                              },
-                            ),
-                    ),
+                                      ...availableExtracts.map(
+                                        (ext) => DropdownMenuItem<int?>(
+                                          value: ext.id,
+                                          child: Text(
+                                            '${ext.extractNo} • المتبقي: ${AppFormatters.formatMoney(ext.remainingAmount)}',
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                    onChanged: _isSaving
+                                        ? null
+                                        : (extId) {
+                                            final selected = availableExtracts
+                                                .where((e) => e.id == extId)
+                                                .firstOrNull;
+                                            setState(() {
+                                              line.extractId = extId;
+                                              if (selected != null &&
+                                                  line.amountController.text
+                                                      .trim()
+                                                      .isEmpty) {
+                                                line.amountController.text =
+                                                    selected.remainingAmount;
+                                                _syncAmountFromLines();
+                                              }
+                                            });
+                                          },
+                                  );
+                                },
+                              )),
+                  ),
                 ],
               ),
               if (line.extractId != null) ...[

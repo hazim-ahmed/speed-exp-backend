@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
 import 'package:go_router/go_router.dart';
@@ -14,6 +16,7 @@ import 'features/contractors/contractors_screen.dart';
 import 'features/custody/custody_screen.dart';
 import 'features/extracts/extracts_screen.dart';
 import 'features/journal/daily_journal_screen.dart';
+import 'features/notifications/notifications_sheet.dart';
 import 'features/projects/projects_screen.dart';
 import 'features/reports/executive_overview_screen.dart';
 import 'features/reports/project_pnl_screen.dart';
@@ -21,6 +24,7 @@ import 'features/settings/settings_screen.dart';
 import 'features/vouchers/vouchers_screen.dart';
 import 'models/auth_models.dart';
 import 'services/api_service.dart';
+import 'services/notification_api.dart';
 import 'widgets/app_shell.dart';
 import 'widgets/loading_view.dart';
 
@@ -46,6 +50,13 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
   late final List<AppDestination> _destinations;
   late final List<String> _routePaths;
   late final GoRouter _router;
+  final ValueNotifier<int> _unreadNotificationsCount = ValueNotifier<int>(0);
+  Timer? _notificationsPollTimer;
+  int? _lastNotifsUserId;
+  bool _isRefreshingNotifications = false;
+
+  bool get _canFetchNotifications =>
+      _authController.isAuthenticated && _apiClient.hasToken;
 
   @override
   void initState() {
@@ -228,15 +239,25 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
             );
             final selectedIndex = idx >= 0 ? idx : 0;
 
-            return AppShell(
-              destinations: _destinations,
-              selectedIndex: selectedIndex,
-              onSelect: (index) {
-                context.go(_routePaths[index]);
-              },
-              currentUser: user,
-              onLogout: () async {
-                await _authController.logout();
+            return ValueListenableBuilder<int>(
+              valueListenable: _unreadNotificationsCount,
+              builder: (shellContext, unreadCount, _) {
+                return AppShell(
+                  destinations: _destinations,
+                  selectedIndex: selectedIndex,
+                  unreadNotificationsCount: unreadCount,
+                  onOpenNotifications: () {
+                    unawaited(_openNotifications(shellContext));
+                  },
+                  onSelect: (index) {
+                    shellContext.go(_routePaths[index]);
+                    unawaited(_refreshUnreadNotifications());
+                  },
+                  currentUser: user,
+                  onLogout: () async {
+                    await _authController.logout();
+                  },
+                );
               },
             );
           },
@@ -251,7 +272,90 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
       ],
     );
 
+    _authController.addListener(_handleAuthChanged);
     _authController.initialize();
+    _handleAuthChanged();
+  }
+
+  void _handleAuthChanged() {
+    if (!_canFetchNotifications) {
+      _notificationsPollTimer?.cancel();
+      _notificationsPollTimer = null;
+      _lastNotifsUserId = null;
+      if (_unreadNotificationsCount.value != 0) {
+        _unreadNotificationsCount.value = 0;
+      }
+      return;
+    }
+
+    _notificationsPollTimer ??= Timer.periodic(
+      const Duration(seconds: 60),
+      (_) => unawaited(_refreshUnreadNotifications()),
+    );
+
+    final currentUserId = _authController.currentUser?.id;
+    if (currentUserId != null && _lastNotifsUserId != currentUserId) {
+      _lastNotifsUserId = currentUserId;
+      unawaited(_refreshUnreadNotifications());
+    }
+  }
+
+  Future<void> _refreshUnreadNotifications() async {
+    if (!mounted || !_canFetchNotifications || _isRefreshingNotifications) {
+      return;
+    }
+    _isRefreshingNotifications = true;
+    try {
+      final feed = await _apiService.getNotifications();
+      if (!mounted || !_canFetchNotifications) return;
+      _unreadNotificationsCount.value =
+          feed.unreadCount < 0 ? 0 : feed.unreadCount;
+    } catch (_) {
+      // Ignore transient network errors during background badge refresh.
+    } finally {
+      _isRefreshingNotifications = false;
+    }
+  }
+
+  Future<void> _openNotifications(BuildContext shellContext) async {
+    if (!_canFetchNotifications) return;
+    await showNotificationsSheet(
+      context: shellContext,
+      apiService: _apiService,
+      onUnreadCountChanged: (count) {
+        if (mounted && _canFetchNotifications) {
+          _unreadNotificationsCount.value = count < 0 ? 0 : count;
+        }
+      },
+      onOpenEntity: _navigateToNotificationEntity,
+    );
+    if (mounted && _canFetchNotifications) {
+      unawaited(_refreshUnreadNotifications());
+    }
+  }
+
+  void _navigateToNotificationEntity(String? entityType) {
+    final normalized = entityType?.trim().toLowerCase();
+    if (normalized == null || normalized.isEmpty) return;
+
+    final isSupervisor = _authController.currentUser?.isSupervisor == true;
+    final String? destinationId = switch (normalized) {
+      'extract' || 'extracts' => 'extracts',
+      'custody' => 'custody',
+      'project' || 'projects' => isSupervisor ? 'extracts' : 'projects',
+      _ => null,
+    };
+    if (destinationId == null) return;
+
+    final idx = _destinations.indexWhere((d) => d.id == destinationId);
+    if (idx < 0 || idx >= _routePaths.length) return;
+
+    final targetPath = _routePaths[idx];
+    if (isSupervisor && _isSupervisorBlockedPath(targetPath)) {
+      return;
+    }
+    _router.go(targetPath);
+    unawaited(_refreshUnreadNotifications());
   }
 
   static const List<String> _supervisorBlockedPaths = [
@@ -278,6 +382,10 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
 
   @override
   void dispose() {
+    _notificationsPollTimer?.cancel();
+    _notificationsPollTimer = null;
+    _authController.removeListener(_handleAuthChanged);
+    _unreadNotificationsCount.dispose();
     _router.dispose();
     _authController.dispose();
     if (_ownsApiClient) {

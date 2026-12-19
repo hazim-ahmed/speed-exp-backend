@@ -563,16 +563,32 @@ class ApiService {
     return VoucherModel.fromJson(asJsonMap(res['data']) ?? const {});
   }
 
-  Future<VoucherModel> createDraftVoucher(CreateVoucherInput input) async {
-    final res = await client.post('/vouchers', body: input.toJson());
+  Future<VoucherModel> createDraftVoucher(
+    CreateVoucherInput input, {
+    String? extractOverrideReason,
+  }) async {
+    final body = input.toJson();
+    final overrideReason =
+        extractOverrideReason ?? input.extractOverrideReason;
+    if (overrideReason != null && overrideReason.trim().isNotEmpty) {
+      body['extractOverrideReason'] = overrideReason.trim();
+    }
+    final res = await client.post('/vouchers', body: body);
     return VoucherModel.fromJson(asJsonMap(res['data']) ?? const {});
   }
 
   Future<VoucherModel> updateDraftVoucher(
     int voucherId,
-    CreateVoucherInput input,
-  ) async {
-    final res = await client.put('/vouchers/$voucherId', body: input.toJson());
+    CreateVoucherInput input, {
+    String? extractOverrideReason,
+  }) async {
+    final body = input.toJson();
+    final overrideReason =
+        extractOverrideReason ?? input.extractOverrideReason;
+    if (overrideReason != null && overrideReason.trim().isNotEmpty) {
+      body['extractOverrideReason'] = overrideReason.trim();
+    }
+    final res = await client.put('/vouchers/$voucherId', body: body);
     return VoucherModel.fromJson(asJsonMap(res['data']) ?? const {});
   }
 
@@ -704,11 +720,13 @@ class ApiService {
     required String attachmentType,
     int? voucherId,
     int? chequeEventId,
+    int? extractId,
   }) async {
     final fields = <String, String>{
       'attachmentType': attachmentType,
       if (voucherId != null) 'voucherId': voucherId.toString(),
       if (chequeEventId != null) 'chequeEventId': chequeEventId.toString(),
+      if (extractId != null) 'extractId': extractId.toString(),
     };
     final res = await client.uploadMultipart(
       '/attachments',
@@ -866,6 +884,19 @@ class ApiService {
 
   Future<ContractorExtractModel> cancelExtract(int extractId) async {
     final res = await client.post('/extracts/$extractId/cancel');
+    return ContractorExtractModel.fromJson(
+      asJsonMap(res['data']) ?? const {},
+    );
+  }
+
+  Future<ContractorExtractModel> rejectExtract(
+    int extractId, {
+    required String reason,
+  }) async {
+    final res = await client.post(
+      '/extracts/$extractId/reject',
+      body: {'reason': reason.trim()},
+    );
     return ContractorExtractModel.fromJson(
       asJsonMap(res['data']) ?? const {},
     );

@@ -5,6 +5,7 @@ import { AppError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/errorCodes';
 import { AuditEvent, CashCustody, CashMovement, User, Voucher } from '../models';
 import { formatMoney, toDecimal } from '../utils/decimal';
+import { notifyUsers } from './notificationService';
 
 export async function computeCustodyBalance(
   custodyId: number,
@@ -291,6 +292,18 @@ export async function transferBetweenCustodies(
         },
       },
       { transaction },
+    );
+
+    await notifyUsers(
+      [targetCustody.holder_user_id],
+      {
+        type: 'custody_funded',
+        title: 'تمت تغذية العهدة النقدية',
+        body: `تمت تغذية عهدتك النقدية بمبلغ ${formatMoney(amt)} ريال بتاريخ ${input.effectiveDate}`,
+        entityType: 'custody',
+        entityId: targetCustody.id,
+      },
+      transaction,
     );
 
     const sourceBalance = await computeCustodyBalance(sourceCustody.id, { transaction });

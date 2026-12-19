@@ -7,6 +7,7 @@ import {
   cancelExtractSchema,
   createExtractSchema,
   listExtractsQuerySchema,
+  rejectExtractSchema,
 } from '../validators/extractValidators';
 
 const router = Router();
@@ -45,6 +46,13 @@ router.post(
   requireRole('admin', 'treasury', 'supervisor'),
   validate({ params: idParamSchema, body: cancelExtractSchema }),
   extractController.cancelExtract,
+);
+
+router.post(
+  '/:id/reject',
+  requireRole('admin', 'treasury'),
+  validate({ params: idParamSchema, body: rejectExtractSchema }),
+  extractController.rejectExtract,
 );
 
 export default router;

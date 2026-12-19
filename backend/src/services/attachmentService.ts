@@ -4,7 +4,14 @@ import path from 'path';
 import { config } from '../config/env';
 import { AppError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/errorCodes';
-import { Attachment, ChequeEvent, Voucher } from '../models';
+import {
+  Attachment,
+  ChequeEvent,
+  ContractorExtract,
+  ContractorProjectAccount,
+  Voucher,
+} from '../models';
+import { assertSupervisorProjectAccess } from './supervisorScopeService';
 
 const MIME_TO_EXT: Record<string, string> = {
   'application/pdf': '.pdf',
@@ -39,17 +46,54 @@ function matchesMagicBytes(buffer: Buffer, mimeType: string): boolean {
   return false;
 }
 
+async function assertExtractAttachmentAccess(
+  extractId: number,
+  actor?: { id: number; role?: string },
+): Promise<ContractorExtract> {
+  const extract = await ContractorExtract.findByPk(extractId, {
+    include: [
+      {
+        model: ContractorProjectAccount,
+        as: 'contractorAccount',
+        attributes: ['id', 'project_id'],
+      },
+    ],
+  });
+  if (!extract) {
+    throw AppError.notFound('المستخلص المحدد غير موجود');
+  }
+
+  if (actor?.role === 'supervisor' && extract.supervisor_user_id !== actor.id) {
+    const account = (
+      extract as ContractorExtract & {
+        contractorAccount?: ContractorProjectAccount | null;
+      }
+    ).contractorAccount;
+    if (!account?.project_id) {
+      throw AppError.forbidden('لا يمكنك الوصول إلى مرفقات مستخلص لمشرف آخر');
+    }
+    await assertSupervisorProjectAccess(
+      { id: actor.id, role: 'supervisor' },
+      account.project_id,
+    );
+  }
+
+  return extract;
+}
+
 export async function uploadAttachment(input: {
   file: Express.Multer.File;
   voucherId?: number | null;
   chequeEventId?: number | null;
+  extractId?: number | null;
   attachmentType: string;
   uploadedBy: number;
+  actorRole?: string;
 }) {
-  if (!input.voucherId && !input.chequeEventId) {
+  if (!input.voucherId && !input.chequeEventId && !input.extractId) {
     throw AppError.badRequest(
       ErrorCodes.VALIDATION_ERROR,
-      'يجب ربط المرفق بسند أو بحدث شيك على الأقل',
+      'يجب ربط المرفق بسند أو بحدث شيك أو بمستخلص على الأقل',
     );
   }
 
@@ -73,6 +117,12 @@ export async function uploadAttachment(input: {
       throw AppError.notFound('حدث الشيك المحدد غير موجود');
     }
   }
+  if (input.extractId) {
+    await assertExtractAttachmentAccess(input.extractId, {
+      id: input.uploadedBy,
+      role: input.actorRole,
+    });
+  }
 
   await fs.mkdir(config.storage.dir, { recursive: true });
   const storageKey = `${crypto.randomUUID()}${ext}`;
@@ -84,6 +134,7 @@ export async function uploadAttachment(input: {
     return await Attachment.create({
       voucher_id: input.voucherId ?? null,
       cheque_event_id: input.chequeEventId ?? null,
+      extract_id: input.extractId ?? null,
       attachment_type: input.attachmentType,
       original_name: path.basename(input.file.originalname).slice(0, 255),
       storage_key: storageKey,
@@ -98,10 +149,17 @@ export async function uploadAttachment(input: {
   }
 }
 
-export async function getAttachmentForDownload(attachmentId: number) {
+export async function getAttachmentForDownload(
+  attachmentId: number,
+  actor?: { id: number; role?: string },
+) {
   const attachment = await Attachment.findByPk(attachmentId);
   if (!attachment) {
     throw AppError.notFound('المرفق غير موجود');
+  }
+
+  if (attachment.extract_id && actor?.role === 'supervisor') {
+    await assertExtractAttachmentAccess(attachment.extract_id, actor);
   }
 
   const resolvedDir = path.resolve(config.storage.dir);

@@ -15,8 +15,10 @@ export async function uploadAttachment(req: Request, res: Response): Promise<voi
     file: req.file,
     voucherId: parsed.voucherId ?? null,
     chequeEventId: parsed.chequeEventId ?? null,
+    extractId: parsed.extractId ?? null,
     attachmentType: parsed.attachmentType,
     uploadedBy: req.user!.id,
+    actorRole: req.user!.role,
   });
 
   res.status(201).json({ success: true, data: attachment });
@@ -25,6 +27,7 @@ export async function uploadAttachment(req: Request, res: Response): Promise<voi
 export async function downloadAttachment(req: Request, res: Response): Promise<void> {
   const { attachment, filePath } = await attachmentService.getAttachmentForDownload(
     Number(req.params.id),
+    { id: req.user!.id, role: req.user!.role },
   );
 
   res.setHeader('X-Content-Type-Options', 'nosniff');

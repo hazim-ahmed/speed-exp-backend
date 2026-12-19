@@ -1,0 +1,159 @@
+import { Op, Transaction } from 'sequelize';
+import { AppError } from '../errors/AppError';
+import { Notification, User } from '../models';
+import { UserRole } from '../models/User';
+
+export interface NotificationPayload {
+  type: string;
+  title: string;
+  body: string;
+  entityType?: string | null;
+  entityId?: number | null;
+}
+
+export interface NotificationDto {
+  id: number;
+  userId: number;
+  type: string;
+  title: string;
+  body: string;
+  entityType: string | null;
+  entityId: number | null;
+  isRead: boolean;
+  readAt: Date | null;
+  createdAt: Date;
+}
+
+function toNotificationDto(notification: Notification): NotificationDto {
+  const readAt = notification.read_at ?? null;
+  return {
+    id: notification.id,
+    userId: notification.user_id,
+    type: notification.type,
+    title: notification.title,
+    body: notification.body,
+    entityType: notification.entity_type ?? null,
+    entityId: notification.entity_id ?? null,
+    isRead: readAt !== null,
+    readAt,
+    createdAt: notification.created_at,
+  };
+}
+
+export async function notifyUsers(
+  userIds: number[],
+  payload: NotificationPayload,
+  transaction?: Transaction,
+): Promise<void> {
+  const uniqueIds = Array.from(
+    new Set(userIds.filter((id) => Number.isInteger(id) && id > 0)),
+  );
+  if (uniqueIds.length === 0) {
+    return;
+  }
+
+  await Notification.bulkCreate(
+    uniqueIds.map((userId) => ({
+      user_id: userId,
+      type: payload.type,
+      title: payload.title,
+      body: payload.body,
+      entity_type: payload.entityType ?? null,
+      entity_id: payload.entityId ?? null,
+    })),
+    { transaction },
+  );
+}
+
+export async function notifyRoles(
+  roles: UserRole[],
+  payload: NotificationPayload,
+  options?: { excludeUserId?: number; transaction?: Transaction },
+): Promise<void> {
+  if (!roles.length) {
+    return;
+  }
+
+  const users = await User.findAll({
+    attributes: ['id'],
+    where: {
+      role: { [Op.in]: roles },
+      is_active: true,
+    },
+    transaction: options?.transaction,
+  });
+
+  const targetIds = users
+    .map((u) => u.id)
+    .filter((id) => id !== options?.excludeUserId);
+
+  await notifyUsers(targetIds, payload, options?.transaction);
+}
+
+export async function listUserNotifications(
+  userId: number,
+  limit = 50,
+): Promise<{ unreadCount: number; items: NotificationDto[] }> {
+  const safeLimit = Math.min(Math.max(1, Number.isFinite(limit) ? Math.trunc(limit) : 50), 100);
+
+  const [unreadCount, rows] = await Promise.all([
+    Notification.count({
+      where: {
+        user_id: userId,
+        read_at: null,
+      },
+    }),
+    Notification.findAll({
+      where: { user_id: userId },
+      order: [
+        ['created_at', 'DESC'],
+        ['id', 'DESC'],
+      ],
+      limit: safeLimit,
+    }),
+  ]);
+
+  return {
+    unreadCount,
+    items: rows.map(toNotificationDto),
+  };
+}
+
+export async function markNotificationRead(
+  userId: number,
+  notificationId: number,
+): Promise<NotificationDto> {
+  const notification = await Notification.findOne({
+    where: {
+      id: notificationId,
+      user_id: userId,
+    },
+  });
+
+  if (!notification) {
+    throw AppError.notFound('الإشعار غير موجود');
+  }
+
+  if (!notification.read_at) {
+    notification.read_at = new Date();
+    await notification.save();
+  }
+
+  return toNotificationDto(notification);
+}
+
+export async function markAllNotificationsRead(
+  userId: number,
+): Promise<{ updated: number }> {
+  const [updated] = await Notification.update(
+    { read_at: new Date() },
+    {
+      where: {
+        user_id: userId,
+        read_at: null,
+      },
+    },
+  );
+
+  return { updated };
+}

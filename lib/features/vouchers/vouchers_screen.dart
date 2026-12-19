@@ -159,6 +159,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
         expenseCategories: _expenseCategories,
         contractors: _contractors,
         isSupervisor: widget.currentUser?.isSupervisor ?? false,
+        isAdmin: widget.currentUser?.isAdmin ?? false,
       ),
     );
 
@@ -187,6 +188,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
         expenseCategories: _expenseCategories,
         contractors: _contractors,
         isSupervisor: widget.currentUser?.isSupervisor ?? false,
+        isAdmin: widget.currentUser?.isAdmin ?? false,
       ),
     );
     if (updated != null && mounted) {

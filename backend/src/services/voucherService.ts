@@ -29,7 +29,9 @@ import {
 import { formatMoney, sumMoney, toDecimal } from '../utils/decimal';
 import { computeContractorAccountStatement } from './contractorService';
 import { assertCustodyOutflowAllowed, lockUserCustodyAndGetBalance } from './custodyService';
+import { notifyUsers } from './notificationService';
 import { assertSupervisorProjectAccess } from './supervisorScopeService';
+import { ensureUserSupervisorCode } from './userService';
 
 export interface VoucherLineInput {
   amount: string;
@@ -61,6 +63,7 @@ export interface CreateVoucherInput {
     issuedOn: string;
     dueOn: string;
   } | null;
+  extractOverrideReason?: string | null;
   lines: VoucherLineInput[];
 }
 
@@ -82,8 +85,7 @@ async function generateVoucherNumber(
   actorUserId: number,
   transaction: Transaction,
 ): Promise<string> {
-  const user = await User.findByPk(actorUserId, { transaction });
-  const supervisorCode = user?.supervisor_code || String(actorUserId % 100).padStart(2, '0');
+  const supervisorCode = await ensureUserSupervisorCode(actorUserId, transaction);
   const prefix = `SUP-${supervisorCode}`;
 
   const rows = (await sequelize.query(
@@ -499,6 +501,40 @@ async function assertSupervisorLineProjects(
   }
 }
 
+export async function resolveContractorExtractOverrideReason(
+  actorUserId: number,
+  purpose: VoucherPurpose,
+  lines: Array<{ extractId?: number | null }>,
+  extractOverrideReason: string | null | undefined,
+  transaction?: Transaction,
+): Promise<string | null> {
+  if (purpose !== 'contractor_payment') {
+    return null;
+  }
+  const hasUnlinkedContractorLine = lines.some((l) => !l.extractId);
+  if (!hasUnlinkedContractorLine) {
+    return null;
+  }
+  const actor = await User.findByPk(actorUserId, {
+    attributes: ['id', 'role'],
+    transaction,
+  });
+  if (!actor || actor.role !== 'admin') {
+    throw AppError.unprocessable(
+      ErrorCodes.VALIDATION_ERROR,
+      'لا يمكن صرف دفعة مقاول إلا بموجب مستخلص معتمد من المشرف',
+    );
+  }
+  const trimmedReason = extractOverrideReason?.trim() ?? '';
+  if (trimmedReason.length < 3) {
+    throw AppError.unprocessable(
+      ErrorCodes.VALIDATION_ERROR,
+      'يتطلب الصرف بدون مستخلص إدخال سبب استثناء واضح من المحاسب العام',
+    );
+  }
+  return trimmedReason;
+}
+
 export async function createDraftVoucher(actorUserId: number, input: CreateVoucherInput) {
   return sequelize.transaction(async (transaction) => {
     await assertSupervisorVoucherRules(
@@ -506,6 +542,13 @@ export async function createDraftVoucher(actorUserId: number, input: CreateVouch
       input.direction,
       input.purpose,
       input.paymentMethod,
+      transaction,
+    );
+    const extractOverrideReason = await resolveContractorExtractOverrideReason(
+      actorUserId,
+      input.purpose,
+      input.lines,
+      input.extractOverrideReason,
       transaction,
     );
     const bankAccountId = input.cheque?.bankAccountId ?? input.bankAccountId ?? null;
@@ -548,6 +591,7 @@ export async function createDraftVoucher(actorUserId: number, input: CreateVouch
         draft_cheque_no: input.cheque?.chequeNo ?? null,
         draft_cheque_issued_on: input.cheque?.issuedOn ?? null,
         draft_cheque_due_on: input.cheque?.dueOn ?? null,
+        extract_override_reason: extractOverrideReason,
         created_by: actorUserId,
       },
       { transaction },
@@ -614,6 +658,13 @@ export async function updateDraftVoucher(
       input.paymentMethod,
       transaction,
     );
+    const extractOverrideReason = await resolveContractorExtractOverrideReason(
+      actorUserId,
+      input.purpose,
+      input.lines,
+      input.extractOverrideReason,
+      transaction,
+    );
 
     const bankAccountId = input.cheque?.bankAccountId ?? input.bankAccountId ?? null;
     if (bankAccountId) {
@@ -651,6 +702,7 @@ export async function updateDraftVoucher(
     voucher.draft_cheque_no = input.cheque?.chequeNo ?? null;
     voucher.draft_cheque_issued_on = input.cheque?.issuedOn ?? null;
     voucher.draft_cheque_due_on = input.cheque?.dueOn ?? null;
+    voucher.extract_override_reason = extractOverrideReason;
     await voucher.save({ transaction });
 
     await VoucherLine.destroy({ where: { voucher_id: voucher.id }, transaction });
@@ -904,6 +956,38 @@ async function confirmVoucherInternal(
 
   // Check contractor available amounts before confirming contractor disbursements
   if (voucher.purpose === 'contractor_payment' && voucher.direction === 'disbursement') {
+    const hasUnlinkedExtractLine = lines.some((l) => !l.extract_id);
+    if (hasUnlinkedExtractLine) {
+      const overrideReason = voucher.extract_override_reason?.trim() ?? '';
+      if (overrideReason.length < 3) {
+        const actor = await User.findByPk(actorUserId, {
+          attributes: ['id', 'role'],
+          transaction,
+        });
+        if (!actor || actor.role !== 'admin') {
+          throw AppError.unprocessable(
+            ErrorCodes.VALIDATION_ERROR,
+            'لا يمكن صرف دفعة مقاول إلا بموجب مستخلص معتمد من المشرف',
+          );
+        }
+        throw AppError.unprocessable(
+          ErrorCodes.VALIDATION_ERROR,
+          'يتطلب الصرف بدون مستخلص إدخال سبب استثناء واضح من المحاسب العام',
+        );
+      }
+
+      await AuditEvent.create(
+        {
+          entity_type: 'voucher',
+          entity_id: voucher.id,
+          action: 'extract_override',
+          actor_user_id: actorUserId,
+          reason: overrideReason,
+        },
+        { transaction },
+      );
+    }
+
     const amountByAccount = new Map<number, Decimal>();
     for (const line of lines) {
       if (!line.contractor_account_id) {
@@ -1001,6 +1085,24 @@ async function confirmVoucherInternal(
         ? 'paid'
         : 'partially_paid';
       await extract.save({ transaction });
+
+      await notifyUsers(
+        [extract.supervisor_user_id],
+        {
+          type: 'extract_paid',
+          title:
+            extract.status === 'paid'
+              ? 'تم صرف المستخلص بالكامل'
+              : 'تم صرف دفعة من المستخلص',
+          body:
+            extract.status === 'paid'
+              ? `تم اعتماد صرف المستخلص رقم ${extract.extract_no} بالكامل بمبلغ ${formatMoney(info.amount)} ريال`
+              : `تم اعتماد صرف دفعة بمبلغ ${formatMoney(info.amount)} ريال من المستخلص رقم ${extract.extract_no}`,
+          entityType: 'extract',
+          entityId: extract.id,
+        },
+        transaction,
+      );
     }
   }
 

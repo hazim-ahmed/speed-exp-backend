@@ -6,6 +6,7 @@ import { AppError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/errorCodes';
 import { CashCustody, CashMovement, Project, SupervisorProject, User } from '../models';
 import { UserRole } from '../models/User';
+import { notifyUsers } from './notificationService';
 
 export interface CreateUserInput {
   fullName: string;
@@ -116,6 +117,16 @@ async function syncSupervisorProjects(
       throw AppError.notFound('أحد المشاريع المحددة غير موجود');
     }
   }
+
+  const existingAssignments = await SupervisorProject.findAll({
+    where: { supervisor_user_id: userId },
+    attributes: ['project_id'],
+    transaction,
+  });
+  const previousIds = new Set(existingAssignments.map((row) => row.project_id));
+  const hasChanged =
+    previousIds.size !== uniqueIds.length || uniqueIds.some((id) => !previousIds.has(id));
+
   await SupervisorProject.destroy({
     where: { supervisor_user_id: userId },
     transaction,
@@ -127,6 +138,23 @@ async function syncSupervisorProjects(
         project_id: projectId,
       })),
       { transaction },
+    );
+  }
+
+  if (hasChanged) {
+    await notifyUsers(
+      [userId],
+      {
+        type: 'projects_assigned',
+        title: 'تحديث المشاريع المخصصة',
+        body:
+          uniqueIds.length > 0
+            ? `تم تحديث قائمة المشاريع المخصصة لحسابك (${uniqueIds.length} مشروع)`
+            : 'تم تحديث قائمة المشاريع المخصصة لحسابك',
+        entityType: 'project',
+        entityId: null,
+      },
+      transaction,
     );
   }
 }
@@ -153,6 +181,52 @@ async function assignNextSupervisorCode(transaction: Transaction): Promise<strin
     ErrorCodes.CONFLICT,
     'تم استنفاد جميع رموز المشرفين المتاحة (01-99)',
   );
+}
+
+export async function ensureUserSupervisorCode(
+  userId: number,
+  transaction: Transaction,
+): Promise<string> {
+  const user = await User.findByPk(userId, { transaction });
+  if (!user) {
+    throw AppError.notFound('المستخدم غير موجود');
+  }
+  if (user.supervisor_code) {
+    return user.supervisor_code;
+  }
+
+  const existing = await User.findAll({
+    attributes: ['supervisor_code'],
+    where: { supervisor_code: { [Op.ne]: null } },
+    transaction,
+  });
+  const used = new Set(
+    existing.map((u) => u.supervisor_code).filter((c): c is string => Boolean(c)),
+  );
+
+  let assigned: string | null = null;
+  if (user.role === 'admin' && !used.has('00')) {
+    assigned = '00';
+  } else {
+    for (let i = 1; i <= 99; i += 1) {
+      const candidate = String(i).padStart(2, '0');
+      if (!used.has(candidate)) {
+        assigned = candidate;
+        break;
+      }
+    }
+  }
+
+  if (!assigned) {
+    throw AppError.conflict(
+      ErrorCodes.CONFLICT,
+      'تم استنفاد جميع رموز المشرفين المتاحة (01-99)',
+    );
+  }
+
+  user.supervisor_code = assigned;
+  await user.save({ transaction });
+  return assigned;
 }
 
 async function ensureSupervisorCodeAvailable(

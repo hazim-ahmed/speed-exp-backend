@@ -37,6 +37,7 @@ export class Voucher extends Model<InferAttributes<Voucher>, InferCreationAttrib
   declare draft_cheque_no: string | null;
   declare draft_cheque_issued_on: string | null;
   declare draft_cheque_due_on: string | null;
+  declare extract_override_reason: CreationOptional<string | null>;
   declare created_by: number;
   declare created_at: CreationOptional<Date>;
   declare confirmed_by: number | null;
@@ -64,6 +65,7 @@ export function initVoucherModel(sequelize: Sequelize): typeof Voucher {
       draft_cheque_no: { type: DataTypes.STRING(100), allowNull: true },
       draft_cheque_issued_on: { type: DataTypes.DATEONLY, allowNull: true },
       draft_cheque_due_on: { type: DataTypes.DATEONLY, allowNull: true },
+      extract_override_reason: { type: DataTypes.TEXT, allowNull: true },
       created_by: { type: DataTypes.INTEGER, allowNull: false },
       created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
       confirmed_by: { type: DataTypes.INTEGER, allowNull: true },

@@ -38,6 +38,15 @@ export async function cancelExtract(req: Request, res: Response): Promise<void> 
   res.json({ success: true, data: extract });
 }
 
+export async function rejectExtract(req: Request, res: Response): Promise<void> {
+  const extract = await extractService.rejectExtract(
+    Number(req.params.id),
+    { id: req.user!.id, role: req.user!.role },
+    req.body.reason,
+  );
+  res.json({ success: true, data: extract });
+}
+
 export async function printExtractPdf(req: Request, res: Response): Promise<void> {
   const { pdfBuffer, extractNo } = await pdfService.renderExtractPdf(
     Number(req.params.id),
