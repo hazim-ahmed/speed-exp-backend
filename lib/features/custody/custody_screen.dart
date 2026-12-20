@@ -4,6 +4,7 @@ import '../../core/core.dart';
 import '../../models/models.dart';
 import '../../services/services.dart';
 import '../../widgets/widgets.dart';
+import '../vouchers/voucher_detail_dialog.dart';
 import '../vouchers/voucher_form_dialog.dart';
 
 class CustodyScreen extends StatefulWidget {
@@ -298,7 +299,7 @@ class _CustodyScreenState extends State<CustodyScreen> {
       // Non-fatal: custody_funding works even without bank accounts.
     }
     if (!mounted) return;
-    final saved = await showDialog<bool>(
+    final saved = await showDialog<VoucherModel>(
       context: context,
       barrierDismissible: false,
       builder: (_) => VoucherFormDialog(
@@ -313,8 +314,28 @@ class _CustodyScreenState extends State<CustodyScreen> {
         isAdmin: widget.currentUser?.isAdmin ?? false,
       ),
     );
-    if (saved == true && mounted) {
-      await _loadCustody();
+    if (saved != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'تم حفظ مسودة سند التغذية #${saved.id} — قم بتأكيد السند لتحديث رصيد العهدة',
+          ),
+        ),
+      );
+      await showDialog<bool>(
+        context: context,
+        builder: (_) => VoucherDetailDialog(
+          apiService: widget.apiService,
+          voucherId: saved.id,
+          projects: const [],
+          bankAccounts: banks,
+          expenseCategories: const [],
+          contractors: const [],
+        ),
+      );
+      if (mounted) {
+        await _loadCustody();
+      }
     }
   }
 
@@ -335,154 +356,14 @@ class _CustodyScreenState extends State<CustodyScreen> {
       return;
     }
 
-    int selectedTargetId = targets.first.custody.id;
-    final amountCtrl = TextEditingController();
-    final noteCtrl = TextEditingController();
-    String effectiveDate = AppFormatters.todayIso();
-    final formKey = GlobalKey<FormState>();
-    bool submitting = false;
-    String? dialogError;
-
     final transferred = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('تغذية عهدة مشرف من الصندوق'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
-            child: SingleChildScrollView(
-              child: Form(
-                key: formKey,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (dialogError != null) ...[
-                      ErrorBanner(
-                        message: dialogError!,
-                        onDismiss: () => setDialogState(() => dialogError = null),
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                    DropdownButtonFormField<int>(
-                      initialValue: selectedTargetId,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'العهدة المستلمة *',
-                      ),
-                      items: targets.map((item) {
-                        final holder = item.custody.holder;
-                        final label = holder != null
-                            ? '${holder.fullName} (${item.custody.name})'
-                            : item.custody.name;
-                        return DropdownMenuItem<int>(
-                          value: item.custody.id,
-                          child: Text(label, overflow: TextOverflow.ellipsis),
-                        );
-                      }).toList(),
-                      onChanged: submitting
-                          ? null
-                          : (v) {
-                              if (v != null) {
-                                setDialogState(() => selectedTargetId = v);
-                              }
-                            },
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: amountCtrl,
-                      enabled: !submitting,
-                      textDirection: TextDirection.ltr,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(
-                        labelText: 'مبلغ التغذية *',
-                        hintText: '0.00',
-                        suffixText: AppConfig.defaultCurrency,
-                      ),
-                      validator: (v) {
-                        final parsed = double.tryParse((v ?? '').trim());
-                        if (parsed == null || parsed <= 0) {
-                          return 'يرجى إدخال مبلغ موجب';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                    DateField(
-                      label: 'تاريخ التحويل *',
-                      value: effectiveDate,
-                      enabled: !submitting,
-                      onChanged: (v) {
-                        if (v != null) {
-                          setDialogState(() => effectiveDate = v);
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: noteCtrl,
-                      enabled: !submitting,
-                      decoration: const InputDecoration(
-                        labelText: 'ملاحظة (اختياري)',
-                        hintText: 'مثال: عهدة مصاريف مشروع الفلل',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: submitting ? null : () => Navigator.of(ctx).pop(false),
-              child: const Text('إلغاء'),
-            ),
-            FilledButton(
-              onPressed: submitting
-                  ? null
-                  : () async {
-                      if (!(formKey.currentState?.validate() ?? false)) return;
-                      setDialogState(() {
-                        submitting = true;
-                        dialogError = null;
-                      });
-                      try {
-                        await widget.apiService.transferCustody(
-                          targetCustodyId: selectedTargetId,
-                          amount: amountCtrl.text.trim(),
-                          effectiveDate: effectiveDate,
-                          note: noteCtrl.text.trim(),
-                        );
-                        if (ctx.mounted) Navigator.of(ctx).pop(true);
-                      } on ApiException catch (e) {
-                        setDialogState(() {
-                          dialogError = e.message;
-                          submitting = false;
-                        });
-                      } catch (e) {
-                        setDialogState(() {
-                          dialogError = 'تعذر تنفيذ التحويل: $e';
-                          submitting = false;
-                        });
-                      }
-                    },
-              child: submitting
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Text('تحويل التغذية'),
-            ),
-          ],
-        ),
+      builder: (_) => _TransferCustodyDialog(
+        apiService: widget.apiService,
+        targets: targets,
       ),
     );
-
-    amountCtrl.dispose();
-    noteCtrl.dispose();
 
     if (transferred == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1168,6 +1049,179 @@ class _CustodyKpiCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _TransferCustodyDialog extends StatefulWidget {
+  const _TransferCustodyDialog({
+    required this.apiService,
+    required this.targets,
+  });
+
+  final ApiService apiService;
+  final List<CustodyOverviewModel> targets;
+
+  @override
+  State<_TransferCustodyDialog> createState() => _TransferCustodyDialogState();
+}
+
+class _TransferCustodyDialogState extends State<_TransferCustodyDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _amountCtrl = TextEditingController();
+  final _noteCtrl = TextEditingController();
+  late int _selectedTargetId;
+  String _effectiveDate = AppFormatters.todayIso();
+  bool _submitting = false;
+  String? _dialogError;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedTargetId = widget.targets.first.custody.id;
+  }
+
+  @override
+  void dispose() {
+    _amountCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    setState(() {
+      _submitting = true;
+      _dialogError = null;
+    });
+    try {
+      await widget.apiService.transferCustody(
+        targetCustodyId: _selectedTargetId,
+        amount: _amountCtrl.text.trim(),
+        effectiveDate: _effectiveDate,
+        note: _noteCtrl.text.trim(),
+      );
+      if (mounted) Navigator.of(context).pop(true);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _dialogError = e.message;
+        _submitting = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _dialogError = 'تعذر تنفيذ التحويل: $e';
+        _submitting = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('تغذية عهدة مشرف من الصندوق'),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: SingleChildScrollView(
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_dialogError != null) ...[
+                  ErrorBanner(
+                    message: _dialogError!,
+                    onDismiss: () => setState(() => _dialogError = null),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                DropdownButtonFormField<int>(
+                  initialValue: _selectedTargetId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'العهدة المستلمة *',
+                  ),
+                  items: widget.targets.map((item) {
+                    final holder = item.custody.holder;
+                    final label = holder != null
+                        ? '${holder.fullName} (${item.custody.name})'
+                        : item.custody.name;
+                    return DropdownMenuItem<int>(
+                      value: item.custody.id,
+                      child: Text(label, overflow: TextOverflow.ellipsis),
+                    );
+                  }).toList(),
+                  onChanged: _submitting
+                      ? null
+                      : (v) {
+                          if (v != null) {
+                            setState(() => _selectedTargetId = v);
+                          }
+                        },
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _amountCtrl,
+                  enabled: !_submitting,
+                  textDirection: TextDirection.ltr,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'مبلغ التغذية *',
+                    hintText: '0.00',
+                    suffixText: AppConfig.defaultCurrency,
+                  ),
+                  validator: (v) {
+                    final parsed = double.tryParse((v ?? '').trim());
+                    if (parsed == null || parsed <= 0) {
+                      return 'يرجى إدخال مبلغ موجب';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 12),
+                DateField(
+                  label: 'تاريخ التحويل *',
+                  value: _effectiveDate,
+                  enabled: !_submitting,
+                  onChanged: (v) {
+                    if (v != null) {
+                      setState(() => _effectiveDate = v);
+                    }
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _noteCtrl,
+                  enabled: !_submitting,
+                  decoration: const InputDecoration(
+                    labelText: 'ملاحظة (اختياري)',
+                    hintText: 'مثال: عهدة مصاريف مشروع الفلل',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(false),
+          child: const Text('إلغاء'),
+        ),
+        FilledButton(
+          onPressed: _submitting ? null : _submit,
+          child: _submitting
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('تحويل التغذية'),
+        ),
+      ],
     );
   }
 }
