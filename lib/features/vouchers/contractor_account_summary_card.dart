@@ -31,11 +31,15 @@ class ContractorAccountSummaryCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(
-                Icons.engineering_outlined,
-                size: 18,
-                color: AppTheme.primaryColor,
+              const Padding(
+                padding: EdgeInsets.only(top: 2),
+                child: Icon(
+                  Icons.engineering_outlined,
+                  size: 18,
+                  color: AppTheme.primaryColor,
+                ),
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -48,7 +52,29 @@ class ContractorAccountSummaryCard extends StatelessWidget {
                   ),
                 ),
               ),
-              if (statement.isOpenAgreement) ...[
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: AppTheme.primaryColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  'مركز التكلفة: ${statement.costCenterCode}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.primaryColor,
+                  ),
+                ),
+              ),
+              if (statement.isOpenAgreement)
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
@@ -67,23 +93,6 @@ class ContractorAccountSummaryCard extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: 6),
-              ],
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: AppTheme.primaryColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  'مركز التكلفة: ${statement.costCenterCode}',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: AppTheme.primaryColor,
-                  ),
-                ),
-              ),
             ],
           ),
           if (statement.workDescription.isNotEmpty) ...[

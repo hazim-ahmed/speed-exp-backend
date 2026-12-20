@@ -719,6 +719,10 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
     }
   }
 
+  double? _responsiveFieldWidth(BuildContext context, double desktopWidth) {
+    return MediaQuery.sizeOf(context).width < 640 ? double.infinity : desktopWidth;
+  }
+
   @override
   Widget build(BuildContext context) {
     final linesSum =
@@ -940,7 +944,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                         children: [
                           SizedBox(
                             key: _partyNameKey,
-                            width: 280,
+                            width: _responsiveFieldWidth(context, 280),
                             child: TextFormField(
                               controller: _partyNameController,
                               focusNode: _partyNameFocus,
@@ -956,7 +960,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                           ),
                           SizedBox(
                             key: _amountKey,
-                            width: 220,
+                            width: _responsiveFieldWidth(context, 220),
                             child: TextFormField(
                               controller: _amountController,
                               focusNode: _amountFocus,
@@ -1427,7 +1431,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
             runSpacing: 12,
             children: [
               SizedBox(
-                width: 260,
+                width: _responsiveFieldWidth(context, 260),
                 child: DropdownButtonFormField<int?>(
                   initialValue: _bankAccountId,
                   isExpanded: true,
@@ -1452,7 +1456,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                 ),
               ),
               SizedBox(
-                width: 180,
+                width: _responsiveFieldWidth(context, 180),
                 child: TextFormField(
                   controller: _chequeNoController,
                   enabled: !_isSaving,
@@ -1465,7 +1469,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                 ),
               ),
               SizedBox(
-                width: 175,
+                width: _responsiveFieldWidth(context, 175),
                 child: DateField(
                   label: 'تاريخ الإصدار *',
                   value: _chequeIssuedOn,
@@ -1477,7 +1481,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                 ),
               ),
               SizedBox(
-                width: 175,
+                width: _responsiveFieldWidth(context, 175),
                 child: DateField(
                   label: 'تاريخ الاستحقاق *',
                   value: _chequeDueOn,
@@ -1544,7 +1548,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                 runSpacing: 12,
                 children: [
                   SizedBox(
-                    width: 250,
+                    width: _responsiveFieldWidth(context, 250),
                     child: DropdownButtonFormField<int?>(
                       initialValue: line.contractorId,
                       isExpanded: true,
@@ -1587,7 +1591,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                     ),
                   ),
                   SizedBox(
-                    width: 310,
+                    width: _responsiveFieldWidth(context, 310),
                     child: _loadingContractor[line.contractorId] == true
                         ? const Padding(
                             padding: EdgeInsets.symmetric(vertical: 12),
@@ -1654,7 +1658,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                           ),
                   ),
                   SizedBox(
-                    width: 210,
+                    width: _responsiveFieldWidth(context, 210),
                     child: DropdownButtonFormField<int?>(
                       initialValue: widget.expenseCategories.any(
                                 (c) => c.id == line.expenseCategoryId,
@@ -1686,7 +1690,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                     ),
                   ),
                   SizedBox(
-                    width: 280,
+                    width: _responsiveFieldWidth(context, 280),
                     child: line.contractorAccountId == null
                         ? DropdownButtonFormField<int?>(
                             initialValue: null,
@@ -1851,7 +1855,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                 runSpacing: 12,
                 children: [
                   SizedBox(
-                    width: 240,
+                    width: _responsiveFieldWidth(context, 240),
                     child: DropdownButtonFormField<int?>(
                       initialValue: line.projectId,
                       isExpanded: true,
@@ -1883,7 +1887,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                     ),
                   ),
                   SizedBox(
-                    width: 210,
+                    width: _responsiveFieldWidth(context, 210),
                     child: DropdownButtonFormField<int?>(
                       initialValue: line.expenseCategoryId,
                       isExpanded: true,
@@ -1911,7 +1915,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                     ),
                   ),
                   SizedBox(
-                    width: 280,
+                    width: _responsiveFieldWidth(context, 280),
                     child: _loadingProjectCosts[line.projectId] == true
                         ? const Padding(
                             padding: EdgeInsets.symmetric(vertical: 12),
@@ -1958,7 +1962,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                 runSpacing: 12,
                 children: [
                   SizedBox(
-                    width: 260,
+                    width: _responsiveFieldWidth(context, 260),
                     child: DropdownButtonFormField<int?>(
                       initialValue: line.projectId,
                       isExpanded: true,
@@ -1990,7 +1994,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                     ),
                   ),
                   SizedBox(
-                    width: 320,
+                    width: _responsiveFieldWidth(context, 320),
                     child: _loadingProjectRevenues[line.projectId] == true
                         ? const Padding(
                             padding: EdgeInsets.symmetric(vertical: 12),
@@ -2058,7 +2062,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
               // Other / office expenses: optional project + expense category
               if (_purpose == 'other' && _direction == 'disbursement') ...[
                 SizedBox(
-                  width: 280,
+                  width: _responsiveFieldWidth(context, 280),
                   child: DropdownButtonFormField<int?>(
                     initialValue: line.expenseCategoryId,
                     isExpanded: true,
@@ -2088,7 +2092,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                 const SizedBox(height: 12),
               ],
               SizedBox(
-                width: 280,
+                width: _responsiveFieldWidth(context, 280),
                 child: DropdownButtonFormField<int?>(
                   initialValue: line.projectId,
                   isExpanded: true,
@@ -2124,7 +2128,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
               runSpacing: 12,
               children: [
                 SizedBox(
-                  width: 200,
+                  width: _responsiveFieldWidth(context, 200),
                   child: TextFormField(
                     controller: line.amountController,
                     enabled: !_isSaving,
@@ -2150,7 +2154,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                   ),
                 ),
                 SizedBox(
-                  width: 360,
+                  width: _responsiveFieldWidth(context, 360),
                   child: TextFormField(
                     controller: line.descriptionController,
                     enabled: !_isSaving,
