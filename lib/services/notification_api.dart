@@ -48,4 +48,24 @@ extension NotificationApi on ApiService {
     final dataMap = asJsonMap(res['data']);
     return parseInt(dataMap?['updated'] ?? dataMap?['updatedCount']);
   }
+
+  Future<void> registerDeviceToken(
+    String token, {
+    String platform = 'android',
+  }) async {
+    await client.post(
+      '/notifications/devices',
+      body: {
+        'token': token,
+        'platform': platform,
+      },
+    );
+  }
+
+  Future<void> unregisterDeviceToken(String token) async {
+    await client.post(
+      '/notifications/devices/remove',
+      body: {'token': token},
+    );
+  }
 }

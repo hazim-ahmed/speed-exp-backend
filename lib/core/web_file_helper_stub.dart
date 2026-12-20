@@ -74,6 +74,12 @@ class WebFileHelper {
   }) =>
       _openOrShare(bytes, filename, 'application/pdf');
 
+  static Future<bool> printHtml(
+    String html, {
+    String title = 'document',
+  }) async =>
+      false;
+
   static Future<void> downloadBytes(
     Uint8List bytes, {
     required String filename,

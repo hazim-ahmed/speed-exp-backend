@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "567458341855",
+    "project_id": "speed-exp-ba131",
+    "storage_bucket": "speed-exp-ba131.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:567458341855:android:20948b9e93fd19b34e9a6a",
+        "android_client_info": {
+          "package_name": "com.example.speed_exp"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAplxSme-sMn6JvCUntDstbLUeie852grc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

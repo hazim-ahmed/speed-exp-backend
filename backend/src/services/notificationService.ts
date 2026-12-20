@@ -1,7 +1,9 @@
 import { Op, Transaction } from 'sequelize';
 import { AppError } from '../errors/AppError';
-import { Notification, User } from '../models';
+import { DeviceToken, Notification, User } from '../models';
+import type { DevicePlatform } from '../models/DeviceToken';
 import { UserRole } from '../models/User';
+import { sendPushToUsers } from './pushService';
 
 export interface NotificationPayload {
   type: string;
@@ -63,6 +65,14 @@ export async function notifyUsers(
     })),
     { transaction },
   );
+
+  if (transaction) {
+    transaction.afterCommit(() => {
+      void sendPushToUsers(uniqueIds, payload);
+    });
+  } else {
+    void sendPushToUsers(uniqueIds, payload);
+  }
 }
 
 export async function notifyRoles(
@@ -156,4 +166,46 @@ export async function markAllNotificationsRead(
   );
 
   return { updated };
+}
+
+export async function registerDeviceToken(
+  userId: number,
+  token: string,
+  platform: DevicePlatform = 'android',
+): Promise<void> {
+  const trimmed = token.trim();
+  if (!trimmed) return;
+
+  const existing = await DeviceToken.findOne({ where: { token: trimmed } });
+  const now = new Date();
+  if (existing) {
+    existing.user_id = userId;
+    existing.platform = platform;
+    existing.updated_at = now;
+    await existing.save();
+    return;
+  }
+
+  await DeviceToken.create({
+    user_id: userId,
+    token: trimmed,
+    platform,
+    created_at: now,
+    updated_at: now,
+  });
+}
+
+export async function unregisterDeviceToken(
+  userId: number,
+  token: string,
+): Promise<void> {
+  const trimmed = token.trim();
+  if (!trimmed) return;
+
+  await DeviceToken.destroy({
+    where: {
+      user_id: userId,
+      token: trimmed,
+    },
+  });
 }

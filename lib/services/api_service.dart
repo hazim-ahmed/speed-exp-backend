@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import '../core/api_client.dart';
@@ -904,5 +905,10 @@ class ApiService {
 
   Future<DownloadedFile> downloadExtractPdf(int extractId) {
     return client.downloadBytes('/extracts/$extractId/pdf');
+  }
+
+  Future<String> downloadExtractHtml(int extractId) async {
+    final file = await client.downloadBytes('/extracts/$extractId/html');
+    return utf8.decode(file.bytes);
   }
 }

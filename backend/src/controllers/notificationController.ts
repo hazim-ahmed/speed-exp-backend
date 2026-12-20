@@ -20,3 +20,22 @@ export async function markAllNotificationsRead(req: Request, res: Response): Pro
   const data = await notificationService.markAllNotificationsRead(req.user!.id);
   res.json({ success: true, data });
 }
+
+export async function registerDeviceToken(req: Request, res: Response): Promise<void> {
+  const { token, platform } = req.body as {
+    token: string;
+    platform?: 'android' | 'ios' | 'web';
+  };
+  await notificationService.registerDeviceToken(
+    req.user!.id,
+    token,
+    platform ?? 'android',
+  );
+  res.status(204).send();
+}
+
+export async function unregisterDeviceToken(req: Request, res: Response): Promise<void> {
+  const { token } = req.body as { token: string };
+  await notificationService.unregisterDeviceToken(req.user!.id, token);
+  res.status(204).send();
+}

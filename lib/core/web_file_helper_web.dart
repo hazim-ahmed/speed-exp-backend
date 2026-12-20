@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:typed_data';
 
@@ -43,6 +44,52 @@ class WebFileHelper {
     Future<void>.delayed(const Duration(minutes: 2), () {
       web.URL.revokeObjectURL(url);
     });
+  }
+
+  /// Opens an HTML document in a new tab and triggers the browser's native
+  /// print dialog (which also supports Save as PDF). Returns `true` on Web.
+  static Future<bool> printHtml(String html, {String title = 'document'}) async {
+    final bytes = Uint8List.fromList(utf8.encode(html));
+    final blob = _createBlob(bytes, 'text/html;charset=utf-8');
+    final url = web.URL.createObjectURL(blob);
+    final opened = web.window.open(url, '_blank');
+    if (opened != null) {
+      Future<void>.delayed(const Duration(milliseconds: 350), () {
+        try {
+          opened.document.title = title;
+          opened.focus();
+          opened.print();
+        } catch (_) {
+          // User can still press Ctrl+P in the opened tab.
+        }
+      });
+      Future<void>.delayed(const Duration(minutes: 2), () {
+        web.URL.revokeObjectURL(url);
+      });
+      return true;
+    }
+
+    // Fallback to hidden iframe if popup was blocked.
+    final iframe = web.document.createElement('iframe') as web.HTMLIFrameElement;
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    iframe.src = url;
+    web.document.body?.append(iframe);
+    Future<void>.delayed(const Duration(milliseconds: 450), () {
+      try {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+      } catch (_) {}
+    });
+    Future<void>.delayed(const Duration(minutes: 1), () {
+      iframe.remove();
+      web.URL.revokeObjectURL(url);
+    });
+    return true;
   }
 
   /// Triggers an immediate file download in the browser.

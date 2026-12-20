@@ -27,6 +27,7 @@ import { initAuditEventModel, AuditEvent } from './AuditEvent';
 import { initContractorExtractModel, ContractorExtract } from './ContractorExtract';
 import { initSupervisorProjectModel, SupervisorProject } from './SupervisorProject';
 import { initNotificationModel, Notification } from './Notification';
+import { initDeviceTokenModel, DeviceToken } from './DeviceToken';
 
 export function initModels(sequelize: Sequelize) {
   initUserModel(sequelize);
@@ -51,6 +52,7 @@ export function initModels(sequelize: Sequelize) {
   initContractorExtractModel(sequelize);
   initSupervisorProjectModel(sequelize);
   initNotificationModel(sequelize);
+  initDeviceTokenModel(sequelize);
 
   // Contractor <-> Project accounts
   Contractor.hasMany(ContractorProjectAccount, { foreignKey: 'contractor_id', as: 'accounts' });
@@ -196,6 +198,9 @@ export function initModels(sequelize: Sequelize) {
   User.hasMany(Notification, { foreignKey: 'user_id', as: 'notifications' });
   Notification.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
 
+  User.hasMany(DeviceToken, { foreignKey: 'user_id', as: 'deviceTokens' });
+  DeviceToken.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
+
   return {
     User,
     Project,
@@ -219,6 +224,7 @@ export function initModels(sequelize: Sequelize) {
     ContractorExtract,
     SupervisorProject,
     Notification,
+    DeviceToken,
   };
 }
 
@@ -245,6 +251,7 @@ export {
   ContractorExtract,
   SupervisorProject,
   Notification,
+  DeviceToken,
 };
 
 export type { ProjectStatus } from './Project';

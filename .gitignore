@@ -60,3 +60,4 @@ app.*.map.json
 *.dump
 *.bak
 backups/
+*-firebase-adminsdk-*.json

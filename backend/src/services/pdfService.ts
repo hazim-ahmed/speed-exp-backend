@@ -1,5 +1,5 @@
 import { Op } from 'sequelize';
-import puppeteer, { PDFOptions } from 'puppeteer-core';
+import puppeteer, { Browser, PDFOptions } from 'puppeteer-core';
 import { config } from '../config/env';
 import { logger } from '../config/logger';
 import { AppError } from '../errors/AppError';
@@ -363,14 +363,44 @@ export function buildCashVoucherHtml(voucher: Voucher): string {
 </html>`;
 }
 
-async function renderHtmlToPdf(html: string, pdfOptions: PDFOptions): Promise<Buffer> {
-  let browser;
-  try {
-    const executablePath = resolveChromiumPath();
-    browser = await puppeteer.launch({
+const BROWSER_IDLE_TIMEOUT_MS = 3 * 60 * 1000;
+let sharedBrowser: Browser | null = null;
+let sharedBrowserLaunch: Promise<Browser> | null = null;
+let browserIdleTimer: NodeJS.Timeout | null = null;
+let renderQueue: Promise<void> = Promise.resolve();
+
+function scheduleBrowserIdleClose(): void {
+  if (browserIdleTimer) {
+    clearTimeout(browserIdleTimer);
+  }
+  browserIdleTimer = setTimeout(() => {
+    const toClose = sharedBrowser;
+    sharedBrowser = null;
+    browserIdleTimer = null;
+    if (toClose) {
+      void toClose.close().catch(() => undefined);
+    }
+  }, BROWSER_IDLE_TIMEOUT_MS);
+  browserIdleTimer.unref?.();
+}
+
+async function getSharedBrowser(): Promise<Browser> {
+  if (sharedBrowser && sharedBrowser.connected) {
+    scheduleBrowserIdleClose();
+    return sharedBrowser;
+  }
+
+  if (sharedBrowserLaunch) {
+    return sharedBrowserLaunch;
+  }
+
+  const executablePath = resolveChromiumPath();
+  sharedBrowserLaunch = puppeteer
+    .launch({
       executablePath,
       headless: true,
-      timeout: 60000,
+      timeout: 120000,
+      protocolTimeout: 120000,
       args: [
         '--no-sandbox',
         '--disable-setuid-sandbox',
@@ -383,17 +413,54 @@ async function renderHtmlToPdf(html: string, pdfOptions: PDFOptions): Promise<Bu
         '--disable-default-apps',
         '--no-first-run',
         '--mute-audio',
+        '--disable-features=site-per-process,Translate,BackForwardCache',
+        '--renderer-process-limit=1',
+        '--disable-ipc-flooding-protection',
+        '--js-flags=--max-old-space-size=256',
       ],
+    })
+    .then((browser) => {
+      sharedBrowser = browser;
+      browser.on('disconnected', () => {
+        if (sharedBrowser === browser) {
+          sharedBrowser = null;
+        }
+      });
+      scheduleBrowserIdleClose();
+      return browser;
+    })
+    .finally(() => {
+      sharedBrowserLaunch = null;
     });
+
+  return sharedBrowserLaunch;
+}
+
+async function renderHtmlToPdf(html: string, pdfOptions: PDFOptions): Promise<Buffer> {
+  const run = async (): Promise<Buffer> => {
+    const browser = await getSharedBrowser();
     const page = await browser.newPage();
-    await page.setContent(html, { waitUntil: 'domcontentloaded' });
-    const pdfUint8 = await page.pdf(pdfOptions);
-    return Buffer.from(pdfUint8);
-  } finally {
-    if (browser) {
-      await browser.close().catch(() => undefined);
+    try {
+      await page.setContent(html, { waitUntil: 'domcontentloaded' });
+      const pdfUint8 = await page.pdf(pdfOptions);
+      scheduleBrowserIdleClose();
+      return Buffer.from(pdfUint8);
+    } catch (err) {
+      if (!browser.connected) {
+        sharedBrowser = null;
+      }
+      throw err;
+    } finally {
+      await page.close().catch(() => undefined);
     }
-  }
+  };
+
+  const resultPromise = renderQueue.then(run, run);
+  renderQueue = resultPromise.then(
+    () => undefined,
+    () => undefined,
+  );
+  return resultPromise;
 }
 
 export async function renderCashVoucherPdf(
@@ -975,6 +1042,17 @@ export function buildExtractHtml(extract: ContractorExtract): string {
   </div>
 </body>
 </html>`;
+}
+
+export async function renderExtractHtml(
+  extractId: number,
+  actor?: ActorContext,
+): Promise<{ html: string; extractNo: string }> {
+  const extract = await getExtractById(extractId, undefined, actor);
+  return {
+    html: buildExtractHtml(extract),
+    extractNo: extract.extract_no,
+  };
 }
 
 export async function renderExtractPdf(

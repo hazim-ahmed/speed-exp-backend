@@ -56,3 +56,12 @@ export async function printExtractPdf(req: Request, res: Response): Promise<void
   res.setHeader('Content-Disposition', `inline; filename="extract-${extractNo}.pdf"`);
   res.send(pdfBuffer);
 }
+
+export async function printExtractHtml(req: Request, res: Response): Promise<void> {
+  const { html } = await pdfService.renderExtractHtml(
+    Number(req.params.id),
+    { id: req.user!.id, role: req.user!.role },
+  );
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(html);
+}

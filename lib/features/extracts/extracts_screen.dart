@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/core.dart';
@@ -30,6 +31,7 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
   List<ContractorExtractModel> _extracts = const [];
   final Set<int> _uploadingExtractIds = {};
   final Set<int> _downloadingAttachmentIds = {};
+  final Set<int> _printingExtractIds = {};
 
   // Reference lists for Create Extract & Pay Extract (VoucherFormDialog)
   List<ProjectModel> _projects = const [];
@@ -196,7 +198,43 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
     }
   }
 
+  Future<void> _printExtract(ContractorExtractModel extract) async {
+    if (_printingExtractIds.contains(extract.id)) return;
+    setState(() => _printingExtractIds.add(extract.id));
+    try {
+      if (kIsWeb) {
+        final html = await widget.apiService.downloadExtractHtml(extract.id);
+        final printed = await WebFileHelper.printHtml(
+          html,
+          title: 'مستخلص ${extract.extractNo}',
+        );
+        if (printed) return;
+      }
+      final downloaded = await widget.apiService.downloadExtractPdf(extract.id);
+      WebFileHelper.printPdfBytes(
+        downloaded.bytes,
+        filename: '${extract.extractNo}.pdf',
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر طباعة المستخلص')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _printingExtractIds.remove(extract.id));
+      }
+    }
+  }
+
   Future<void> _downloadPdf(ContractorExtractModel extract) async {
+    if (_printingExtractIds.contains(extract.id)) return;
+    setState(() => _printingExtractIds.add(extract.id));
     try {
       final downloaded = await widget.apiService.downloadExtractPdf(extract.id);
       WebFileHelper.openPdfBytes(
@@ -209,6 +247,16 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
         SnackBar(content: Text(e.message ?? 'معاينة PDF متاحة على الويب فقط')),
       );
     } on ApiException catch (e) {
+      if (kIsWeb) {
+        try {
+          final html = await widget.apiService.downloadExtractHtml(extract.id);
+          final printed = await WebFileHelper.printHtml(
+            html,
+            title: 'مستخلص ${extract.extractNo}',
+          );
+          if (printed) return;
+        } catch (_) {}
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(e.message)),
@@ -218,6 +266,10 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('تعذر فتح ملف PDF للمستخلص')),
       );
+    } finally {
+      if (mounted) {
+        setState(() => _printingExtractIds.remove(extract.id));
+      }
     }
   }
 
@@ -1010,7 +1062,26 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
                     ),
                   ),
                 OutlinedButton.icon(
-                  onPressed: () => _downloadPdf(ext),
+                  onPressed: _printingExtractIds.contains(ext.id)
+                      ? null
+                      : () => _printExtract(ext),
+                  icon: _printingExtractIds.contains(ext.id)
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.print_outlined, size: 18),
+                  label: Text(
+                    _printingExtractIds.contains(ext.id)
+                        ? 'جاري التجهيز...'
+                        : 'طباعة',
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _printingExtractIds.contains(ext.id)
+                      ? null
+                      : () => _downloadPdf(ext),
                   icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
                   label: const Text('مشاركة / PDF'),
                 ),

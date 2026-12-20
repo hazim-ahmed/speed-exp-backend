@@ -41,6 +41,13 @@ router.get(
   extractController.printExtractPdf,
 );
 
+router.get(
+  '/:id/html',
+  requireRole('admin', 'treasury', 'supervisor', 'board_member'),
+  validate({ params: idParamSchema }),
+  extractController.printExtractHtml,
+);
+
 router.post(
   '/:id/cancel',
   requireRole('admin', 'treasury', 'supervisor'),

@@ -33,6 +33,7 @@ export interface AppConfig {
     maxAttempts: number;
   };
   openExtractReviewThreshold: string;
+  firebaseServiceAccountJson?: string;
 }
 
 function parseTrustProxy(raw?: string): boolean | number | string {
@@ -87,6 +88,7 @@ export function loadConfig(): AppConfig {
       maxAttempts: Number(process.env.AUTH_RATE_LIMIT_MAX || 10),
     },
     openExtractReviewThreshold: process.env.OPEN_EXTRACT_REVIEW_THRESHOLD || '50000.00',
+    firebaseServiceAccountJson: process.env.FIREBASE_SERVICE_ACCOUNT_JSON || undefined,
   };
 }
 

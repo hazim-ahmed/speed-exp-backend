@@ -25,6 +25,7 @@ import 'features/vouchers/vouchers_screen.dart';
 import 'models/auth_models.dart';
 import 'services/api_service.dart';
 import 'services/notification_api.dart';
+import 'services/push_notification_service.dart';
 import 'widgets/app_shell.dart';
 import 'widgets/loading_view.dart';
 
@@ -255,6 +256,8 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
                   },
                   currentUser: user,
                   onLogout: () async {
+                    await PushNotificationService.instance
+                        .unregisterFromBackend(_apiService);
                     await _authController.logout();
                   },
                 );
@@ -272,9 +275,30 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
       ],
     );
 
+    PushNotificationService.instance.bindCallbacks(
+      onForegroundNotification: () => unawaited(_refreshUnreadNotifications()),
+      onTapNotification: _navigateFromNotificationEntity,
+    );
+
     _authController.addListener(_handleAuthChanged);
     _authController.initialize();
     _handleAuthChanged();
+  }
+
+  void _navigateFromNotificationEntity(String? entityType) {
+    final targetPath = switch (entityType) {
+      'voucher' => '/vouchers',
+      'extract' => '/extracts',
+      'custody' => '/custody',
+      'cheque' => '/cheques',
+      'contractor_account' => '/contractors',
+      'project' => '/projects',
+      _ => null,
+    };
+    if (targetPath != null) {
+      _router.go(targetPath);
+    }
+    unawaited(_refreshUnreadNotifications());
   }
 
   void _handleAuthChanged() {
@@ -297,6 +321,9 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
     if (currentUserId != null && _lastNotifsUserId != currentUserId) {
       _lastNotifsUserId = currentUserId;
       unawaited(_refreshUnreadNotifications());
+      unawaited(
+        PushNotificationService.instance.syncTokenWithBackend(_apiService),
+      );
     }
   }
 
