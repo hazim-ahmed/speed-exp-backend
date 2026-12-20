@@ -143,8 +143,11 @@ class _VouchersScreenState extends State<VouchersScreen> {
   }
 
   Future<void> _openCreateDraft() async {
-    // Refresh reference data if any list is empty
-    if (_projects.isEmpty || _contractors.isEmpty) {
+    final isSupervisor = widget.currentUser?.isSupervisor ?? false;
+    // Refresh reference data if any required list is empty
+    if (_projects.isEmpty ||
+        _expenseCategories.isEmpty ||
+        (!isSupervisor && _contractors.isEmpty)) {
       await _loadReferenceData();
       if (!mounted) return;
     }
@@ -177,6 +180,13 @@ class _VouchersScreenState extends State<VouchersScreen> {
   }
 
   Future<void> _openEditDraft(VoucherModel draft) async {
+    final isSupervisor = widget.currentUser?.isSupervisor ?? false;
+    if (_projects.isEmpty ||
+        _expenseCategories.isEmpty ||
+        (!isSupervisor && _contractors.isEmpty)) {
+      await _loadReferenceData();
+      if (!mounted) return;
+    }
     final updated = await showDialog<VoucherModel>(
       context: context,
       barrierDismissible: false,
@@ -187,7 +197,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
         bankAccounts: _bankAccounts,
         expenseCategories: _expenseCategories,
         contractors: _contractors,
-        isSupervisor: widget.currentUser?.isSupervisor ?? false,
+        isSupervisor: isSupervisor,
         isAdmin: widget.currentUser?.isAdmin ?? false,
       ),
     );
@@ -211,6 +221,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
         bankAccounts: _bankAccounts,
         expenseCategories: _expenseCategories,
         contractors: _contractors,
+        currentUser: widget.currentUser,
       ),
     );
     if (mutated == true && mounted) {

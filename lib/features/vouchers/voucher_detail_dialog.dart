@@ -17,6 +17,7 @@ class VoucherDetailDialog extends StatefulWidget {
     required this.bankAccounts,
     required this.expenseCategories,
     required this.contractors,
+    this.currentUser,
   });
 
   final ApiService apiService;
@@ -25,6 +26,7 @@ class VoucherDetailDialog extends StatefulWidget {
   final List<BankAccountModel> bankAccounts;
   final List<ExpenseCategoryModel> expenseCategories;
   final List<ContractorModel> contractors;
+  final UserModel? currentUser;
 
   @override
   State<VoucherDetailDialog> createState() => _VoucherDetailDialogState();
@@ -301,6 +303,9 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
     }
   }
 
+  bool get _isSupervisor => widget.currentUser?.isSupervisor ?? false;
+  bool get _isReadOnlyBoard => widget.currentUser?.isReadOnlyBoard ?? false;
+
   Future<void> _editDraft() async {
     final v = _voucher;
     if (v == null || !v.isDraft) return;
@@ -314,6 +319,8 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
         bankAccounts: widget.bankAccounts,
         expenseCategories: widget.expenseCategories,
         contractors: widget.contractors,
+        isSupervisor: _isSupervisor,
+        isAdmin: widget.currentUser?.isAdmin ?? false,
       ),
     );
     if (updated != null && mounted) {
@@ -622,7 +629,7 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        if (v.isDraft) ...[
+                        if (v.isDraft && !_isReadOnlyBoard) ...[
                           OutlinedButton.icon(
                             onPressed: _isConfirming || _isCancelling
                                 ? null
@@ -647,7 +654,10 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
                             ),
                           ),
                         ],
-                        if (v.isConfirmed && v.purpose != 'correction')
+                        if (v.isConfirmed &&
+                            v.purpose != 'correction' &&
+                            !_isSupervisor &&
+                            !_isReadOnlyBoard)
                           OutlinedButton.icon(
                             onPressed: _openCorrectionDialog,
                             icon: const Icon(Icons.undo_rounded, size: 18),
@@ -659,7 +669,7 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
                       spacing: 10,
                       runSpacing: 8,
                       children: [
-                        if (v.isDraft)
+                        if (v.isDraft && !_isReadOnlyBoard)
                           FilledButton.icon(
                             onPressed: _isConfirming ? null : _confirmVoucher,
                             style: FilledButton.styleFrom(

@@ -149,14 +149,58 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
   final Map<int, List<ProjectRevenueModel>> _projectRevenuesCache = {};
   final Map<int, bool> _loadingProjectRevenues = {};
 
+  late List<ExpenseCategoryModel> _expenseCategories;
+  bool _loadingExpenseCategories = false;
+
   // Pending transfer proof attachment to upload after saving draft
   _PickedAttachment? _pendingProof;
 
   bool get _isEditing => widget.existingDraft != null;
 
+  int? get _defaultDirectExpenseCategoryId {
+    final active = _expenseCategories.where((c) => c.isActive).firstOrNull;
+    return (active ?? _expenseCategories.firstOrNull)?.id;
+  }
+
+  List<ExpenseCategoryModel> _selectableCategoriesFor(int? selectedCategoryId) {
+    final list = _expenseCategories
+        .where((c) => c.isActive || c.id == selectedCategoryId)
+        .toList();
+    return list.isNotEmpty ? list : _expenseCategories;
+  }
+
+  void _applyDefaultCategoryToDirectExpenseLines() {
+    if (_purpose != 'direct_expense') return;
+    final defaultId = _defaultDirectExpenseCategoryId;
+    if (defaultId == null) return;
+    for (final line in _lines) {
+      if (line.expenseCategoryId == null && line.costEntryId == null) {
+        line.expenseCategoryId = defaultId;
+      }
+    }
+  }
+
+  Future<void> _ensureExpenseCategoriesLoaded() async {
+    if (_expenseCategories.isNotEmpty || _loadingExpenseCategories) return;
+    setState(() => _loadingExpenseCategories = true);
+    try {
+      final fetched = await widget.apiService.listExpenseCategories();
+      if (!mounted) return;
+      setState(() {
+        _expenseCategories = fetched;
+        _loadingExpenseCategories = false;
+        _applyDefaultCategoryToDirectExpenseLines();
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadingExpenseCategories = false);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    _expenseCategories = List<ExpenseCategoryModel>.from(widget.expenseCategories);
     final draft = widget.existingDraft;
     if (draft != null) {
       _direction = draft.direction;
@@ -185,6 +229,11 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
 
       if (draft.lines.isNotEmpty) {
         for (final l in draft.lines) {
+          final resolvedCostEntryId = widget.isSupervisor ? null : l.costEntryId;
+          final resolvedCategoryId = l.expenseCategoryId ??
+              (_purpose == 'direct_expense' && resolvedCostEntryId == null
+                  ? _defaultDirectExpenseCategoryId
+                  : null);
           final lineState = _DraftLineState(
             amount: l.amount,
             description: l.description ?? '',
@@ -192,14 +241,21 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
             contractorId: l.contractorAccount?.contractorId,
             contractorAccountId: l.contractorAccountId,
             extractId: l.extractId,
-            expenseCategoryId: l.expenseCategoryId,
-            costEntryId: l.costEntryId,
+            expenseCategoryId: resolvedCategoryId,
+            costEntryId: resolvedCostEntryId,
             revenueEntryId: l.revenueEntryId,
           );
           _lines.add(lineState);
         }
       } else {
-        _lines.add(_DraftLineState(amount: draft.amount));
+        _lines.add(
+          _DraftLineState(
+            amount: draft.amount,
+            expenseCategoryId: _purpose == 'direct_expense'
+                ? _defaultDirectExpenseCategoryId
+                : null,
+          ),
+        );
       }
       _hydrateExistingLines();
     } else if (widget.initialExtract != null) {
@@ -235,7 +291,25 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       _paymentMethod = 'cash';
       _voucherDate = AppFormatters.todayIso();
       _bankExecutionDate = AppFormatters.todayIso();
-      _lines.add(_DraftLineState());
+      _lines.add(
+        _DraftLineState(
+          projectId: (_purpose == 'direct_expense' && widget.projects.length == 1)
+              ? widget.projects.first.id
+              : null,
+          expenseCategoryId: _purpose == 'direct_expense'
+              ? _defaultDirectExpenseCategoryId
+              : null,
+        ),
+      );
+      _hydrateExistingLines();
+    }
+    if (_expenseCategories.isEmpty &&
+        (_purpose == 'direct_expense' ||
+            _purpose == 'contractor_payment' ||
+            _purpose == 'other')) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _ensureExpenseCategoriesLoaded();
+      });
     }
   }
 
@@ -250,7 +324,9 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
         if (line.contractorAccountId != null) {
           await _ensureAccountExtracts(line.contractorAccountId!);
         }
-      } else if (_purpose == 'direct_expense' && line.projectId != null) {
+      } else if (_purpose == 'direct_expense' &&
+          !widget.isSupervisor &&
+          line.projectId != null) {
         await _ensureProjectCosts(line.projectId!);
       } else if (_purpose == 'client_receipt' && line.projectId != null) {
         await _ensureProjectRevenues(line.projectId!);
@@ -317,6 +393,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
   }
 
   Future<void> _ensureProjectCosts(int projectId) async {
+    if (widget.isSupervisor) return;
     if (_projectCostsCache.containsKey(projectId) ||
         _loadingProjectCosts[projectId] == true) {
       return;
@@ -395,13 +472,22 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
   void _onDirectionChanged(String? newDir) {
     if (newDir == null || newDir == _direction) return;
     final allowed = _purposesForDirection(newDir);
+    var changedPurpose = false;
     setState(() {
       _direction = newDir;
       if (!allowed.contains(_purpose)) {
         _purpose = allowed.first;
         _resetLinePurposeFields();
+        changedPurpose = true;
       }
     });
+    if (changedPurpose &&
+        _expenseCategories.isEmpty &&
+        (_purpose == 'direct_expense' ||
+            _purpose == 'contractor_payment' ||
+            _purpose == 'other')) {
+      _ensureExpenseCategoriesLoaded();
+    }
   }
 
   void _onPurposeChanged(String? newPurpose) {
@@ -410,18 +496,30 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       _purpose = newPurpose;
       _resetLinePurposeFields();
     });
+    if (_expenseCategories.isEmpty &&
+        (_purpose == 'direct_expense' ||
+            _purpose == 'contractor_payment' ||
+            _purpose == 'other')) {
+      _ensureExpenseCategoriesLoaded();
+    }
   }
 
   void _resetLinePurposeFields() {
+    final defaultCategoryId =
+        _purpose == 'direct_expense' ? _defaultDirectExpenseCategoryId : null;
     for (final line in _lines) {
       line.contractorId = null;
       line.contractorAccountId = null;
       line.extractId = null;
-      line.expenseCategoryId = null;
+      line.expenseCategoryId = defaultCategoryId;
       line.costEntryId = null;
       line.revenueEntryId = null;
       if (_purpose == 'custody_funding' || _purpose == 'custody_return') {
         line.projectId = null;
+      } else if (_purpose == 'direct_expense' &&
+          line.projectId == null &&
+          widget.projects.length == 1) {
+        line.projectId = widget.projects.first.id;
       }
     }
   }
@@ -433,9 +531,22 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
   }
 
   void _addLine() {
+    final newLine = _DraftLineState(
+      projectId: (_purpose == 'direct_expense' && widget.projects.length == 1)
+          ? widget.projects.first.id
+          : null,
+      expenseCategoryId: _purpose == 'direct_expense'
+          ? _defaultDirectExpenseCategoryId
+          : null,
+    );
     setState(() {
-      _lines.add(_DraftLineState());
+      _lines.add(newLine);
     });
+    if (_purpose == 'direct_expense' &&
+        !widget.isSupervisor &&
+        newLine.projectId != null) {
+      _ensureProjectCosts(newLine.projectId!);
+    }
   }
 
   void _removeLine(int index) {
@@ -599,12 +710,24 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
         setState(() {
           _errorMessage = 'البند #${i + 1}: يرجى اختيار المشروع للمصروف المباشر.';
         });
+        _scrollToTop();
+        return;
+      }
+      if (_purpose == 'direct_expense' &&
+          l.expenseCategoryId == null &&
+          (widget.isSupervisor || l.costEntryId == null)) {
+        setState(() {
+          _errorMessage =
+              'البند #${i + 1}: يرجى اختيار بند / تصنيف المصروف للمصروف المباشر.';
+        });
+        _scrollToTop();
         return;
       }
       if (_purpose == 'client_receipt' && l.projectId == null) {
         setState(() {
           _errorMessage = 'البند #${i + 1}: يرجى اختيار المشروع لتحصيل العميل.';
         });
+        _scrollToTop();
         return;
       }
 
@@ -623,7 +746,9 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                   _purpose == 'other')
               ? l.expenseCategoryId
               : null,
-          costEntryId: _purpose == 'direct_expense' ? l.costEntryId : null,
+          costEntryId: (_purpose == 'direct_expense' && !widget.isSupervisor)
+              ? l.costEntryId
+              : null,
           revenueEntryId:
               _purpose == 'client_receipt' ? l.revenueEntryId : null,
           description: l.descriptionController.text.trim().isEmpty
@@ -1660,9 +1785,10 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                   SizedBox(
                     width: _responsiveFieldWidth(context, 210),
                     child: DropdownButtonFormField<int?>(
-                      initialValue: widget.expenseCategories.any(
-                                (c) => c.id == line.expenseCategoryId,
+                      initialValue: _selectableCategoriesFor(
+                                line.expenseCategoryId,
                               )
+                              .any((c) => c.id == line.expenseCategoryId)
                           ? line.expenseCategoryId
                           : null,
                       isExpanded: true,
@@ -1674,7 +1800,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                           value: null,
                           child: Text('تلقائي من العقد / بدون تصنيف'),
                         ),
-                        ...widget.expenseCategories.map(
+                        ..._selectableCategoriesFor(line.expenseCategoryId).map(
                           (cat) => DropdownMenuItem<int?>(
                             value: cat.id,
                             child: Text(
@@ -1857,7 +1983,11 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                   SizedBox(
                     width: _responsiveFieldWidth(context, 240),
                     child: DropdownButtonFormField<int?>(
-                      initialValue: line.projectId,
+                      initialValue: widget.projects.any(
+                                (p) => p.id == line.projectId,
+                              )
+                          ? line.projectId
+                          : null,
                       isExpanded: true,
                       decoration: const InputDecoration(
                         labelText: 'المشروع / مركز التكلفة *',
@@ -1879,80 +2009,147 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                               setState(() {
                                 line.projectId = pId;
                                 line.costEntryId = null;
+                                line.expenseCategoryId ??=
+                                    _defaultDirectExpenseCategoryId;
                               });
-                              if (pId != null) {
+                              if (pId != null && !widget.isSupervisor) {
                                 _ensureProjectCosts(pId);
                               }
                             },
+                      validator: (v) => v == null
+                          ? 'يرجى اختيار المشروع للمصروف المباشر'
+                          : null,
                     ),
                   ),
                   SizedBox(
-                    width: _responsiveFieldWidth(context, 210),
-                    child: DropdownButtonFormField<int?>(
-                      initialValue: line.expenseCategoryId,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'تصنيف المصروف',
-                      ),
-                      items: [
-                        const DropdownMenuItem<int?>(
-                          value: null,
-                          child: Text('بدون تصنيف'),
-                        ),
-                        ...widget.expenseCategories.map(
-                          (cat) => DropdownMenuItem<int?>(
-                            value: cat.id,
-                            child: Text(
-                              cat.name,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ),
-                      ],
-                      onChanged: _isSaving
-                          ? null
-                          : (v) => setState(() => line.expenseCategoryId = v),
-                    ),
-                  ),
-                  SizedBox(
-                    width: _responsiveFieldWidth(context, 280),
-                    child: _loadingProjectCosts[line.projectId] == true
+                    width: _responsiveFieldWidth(context, 230),
+                    child: _loadingExpenseCategories
                         ? const Padding(
                             padding: EdgeInsets.symmetric(vertical: 12),
-                            child: Text('جاري تحميل المصروفات المسجلة...'),
-                          )
-                        : DropdownButtonFormField<int?>(
-                            initialValue: (_projectCostsCache[line.projectId] ??
-                                        const [])
-                                    .any((c) => c.id == line.costEntryId)
-                                ? line.costEntryId
-                                : null,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'ربط بقيد مصروف مسجل (اختياري)',
-                            ),
-                            items: [
-                              const DropdownMenuItem<int?>(
-                                value: null,
-                                child: Text('بدون ربط (أو إنشاء تلقائي)'),
-                              ),
-                              ...(_projectCostsCache[line.projectId] ??
-                                      const <ProjectCostEntryModel>[])
-                                  .map(
-                                (c) => DropdownMenuItem<int?>(
-                                  value: c.id,
+                            child: Row(
+                              children: [
+                                SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
+                                SizedBox(width: 8),
+                                Expanded(
                                   child: Text(
-                                    '#${c.id} • ${AppFormatters.formatMoney(c.amount)} • ${c.effectiveDate}${c.description != null ? ' - ${c.description}' : ''}',
+                                    'جاري تحميل بنود المصروف...',
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
-                              ),
-                            ],
-                            onChanged: _isSaving || line.projectId == null
-                                ? null
-                                : (v) => setState(() => line.costEntryId = v),
+                              ],
+                            ),
+                          )
+                        : Builder(
+                            builder: (context) {
+                              final categories = _selectableCategoriesFor(
+                                line.expenseCategoryId,
+                              );
+                              final hasValidCategory = categories.any(
+                                (c) => c.id == line.expenseCategoryId,
+                              );
+                              final canLeaveCategoryEmpty =
+                                  !widget.isSupervisor &&
+                                  line.costEntryId != null;
+                              final categoryValue = hasValidCategory
+                                  ? line.expenseCategoryId
+                                  : null;
+                              return DropdownButtonFormField<int?>(
+                                key: ValueKey(
+                                  'direct_cat_${index}_${categoryValue ?? 'null'}_${canLeaveCategoryEmpty ? 'opt' : 'req'}_${categories.length}',
+                                ),
+                                initialValue: categoryValue,
+                                isExpanded: true,
+                                decoration: InputDecoration(
+                                  labelText: canLeaveCategoryEmpty
+                                      ? 'بند / تصنيف المصروف'
+                                      : 'بند / تصنيف المصروف *',
+                                ),
+                                items: [
+                                  if (canLeaveCategoryEmpty)
+                                    const DropdownMenuItem<int?>(
+                                      value: null,
+                                      child: Text(
+                                        'حسب قيد المصروف المرتبط',
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ...categories.map(
+                                    (cat) => DropdownMenuItem<int?>(
+                                      value: cat.id,
+                                      child: Text(
+                                        cat.name,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                onChanged: _isSaving
+                                    ? null
+                                    : (v) => setState(
+                                          () => line.expenseCategoryId = v,
+                                        ),
+                                validator: (v) =>
+                                    (v == null && !canLeaveCategoryEmpty)
+                                        ? 'يرجى اختيار بند / تصنيف المصروف'
+                                        : null,
+                              );
+                            },
                           ),
                   ),
+                  if (!widget.isSupervisor)
+                    SizedBox(
+                      width: _responsiveFieldWidth(context, 280),
+                      child: _loadingProjectCosts[line.projectId] == true
+                          ? const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 12),
+                              child: Text('جاري تحميل المصروفات المسجلة...'),
+                            )
+                          : DropdownButtonFormField<int?>(
+                              initialValue:
+                                  (_projectCostsCache[line.projectId] ??
+                                              const [])
+                                          .any((c) => c.id == line.costEntryId)
+                                      ? line.costEntryId
+                                      : null,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'ربط بقيد مصروف مسجل (اختياري)',
+                              ),
+                              items: [
+                                const DropdownMenuItem<int?>(
+                                  value: null,
+                                  child: Text('بدون ربط (أو إنشاء تلقائي)'),
+                                ),
+                                ...(_projectCostsCache[line.projectId] ??
+                                        const <ProjectCostEntryModel>[])
+                                    .map(
+                                  (c) => DropdownMenuItem<int?>(
+                                    value: c.id,
+                                    child: Text(
+                                      '#${c.id} • ${AppFormatters.formatMoney(c.amount)} • ${c.effectiveDate}${c.description != null ? ' - ${c.description}' : ''}',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              onChanged: _isSaving || line.projectId == null
+                                  ? null
+                                  : (v) => setState(() {
+                                        line.costEntryId = v;
+                                        if (v == null &&
+                                            line.expenseCategoryId == null) {
+                                          line.expenseCategoryId =
+                                              _defaultDirectExpenseCategoryId;
+                                        }
+                                      }),
+                            ),
+                    ),
                 ],
               ),
               const SizedBox(height: 12),
@@ -2064,17 +2261,24 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                 SizedBox(
                   width: _responsiveFieldWidth(context, 280),
                   child: DropdownButtonFormField<int?>(
-                    initialValue: line.expenseCategoryId,
+                    initialValue: _selectableCategoriesFor(
+                              line.expenseCategoryId,
+                            )
+                            .any((c) => c.id == line.expenseCategoryId)
+                        ? line.expenseCategoryId
+                        : null,
                     isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'تصنيف مصروف المكتب',
+                    decoration: InputDecoration(
+                      labelText: widget.isSupervisor
+                          ? 'تصنيف المصروف / النثريات (اختياري)'
+                          : 'تصنيف مصروف المكتب',
                     ),
                     items: [
                       const DropdownMenuItem<int?>(
                         value: null,
                         child: Text('بدون تصنيف'),
                       ),
-                      ...widget.expenseCategories.map(
+                      ..._selectableCategoriesFor(line.expenseCategoryId).map(
                         (cat) => DropdownMenuItem<int?>(
                           value: cat.id,
                           child: Text(

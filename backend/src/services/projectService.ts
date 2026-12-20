@@ -95,6 +95,31 @@ export async function updateProject(
   return project;
 }
 
+export const DEFAULT_EXPENSE_CATEGORY_NAMES = [
+  'مواد ومستلزمات موقع',
+  'أجور عمالة يومية',
+  'نقل ومعدات',
+  'وقود ومحروقات',
+  'مصاريف موقع نثرية',
+] as const;
+
+export const DEFAULT_FALLBACK_EXPENSE_CATEGORY_NAME = 'مصاريف موقع نثرية';
+
+export async function ensureDefaultExpenseCategories(): Promise<ExpenseCategory[]> {
+  const existingCount = await ExpenseCategory.count();
+  if (existingCount === 0) {
+    await ExpenseCategory.bulkCreate(
+      DEFAULT_EXPENSE_CATEGORY_NAMES.map((name) => ({
+        name,
+        is_active: true,
+      })),
+      { ignoreDuplicates: true },
+    );
+    await redisCache.invalidatePrefix('expense_categories:');
+  }
+  return ExpenseCategory.findAll({ order: [['name', 'ASC']] });
+}
+
 export async function createExpenseCategory(name: string) {
   const existing = await ExpenseCategory.findOne({ where: { name } });
   if (existing) {
@@ -108,8 +133,21 @@ export async function createExpenseCategory(name: string) {
 export async function listExpenseCategories() {
   const cacheKey = 'expense_categories:list';
   const cached = await redisCache.getJson<ExpenseCategory[]>(cacheKey);
-  if (cached) return cached;
-  const rows = await ExpenseCategory.findAll({ order: [['name', 'ASC']] });
+  if (cached && cached.length > 0) return cached;
+  let rows = await ExpenseCategory.findAll({ order: [['name', 'ASC']] });
+  if (rows.length === 0) {
+    rows = await ensureDefaultExpenseCategories();
+  } else if (!rows.some((r) => r.is_active)) {
+    const [fallback, created] = await ExpenseCategory.findOrCreate({
+      where: { name: DEFAULT_FALLBACK_EXPENSE_CATEGORY_NAME },
+      defaults: { name: DEFAULT_FALLBACK_EXPENSE_CATEGORY_NAME, is_active: true },
+    });
+    if (!created && !fallback.is_active) {
+      fallback.is_active = true;
+      await fallback.save();
+    }
+    rows = await ExpenseCategory.findAll({ order: [['name', 'ASC']] });
+  }
   await redisCache.setJson(cacheKey, rows, 120);
   return rows;
 }
@@ -129,5 +167,6 @@ export async function updateExpenseCategory(
     category.is_active = input.isActive;
   }
   await category.save();
+  await redisCache.invalidatePrefix('expense_categories:');
   return category;
 }

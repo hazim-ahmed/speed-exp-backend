@@ -16,6 +16,7 @@ import {
   CashCustody,
   ContractorExtract,
   ContractorProjectAccount,
+  ExpenseCategory,
   initModels,
   Notification,
   Project,
@@ -33,6 +34,11 @@ import {
   markNotificationRead,
   notifyUsers,
 } from '../../src/services/notificationService';
+import {
+  DEFAULT_EXPENSE_CATEGORY_NAMES,
+  DEFAULT_FALLBACK_EXPENSE_CATEGORY_NAME,
+  listExpenseCategories,
+} from '../../src/services/projectService';
 import { ensureUserSupervisorCode } from '../../src/services/userService';
 import {
   confirmVoucher,
@@ -638,5 +644,83 @@ describe('Backend Hardening & Report Priorities Unit Tests', () => {
     vi.spyOn(Notification, 'update').mockResolvedValue([4]);
     const allMarked = await markAllNotificationsRead(3);
     expect(allMarked).toEqual({ updated: 4 });
+  });
+
+  it('listExpenseCategories auto-seeds default active categories when table is empty', async () => {
+    const seededRows = DEFAULT_EXPENSE_CATEGORY_NAMES.map((name, idx) => ({
+      id: idx + 1,
+      name,
+      is_active: true,
+    })) as unknown as ExpenseCategory[];
+
+    const findAllSpy = vi
+      .spyOn(ExpenseCategory, 'findAll')
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(seededRows);
+    vi.spyOn(ExpenseCategory, 'count').mockResolvedValue(0);
+    const bulkSpy = vi.spyOn(ExpenseCategory, 'bulkCreate').mockResolvedValue(seededRows);
+
+    const result = await listExpenseCategories();
+    expect(findAllSpy).toHaveBeenCalledTimes(2);
+    expect(bulkSpy).toHaveBeenCalledWith(
+      DEFAULT_EXPENSE_CATEGORY_NAMES.map((name) => ({ name, is_active: true })),
+      { ignoreDuplicates: true },
+    );
+    expect(result).toHaveLength(DEFAULT_EXPENSE_CATEGORY_NAMES.length);
+  });
+
+  it('createDraftVoucher auto-resolves fallback expense category for supervisor direct_expense when omitted', async () => {
+    const mockTx = {} as Transaction;
+    vi.spyOn(sequelize, 'transaction').mockImplementation(async (cb: unknown) => {
+      return (cb as (t: Transaction) => Promise<unknown>)(mockTx);
+    });
+
+    vi.spyOn(User, 'findByPk').mockResolvedValue({
+      id: 7,
+      role: 'supervisor',
+    } as unknown as User);
+    vi.spyOn(SupervisorProject, 'findOne').mockResolvedValue({
+      user_id: 7,
+      project_id: 11,
+    } as unknown as SupervisorProject);
+    vi.spyOn(Project, 'findByPk').mockResolvedValue({
+      id: 11,
+      cost_center_code: '111',
+      name: 'مشروع 111',
+    } as unknown as Project);
+    vi.spyOn(ExpenseCategory, 'findOne').mockResolvedValue({
+      id: 5,
+      name: DEFAULT_FALLBACK_EXPENSE_CATEGORY_NAME,
+      is_active: true,
+    } as unknown as ExpenseCategory);
+    vi.spyOn(Voucher, 'create').mockResolvedValue({ id: 99 } as unknown as Voucher);
+    const bulkLinesSpy = vi.spyOn(VoucherLine, 'bulkCreate').mockResolvedValue([]);
+    vi.spyOn(AuditEvent, 'create').mockResolvedValue({} as unknown as AuditEvent);
+    vi.spyOn(Voucher, 'findByPk').mockResolvedValue({
+      id: 99,
+      purpose: 'direct_expense',
+    } as unknown as Voucher);
+
+    await createDraftVoucher(7, {
+      direction: 'disbursement',
+      purpose: 'direct_expense',
+      paymentMethod: 'cash',
+      amount: '350.00',
+      voucherDate: '2026-12-20',
+      partyName: 'مشتريات موقع',
+      lines: [{ amount: '350.00', projectId: 11, expenseCategoryId: null, costEntryId: null }],
+    });
+
+    expect(bulkLinesSpy).toHaveBeenCalledWith(
+      [
+        expect.objectContaining({
+          voucher_id: 99,
+          project_id: 11,
+          expense_category_id: 5,
+          amount: '350.00',
+        }),
+      ],
+      expect.anything(),
+    );
   });
 });

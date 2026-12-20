@@ -331,6 +331,7 @@ class _CustodyScreenState extends State<CustodyScreen> {
           bankAccounts: banks,
           expenseCategories: const [],
           contractors: const [],
+          currentUser: widget.currentUser,
         ),
       );
       if (mounted) {

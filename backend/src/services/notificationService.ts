@@ -66,7 +66,7 @@ export async function notifyUsers(
     { transaction },
   );
 
-  if (transaction) {
+  if (transaction && typeof transaction.afterCommit === 'function') {
     transaction.afterCommit(() => {
       void sendPushToUsers(uniqueIds, payload);
     });

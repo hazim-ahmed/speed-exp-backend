@@ -168,7 +168,9 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
   }
 
   Future<void> _openPayVoucherDialog(ContractorExtractModel extract) async {
-    if (_projects.isEmpty || _contractors.isEmpty) {
+    if (_projects.isEmpty ||
+        _contractors.isEmpty ||
+        _expenseCategories.isEmpty) {
       await _loadReferenceData();
     }
     if (!mounted) return;

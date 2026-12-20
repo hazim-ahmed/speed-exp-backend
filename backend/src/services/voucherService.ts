@@ -30,6 +30,10 @@ import { formatMoney, sumMoney, toDecimal } from '../utils/decimal';
 import { computeContractorAccountStatement } from './contractorService';
 import { assertCustodyOutflowAllowed, lockUserCustodyAndGetBalance } from './custodyService';
 import { notifyUsers } from './notificationService';
+import {
+  DEFAULT_EXPENSE_CATEGORY_NAMES,
+  DEFAULT_FALLBACK_EXPENSE_CATEGORY_NAME,
+} from './projectService';
 import { assertSupervisorProjectAccess } from './supervisorScopeService';
 import { ensureUserSupervisorCode } from './userService';
 
@@ -184,6 +188,45 @@ async function assertCorrectionLinesWithinReversibleLimit(
   }
 }
 
+async function resolveFallbackExpenseCategoryId(transaction: Transaction): Promise<number> {
+  const existingFallback = await ExpenseCategory.findOne({
+    where: { name: DEFAULT_FALLBACK_EXPENSE_CATEGORY_NAME, is_active: true },
+    transaction,
+  });
+  if (existingFallback) {
+    return existingFallback.id;
+  }
+
+  const anyActive = await ExpenseCategory.findOne({
+    where: { is_active: true },
+    order: [['id', 'ASC']],
+    transaction,
+  });
+  if (anyActive) {
+    return anyActive.id;
+  }
+
+  await ExpenseCategory.bulkCreate(
+    DEFAULT_EXPENSE_CATEGORY_NAMES.map((name) => ({
+      name,
+      is_active: true,
+    })),
+    { ignoreDuplicates: true, transaction },
+  );
+
+  const [fallback, created] = await ExpenseCategory.findOrCreate({
+    where: { name: DEFAULT_FALLBACK_EXPENSE_CATEGORY_NAME },
+    defaults: { name: DEFAULT_FALLBACK_EXPENSE_CATEGORY_NAME, is_active: true },
+    transaction,
+  });
+  if (!created && !fallback.is_active) {
+    fallback.is_active = true;
+    await fallback.save({ transaction });
+  }
+  await redisCache.invalidatePrefix('expense_categories:');
+  return fallback.id;
+}
+
 async function validateAndNormalizeLines(
   input: {
     direction: VoucherDirection;
@@ -317,12 +360,8 @@ async function validateAndNormalizeLines(
         );
       }
       if (!expenseCategoryId && !costEntryId) {
-        throw AppError.badRequest(
-          ErrorCodes.INVALID_LINE_ASSOCIATION,
-          'يجب تحديد بند المصروف أو ربط السطر بتكلفة مثبتة قائمة',
-        );
-      }
-      if (expenseCategoryId) {
+        expenseCategoryId = await resolveFallbackExpenseCategoryId(transaction);
+      } else if (expenseCategoryId) {
         const cat = await ExpenseCategory.findByPk(expenseCategoryId, { transaction });
         if (!cat) {
           throw AppError.notFound('بند المصروف غير موجود');
@@ -341,6 +380,9 @@ async function validateAndNormalizeLines(
             ErrorCodes.INVALID_LINE_ASSOCIATION,
             'التكلفة المثبتة لا تنتمي لنفس المشروع في السطر',
           );
+        }
+        if (!expenseCategoryId && cost.expense_category_id) {
+          expenseCategoryId = cost.expense_category_id;
         }
       }
     } else if (input.purpose === 'client_receipt') {
