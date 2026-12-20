@@ -80,39 +80,24 @@ class _LoginScreenState extends State<LoginScreen> {
                       // Brand header
                       Column(
                         children: [
-                          Container(
-                            width: 64,
-                            height: 64,
-                            decoration: BoxDecoration(
-                              color: AppTheme.primaryColor,
-                              borderRadius: BorderRadius.circular(16),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: AppTheme.primaryColor.withValues(alpha: 0.22),
-                                  blurRadius: 16,
-                                  offset: const Offset(0, 6),
-                                ),
-                              ],
-                            ),
-                            child: const Icon(
-                              Icons.account_balance_wallet_rounded,
-                              color: Colors.white,
-                              size: 32,
-                            ),
+                          const BrandLogo(
+                            size: 76,
+                            borderRadius: 20,
+                            elevated: true,
                           ),
                           const SizedBox(height: 16),
                           const Text(
                             AppConfig.appTitle,
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                              fontSize: 22,
+                              fontSize: 24,
                               fontWeight: FontWeight.w800,
                               color: AppTheme.textPrimary,
                             ),
                           ),
                           const SizedBox(height: 6),
                           const Text(
-                            'تسجيل الدخول إلى لوحة المحاسبة وإدارة العهدة والمشاريع',
+                            'نظام الإدارة المالية المتكامل للمقاولات والمستخلصات والعهد',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 13.5,
@@ -343,6 +328,15 @@ class _LoginScreenState extends State<LoginScreen> {
                             ],
                           ),
                         ),
+                      const SizedBox(height: 20),
+                      const Text(
+                        'بنيان المالي • الإصدار 1.0.0',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
                     ],
                   ),
                 ),

@@ -2,10 +2,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/api_exception.dart';
 import '../../core/auth_controller.dart';
+import '../../core/config.dart';
 import '../../core/formatters.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/api_service.dart';
+import '../../widgets/brand_logo.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
@@ -583,6 +585,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onPressed: () => widget.authController.logout(),
                   icon: const Icon(Icons.logout),
                   label: const Text('تسجيل الخروج'),
+                ),
+                const SizedBox(height: 16),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Row(
+                      children: [
+                        const BrandLogo(size: 46, borderRadius: 12),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                AppConfig.appTitle,
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                  color: AppTheme.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              const Text(
+                                'نظام إدارة حسابات المقاولات والمستخلصات والعهد النقدية',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppTheme.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              const Text(
+                                'الإصدار 1.0.0',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.primaryColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ],
             ),

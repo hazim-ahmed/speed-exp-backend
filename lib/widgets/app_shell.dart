@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/config.dart';
 import '../core/theme.dart';
 import '../models/auth_models.dart';
 import 'animated_notched_nav_bar.dart';
+import 'brand_logo.dart';
 
 class AppDestination {
   const AppDestination({
@@ -389,19 +391,24 @@ class AppShell extends StatelessWidget {
         automaticallyImplyLeading: false,
         title: Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(7),
-              decoration: BoxDecoration(
-                color: AppTheme.primaryColor.withValues(alpha: 0.10),
-                borderRadius: BorderRadius.circular(10),
+            if (!isDesktop) ...[
+              const BrandLogo(size: 34, borderRadius: 10),
+              const SizedBox(width: 10),
+            ] else ...[
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: AppTheme.primaryColor.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  current.selectedIcon,
+                  color: AppTheme.primaryColor,
+                  size: 20,
+                ),
               ),
-              child: Icon(
-                current.selectedIcon,
-                color: AppTheme.primaryColor,
-                size: 20,
-              ),
-            ),
-            const SizedBox(width: 10),
+              const SizedBox(width: 10),
+            ],
             Flexible(
               child: Text(
                 current.label,
@@ -501,27 +508,30 @@ class AppShell extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: AppTheme.primaryColor,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(
-                        Icons.account_balance_wallet_rounded,
-                        color: Colors.white,
-                        size: 20,
-                      ),
-                    ),
+                    const BrandLogo(size: 38, borderRadius: 11),
                     if (isExtended) ...[
                       const SizedBox(width: 10),
-                      const Text(
-                        'حسابات المقاولات',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 15,
-                          color: AppTheme.textPrimary,
-                        ),
+                      const Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            AppConfig.appTitle,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15,
+                              color: AppTheme.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            'إدارة حسابات المقاولات',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w500,
+                              fontSize: 11,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ],

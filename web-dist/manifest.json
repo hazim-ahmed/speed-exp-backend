@@ -1,11 +1,11 @@
 {
-    "name": "بنيان المالي",
+    "name": "بنيان المالي — إدارة حسابات المقاولات",
     "short_name": "بنيان المالي",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#0F4C81",
+    "theme_color": "#0F4C81",
+    "description": "نظام إدارة حسابات المقاولات والعهدة النقدية والمستخلصات ويوميات القبض والصرف",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

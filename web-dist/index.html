@@ -6,11 +6,12 @@
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="نظام إدارة حسابات المقاولات والعهدة النقدية ويوميات القبض والصرف">
+  <meta name="theme-color" content="#0F4C81">
+  <meta name="description" content="بنيان المالي — نظام إدارة حسابات المقاولات والعهدة النقدية والمستخلصات ويوميات القبض والصرف">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="بنيان المالي">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
@@ -19,8 +20,73 @@
 
   <title>بنيان المالي</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background-color: #F8FAFC;
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+    }
+    #app-loader {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(145deg, #0F4C81 0%, #0A365C 100%);
+      color: #FFFFFF;
+      z-index: 9999;
+      transition: opacity 0.35s ease;
+    }
+    #app-loader img {
+      width: 76px;
+      height: 76px;
+      border-radius: 18px;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.25);
+      margin-bottom: 16px;
+    }
+    #app-loader .brand-title {
+      font-size: 21px;
+      font-weight: 800;
+      letter-spacing: 0.2px;
+      margin-bottom: 6px;
+    }
+    #app-loader .brand-sub {
+      font-size: 13px;
+      color: rgba(255, 255, 255, 0.78);
+      margin-bottom: 22px;
+    }
+    #app-loader .spinner {
+      width: 28px;
+      height: 28px;
+      border: 3px solid rgba(255, 255, 255, 0.22);
+      border-top-color: #14B8A6;
+      border-radius: 50%;
+      animation: spin 0.85s linear infinite;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
 </head>
 <body>
+  <div id="app-loader">
+    <img src="icons/Icon-192.png" alt="بنيان المالي" />
+    <div class="brand-title">بنيان المالي</div>
+    <div class="brand-sub">جاري تحميل النظام المالي...</div>
+    <div class="spinner"></div>
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var loader = document.getElementById('app-loader');
+      if (loader) {
+        loader.style.opacity = '0';
+        setTimeout(function () { loader.remove(); }, 360);
+      }
+    });
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

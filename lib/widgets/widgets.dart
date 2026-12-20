@@ -1,5 +1,6 @@
 export 'animated_notched_nav_bar.dart';
 export 'app_shell.dart';
+export 'brand_logo.dart';
 export 'date_field.dart';
 export 'empty_state.dart';
 export 'error_banner.dart';

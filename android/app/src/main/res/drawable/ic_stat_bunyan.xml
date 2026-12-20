@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Four rising architectural columns -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M5,13h2.2v6H5V13z M8.6,10.5h2.2V19H8.6V10.5z M12.2,8h2.2v11h-2.2V8z M15.8,5.5H18V19h-2.2V5.5z" />
+    <!-- Top diamond accent -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M16.9,2L18.4,3.5L16.9,5L15.4,3.5Z" />
+    <!-- Financial upward growth check line -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M3.2,17.2L8.2,12.2L10.8,14.8L19.4,6.2L20.8,7.6L10.8,17.6L8.2,15L4.6,18.6Z" />
+</vector>
