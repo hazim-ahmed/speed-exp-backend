@@ -293,14 +293,14 @@ class _ChequeDetailDialogState extends State<_ChequeDetailDialog> {
   Widget build(BuildContext context) {
     final c = _cheque;
     return Dialog(
-      insetPadding: const EdgeInsets.all(20),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 780, maxHeight: 720),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+              padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
               child: Row(
                 children: [
                   Expanded(
@@ -311,6 +311,8 @@ class _ChequeDetailDialogState extends State<_ChequeDetailDialog> {
                           c != null
                               ? 'تفاصيل الشيك رقم ${c.chequeNo}'
                               : 'تفاصيل الشيك #${widget.chequeId}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: 17,
                             fontWeight: FontWeight.w800,
@@ -325,11 +327,13 @@ class _ChequeDetailDialogState extends State<_ChequeDetailDialog> {
                   ),
                   IconButton(
                     tooltip: 'تحديث',
+                    visualDensity: VisualDensity.compact,
                     onPressed: _loading ? null : _loadCheque,
                     icon: const Icon(Icons.refresh),
                   ),
                   IconButton(
                     tooltip: 'إغلاق',
+                    visualDensity: VisualDensity.compact,
                     onPressed: () => Navigator.of(context).pop(),
                     icon: const Icon(Icons.close),
                   ),
@@ -456,18 +460,27 @@ class _ChequeDetailDialogState extends State<_ChequeDetailDialog> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            runSpacing: 8,
             children: [
-              StatusBadge.chequeStatus(event.status),
-              const SizedBox(width: 10),
-              Text(
-                'تاريخ الحدث: ${event.eventDate}',
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 13.5,
-                ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  StatusBadge.chequeStatus(event.status),
+                  Text(
+                    'تاريخ الحدث: ${event.eventDate}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13.5,
+                    ),
+                  ),
+                ],
               ),
-              const Spacer(),
               OutlinedButton.icon(
                 onPressed: uploading ? null : () => _uploadEventProof(event),
                 icon: uploading
@@ -513,7 +526,15 @@ class _ChequeDetailDialogState extends State<_ChequeDetailDialog> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.attach_file_rounded, size: 16),
-                  label: Text(att.originalName),
+                  label: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 210),
+                    child: Text(
+                      att.originalName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textDirection: TextDirection.ltr,
+                    ),
+                  ),
                   onPressed: busy ? null : () => _downloadProof(att),
                 );
               }).toList(),

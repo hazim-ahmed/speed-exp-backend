@@ -174,41 +174,54 @@ class _CreateBankAccountDialogState extends State<_CreateBankAccountDialog> {
                       : null,
                 ),
                 const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: _last4Controller,
-                        enabled: !_submitting,
-                        textDirection: TextDirection.ltr,
-                        maxLength: 4,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'آخر 4 أرقام *',
-                          hintText: '1234',
-                          counterText: '',
-                        ),
-                        validator: (v) {
-                          final t = (v ?? '').trim();
-                          if (!RegExp(r'^\d{4}$').hasMatch(t)) {
-                            return 'أدخل 4 أرقام بالضبط';
-                          }
-                          return null;
-                        },
+                Builder(
+                  builder: (context) {
+                    final isNarrow = MediaQuery.sizeOf(context).width < 460;
+                    final last4Field = TextFormField(
+                      controller: _last4Controller,
+                      enabled: !_submitting,
+                      textDirection: TextDirection.ltr,
+                      maxLength: 4,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'آخر 4 أرقام *',
+                        hintText: '1234',
+                        counterText: '',
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: DateField(
-                        label: 'تاريخ الافتتاح *',
-                        value: _openedOn,
-                        enabled: !_submitting,
-                        onChanged: (v) {
-                          if (v != null) setState(() => _openedOn = v);
-                        },
-                      ),
-                    ),
-                  ],
+                      validator: (v) {
+                        final t = (v ?? '').trim();
+                        if (!RegExp(r'^\d{4}$').hasMatch(t)) {
+                          return 'أدخل 4 أرقام بالضبط';
+                        }
+                        return null;
+                      },
+                    );
+                    final dateField = DateField(
+                      label: 'تاريخ الافتتاح *',
+                      value: _openedOn,
+                      enabled: !_submitting,
+                      onChanged: (v) {
+                        if (v != null) setState(() => _openedOn = v);
+                      },
+                    );
+                    if (isNarrow) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          last4Field,
+                          const SizedBox(height: 12),
+                          dateField,
+                        ],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(child: last4Field),
+                        const SizedBox(width: 12),
+                        Expanded(child: dateField),
+                      ],
+                    );
+                  },
                 ),
                 const SizedBox(height: 12),
                 TextFormField(

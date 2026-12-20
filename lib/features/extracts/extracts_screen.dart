@@ -517,30 +517,32 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 10,
                 children: [
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'مستخلصات المقاولين',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800,
-                            color: AppTheme.textPrimary,
-                          ),
+                  const Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'مستخلصات المقاولين',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.textPrimary,
                         ),
-                        SizedBox(height: 2),
-                        Text(
-                          'إصدار ومتابعة وصرف مستخلصات الأعمال المعتمدة',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: AppTheme.textSecondary,
-                          ),
+                      ),
+                      SizedBox(height: 2),
+                      Text(
+                        'إصدار ومتابعة وصرف مستخلصات الأعمال المعتمدة',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppTheme.textSecondary,
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                   if (_canCreateExtract)
                     FilledButton.icon(
@@ -721,64 +723,79 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // Header: extractNo + supervisor badge + status badge
-            Row(
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 6,
               children: [
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: AppTheme.primaryColor.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: AppTheme.primaryColor.withValues(alpha: 0.25),
-                    ),
-                  ),
-                  child: Text(
-                    ext.extractNo,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 13.5,
-                      color: AppTheme.primaryColor,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: AppTheme.surfaceBg,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: AppTheme.borderColor),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.engineering_outlined,
-                          size: 14,
-                          color: AppTheme.textSecondary,
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTheme.primaryColor.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: AppTheme.primaryColor.withValues(alpha: 0.25),
                         ),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            supervisorCode != null && supervisorCode.isNotEmpty
-                                ? '$supervisorName ($supervisorCode)'
-                                : supervisorName,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
+                      ),
+                      child: Text(
+                        ext.extractNo,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13.5,
+                          color: AppTheme.primaryColor,
+                        ),
+                      ),
+                    ),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 230),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTheme.surfaceBg,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: AppTheme.borderColor),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.engineering_outlined,
+                              size: 14,
                               color: AppTheme.textSecondary,
                             ),
-                          ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                supervisorCode != null &&
+                                        supervisorCode.isNotEmpty
+                                    ? '$supervisorName ($supervisorCode)'
+                                    : supervisorName,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
-                  ),
+                  ],
                 ),
-                const SizedBox(width: 8),
                 StatusBadge(
                   label: ContractorExtractModel.statusLabel(ext.status),
                   color: statusColor,
@@ -1019,7 +1036,9 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
                             constraints: const BoxConstraints(maxWidth: 210),
                             child: Text(
                               att.originalName,
+                              maxLines: 1,
                               overflow: TextOverflow.ellipsis,
+                              textDirection: TextDirection.ltr,
                               style: const TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
@@ -1420,14 +1439,14 @@ class _CreateExtractDialogState extends State<_CreateExtractDialog> {
         : null;
 
     return Dialog(
-      insetPadding: const EdgeInsets.all(16),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 560),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
+              padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
               child: Row(
                 children: [
                   const Icon(
@@ -1558,76 +1577,94 @@ class _CreateExtractDialogState extends State<_CreateExtractDialog> {
                               color: AppTheme.primaryColor.withValues(alpha: 0.2),
                             ),
                           ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                selectedAcc.isOpenAgreement
-                                    ? 'نوع الحساب:'
-                                    : 'المتاح للصرف بالعقد:',
-                                style: const TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                          child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            Text(
+                              selectedAcc.isOpenAgreement
+                                  ? 'نوع الحساب:'
+                                  : 'المتاح للصرف بالعقد:',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
                               ),
-                              Text(
-                                selectedAcc.isOpenAgreement
-                                    ? 'حساب مفتوح (بدون اتفاق)'
-                                    : AppFormatters.formatMoney(
-                                        selectedAcc.availableToPay,
-                                        showCurrency: true,
-                                      ),
-                                style: const TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppTheme.primaryColor,
-                                ),
+                            ),
+                            Text(
+                              selectedAcc.isOpenAgreement
+                                  ? 'حساب مفتوح (بدون اتفاق)'
+                                  : AppFormatters.formatMoney(
+                                      selectedAcc.availableToPay,
+                                      showCurrency: true,
+                                    ),
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                                color: AppTheme.primaryColor,
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
+                        ),
                         ),
                       ],
                       const SizedBox(height: 12),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: TextFormField(
-                              controller: _amountController,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                decimal: true,
-                              ),
+                      Builder(
+                        builder: (context) {
+                          final isNarrow =
+                              MediaQuery.sizeOf(context).width < 460;
+                          final amountField = TextFormField(
+                            controller: _amountController,
+                            textDirection: TextDirection.ltr,
+                            keyboardType:
+                                const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: const InputDecoration(
+                              labelText: 'قيمة المستخلص *',
+                              hintText: '0.00',
+                            ),
+                            validator: (val) {
+                              final v = val?.trim() ?? '';
+                              if (!MoneyMath.isPositive(v)) {
+                                return 'أدخل مبلغاً موجباً صحيحاً';
+                              }
+                              return null;
+                            },
+                          );
+                          final dateField = InkWell(
+                            onTap: _isSaving ? null : _pickDate,
+                            child: InputDecorator(
                               decoration: const InputDecoration(
-                                labelText: 'قيمة المستخلص *',
-                                hintText: '0.00',
-                              ),
-                              validator: (val) {
-                                final v = val?.trim() ?? '';
-                                if (!MoneyMath.isPositive(v)) {
-                                  return 'أدخل مبلغاً موجباً صحيحاً';
-                                }
-                                return null;
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: InkWell(
-                              onTap: _isSaving ? null : _pickDate,
-                              child: InputDecorator(
-                                decoration: const InputDecoration(
-                                  labelText: 'تاريخ المستخلص *',
-                                  suffixIcon: Icon(
-                                    Icons.calendar_today_outlined,
-                                    size: 18,
-                                  ),
+                                labelText: 'تاريخ المستخلص *',
+                                suffixIcon: Icon(
+                                  Icons.calendar_today_outlined,
+                                  size: 18,
                                 ),
-                                child: Text(_extractDate),
                               ),
+                              child: Text(_extractDate),
                             ),
-                          ),
-                        ],
+                          );
+                          if (isNarrow) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                amountField,
+                                const SizedBox(height: 12),
+                                dateField,
+                              ],
+                            );
+                          }
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(child: amountField),
+                              const SizedBox(width: 12),
+                              Expanded(child: dateField),
+                            ],
+                          );
+                        },
                       ),
                       const SizedBox(height: 12),
                       TextFormField(

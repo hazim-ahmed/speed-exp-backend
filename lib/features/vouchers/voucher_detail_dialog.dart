@@ -447,7 +447,7 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
         false;
 
     return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 860, maxHeight: 780),
         child: Column(
@@ -456,41 +456,56 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
           children: [
             // Header
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-              child: Row(
+              padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Icon(
-                    Icons.receipt_long_rounded,
-                    color: AppTheme.primaryColor,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      v == null
-                          ? 'تفاصيل السند #${widget.voucherId}'
-                          : (v.voucherNo ?? 'مسودة سند #${v.id}'),
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.receipt_long_rounded,
+                        color: AppTheme.primaryColor,
                       ),
-                    ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          v == null
+                              ? 'تفاصيل السند #${widget.voucherId}'
+                              : (v.voucherNo ?? 'مسودة سند #${v.id}'),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 17.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'تحديث',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _isLoading ? null : _loadVoucher,
+                        icon: const Icon(Icons.refresh_rounded, size: 20),
+                      ),
+                      IconButton(
+                        tooltip: 'إغلاق',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () =>
+                            Navigator.of(context).pop(_didMutate),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
                   ),
                   if (v != null) ...[
-                    StatusBadge.direction(v.direction),
-                    const SizedBox(width: 8),
-                    StatusBadge.voucherStatus(v.status),
-                    const SizedBox(width: 8),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        StatusBadge.direction(v.direction),
+                        StatusBadge.voucherStatus(v.status),
+                      ],
+                    ),
                   ],
-                  IconButton(
-                    tooltip: 'تحديث',
-                    onPressed: _isLoading ? null : _loadVoucher,
-                    icon: const Icon(Icons.refresh_rounded, size: 20),
-                  ),
-                  IconButton(
-                    tooltip: 'إغلاق',
-                    onPressed: () => Navigator.of(context).pop(_didMutate),
-                    icon: const Icon(Icons.close),
-                  ),
                 ],
               ),
             ),
@@ -849,15 +864,16 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
         runSpacing: 10,
         children: [
           const Row(
-            mainAxisSize: MainAxisSize.min,
             children: [
               Icon(Icons.picture_as_pdf_outlined, color: AppTheme.primaryColor),
               SizedBox(width: 8),
-              Text(
-                'سند نقدي مؤكد — نسخة PDF للطباعة والحفظ',
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  color: AppTheme.primaryColor,
+              Flexible(
+                child: Text(
+                  'سند نقدي مؤكد — نسخة PDF للطباعة والحفظ',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.primaryColor,
+                  ),
                 ),
               ),
             ],
@@ -1000,16 +1016,18 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 8,
           children: [
-            Expanded(
-              child: Text(
-                'المرفقات وإثباتات الدفع (${v.attachments.length})',
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: AppTheme.textPrimary,
-                ),
+            Text(
+              'المرفقات وإثباتات الدفع (${v.attachments.length})',
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.textPrimary,
               ),
             ),
             if (v.isDraft)
@@ -1071,10 +1089,15 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
                 ),
                 title: Text(
                   att.originalName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textDirection: TextDirection.ltr,
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
                 subtitle: Text(
-                  '${att.attachmentType == 'transfer_proof' ? 'إثبات تحويل بنكي' : att.attachmentType} • ${att.mimeType}',
+                  '${AppFormatters.attachmentTypeLabel(att.attachmentType)} • ${AppFormatters.attachmentMimeLabel(att.mimeType)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 12),
                 ),
                 trailing: IconButton(
@@ -1365,42 +1388,11 @@ class _CorrectionVoucherDialogState extends State<_CorrectionVoucherDialog> {
                     margin: const EdgeInsets.only(bottom: 8),
                     child: Padding(
                       padding: const EdgeInsets.all(10),
-                      child: Row(
-                        children: [
-                          Checkbox(
-                            value: checked,
-                            onChanged: _isSubmitting
-                                ? null
-                                : (val) {
-                                    setState(() {
-                                      _selectedLines[line.id] = val ?? false;
-                                    });
-                                  },
-                          ),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  line.project?.displayName ??
-                                      'بند #${line.id}',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                                Text(
-                                  'الأصل: ${AppFormatters.formatMoney(line.amount, showCurrency: true)}',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: AppTheme.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          SizedBox(
-                            width: 150,
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final isNarrow = constraints.maxWidth < 380;
+                          final amountField = SizedBox(
+                            width: isNarrow ? double.infinity : 150,
                             child: TextFormField(
                               controller: _amountControllers[line.id],
                               enabled: !_isSubmitting && checked,
@@ -1414,8 +1406,58 @@ class _CorrectionVoucherDialogState extends State<_CorrectionVoucherDialog> {
                                 isDense: true,
                               ),
                             ),
-                          ),
-                        ],
+                          );
+                          final infoRow = Row(
+                            children: [
+                              Checkbox(
+                                value: checked,
+                                onChanged: _isSubmitting
+                                    ? null
+                                    : (val) {
+                                        setState(() {
+                                          _selectedLines[line.id] =
+                                              val ?? false;
+                                        });
+                                      },
+                              ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      line.project?.displayName ??
+                                          'بند #${line.id}',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                    Text(
+                                      'الأصل: ${AppFormatters.formatMoney(line.amount, showCurrency: true)}',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppTheme.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (!isNarrow) ...[
+                                const SizedBox(width: 8),
+                                amountField,
+                              ],
+                            ],
+                          );
+                          if (!isNarrow) return infoRow;
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              infoRow,
+                              const SizedBox(height: 8),
+                              amountField,
+                            ],
+                          );
+                        },
                       ),
                     ),
                   );

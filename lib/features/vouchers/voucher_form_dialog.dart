@@ -859,7 +859,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
     final allowedPurposes = _purposesForDirection(_direction);
 
     return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 880, maxHeight: 780),
         child: Column(
@@ -868,7 +868,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
           children: [
             // Dialog Header
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+              padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
               child: Row(
                 children: [
                   Icon(
@@ -883,8 +883,10 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                       _isEditing
                           ? 'تعديل مسودة السند #${widget.existingDraft!.id}'
                           : 'إنشاء مسودة سند جديدة',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 18,
+                        fontSize: 17.5,
                         fontWeight: FontWeight.w800,
                         color: AppTheme.textPrimary,
                       ),
@@ -892,6 +894,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                   ),
                   IconButton(
                     tooltip: 'إغلاق',
+                    visualDensity: VisualDensity.compact,
                     onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
                     icon: const Icon(Icons.close),
                   ),
@@ -1171,29 +1174,31 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
 
                       // Dynamic Lines section
                       const SizedBox(height: 18),
-                      Row(
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 10,
+                        runSpacing: 8,
                         children: [
-                          const Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'بنود السند وتوزيع المشاريع',
-                                  style: TextStyle(
-                                    fontSize: 15.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppTheme.textPrimary,
-                                  ),
+                          const Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'بنود السند وتوزيع المشاريع',
+                                style: TextStyle(
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.textPrimary,
                                 ),
-                                Text(
-                                  'يمكنك إضافة أكثر من بند على عدة مشاريع ضمن نفس السند',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: AppTheme.textSecondary,
-                                  ),
+                              ),
+                              Text(
+                                'يمكنك إضافة أكثر من بند على عدة مشاريع ضمن نفس السند',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppTheme.textSecondary,
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                           OutlinedButton.icon(
                             onPressed: _isSaving ? null : _addLine,
@@ -1224,8 +1229,11 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                                 : AppTheme.warningColor.withValues(alpha: 0.4),
                           ),
                         ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 10,
+                          runSpacing: 6,
                           children: [
                             Text(
                               headerMatchesSum
@@ -1321,12 +1329,14 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                 color: AppTheme.secondaryColor,
               ),
               SizedBox(width: 8),
-              Text(
-                'بيانات التحويل البنكي وإثبات التحويل',
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 14,
-                  color: AppTheme.textPrimary,
+              Expanded(
+                child: Text(
+                  'بيانات التحويل البنكي وإثبات التحويل',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
+                    color: AppTheme.textPrimary,
+                  ),
                 ),
               ),
             ],
@@ -1417,7 +1427,15 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                     size: 16,
                     color: AppTheme.positiveColor,
                   ),
-                  label: Text(_pendingProof!.filename),
+                  label: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 210),
+                    child: Text(
+                      _pendingProof!.filename,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textDirection: TextDirection.ltr,
+                    ),
+                  ),
                   onDeleted: _isSaving
                       ? null
                       : () => setState(() => _pendingProof = null),
@@ -1430,7 +1448,14 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                       size: 16,
                       color: AppTheme.primaryColor,
                     ),
-                    label: Text('مرفق حالي: ${a.originalName}'),
+                    label: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 210),
+                      child: Text(
+                        'مرفق حالي: ${a.originalName}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ),
                 ),
             ],

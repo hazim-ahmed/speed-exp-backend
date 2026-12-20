@@ -288,87 +288,94 @@ class _NotificationsSheetBodyState extends State<_NotificationsSheetBody> {
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 16, 10),
-          child: Row(
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 6,
             children: [
-              Container(
-                padding: const EdgeInsets.all(7),
-                decoration: BoxDecoration(
-                  color: AppTheme.primaryColor.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(
-                  Icons.notifications_outlined,
-                  color: AppTheme.primaryColor,
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Row(
-                  children: [
-                    const Flexible(
-                      child: Text(
-                        'الإشعارات',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                          color: AppTheme.textPrimary,
-                        ),
-                      ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      color: AppTheme.primaryColor.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(10),
                     ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
+                    child: const Icon(
+                      Icons.notifications_outlined,
+                      color: AppTheme.primaryColor,
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  const Text(
+                    'الإشعارات',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _unreadCount > 0
+                          ? AppTheme.negativeColor.withValues(alpha: 0.12)
+                          : AppTheme.surfaceBg,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
                         color: _unreadCount > 0
-                            ? AppTheme.negativeColor.withValues(alpha: 0.12)
-                            : AppTheme.surfaceBg,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: _unreadCount > 0
-                              ? AppTheme.negativeColor.withValues(alpha: 0.30)
-                              : AppTheme.borderColor,
-                        ),
-                      ),
-                      child: Text(
-                        '$_unreadCount',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                          color: _unreadCount > 0
-                              ? AppTheme.negativeColor
-                              : AppTheme.textSecondary,
-                        ),
+                            ? AppTheme.negativeColor.withValues(alpha: 0.30)
+                            : AppTheme.borderColor,
                       ),
                     ),
-                  ],
-                ),
-              ),
-              TextButton(
-                onPressed: canMarkAll ? _markAllAsRead : null,
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
+                    child: Text(
+                      '$_unreadCount',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: _unreadCount > 0
+                            ? AppTheme.negativeColor
+                            : AppTheme.textSecondary,
+                      ),
+                    ),
                   ),
-                  textStyle: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                child: const Text('تحديد الكل كمقروء'),
+                ],
               ),
-              IconButton(
-                tooltip: 'تحديث',
-                onPressed: _isLoading
-                    ? null
-                    : () => _loadNotifications(showFullLoader: _items.isEmpty),
-                icon: const Icon(Icons.refresh_rounded, size: 20),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextButton(
+                    onPressed: canMarkAll ? _markAllAsRead : null,
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      textStyle: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    child: const Text('تحديد الكل كمقروء'),
+                  ),
+                  IconButton(
+                    tooltip: 'تحديث',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _isLoading
+                        ? null
+                        : () => _loadNotifications(
+                              showFullLoader: _items.isEmpty,
+                            ),
+                    icon: const Icon(Icons.refresh_rounded, size: 20),
+                  ),
+                ],
               ),
             ],
           ),

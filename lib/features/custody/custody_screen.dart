@@ -463,11 +463,16 @@ class _CustodyScreenState extends State<CustodyScreen> {
             label: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  isMine ? '$holderLabel • عهدتي' : holderLabel,
-                  style: TextStyle(
-                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                    fontSize: 12.5,
+                Flexible(
+                  child: Text(
+                    isMine ? '$holderLabel • عهدتي' : holderLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight:
+                          isSelected ? FontWeight.w700 : FontWeight.w500,
+                      fontSize: 12.5,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),

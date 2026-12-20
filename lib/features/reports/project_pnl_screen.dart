@@ -406,7 +406,6 @@ class _ProjectPnlScreenState extends State<ProjectPnlScreen> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Row(
-                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
                       isProfit
@@ -418,26 +417,28 @@ class _ProjectPnlScreenState extends State<ProjectPnlScreen> {
                       size: 28,
                     ),
                     const SizedBox(width: 10),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          resultHeadline,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            color: resultColor,
-                          ),
-                        ),
-                        if (report.asOfDate != null)
+                    Flexible(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                           Text(
-                            'حتى تاريخ: ${report.asOfDate}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppTheme.textSecondary,
+                            resultHeadline,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: resultColor,
                             ),
                           ),
-                      ],
+                          if (report.asOfDate != null)
+                            Text(
+                              'حتى تاريخ: ${report.asOfDate}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ],
                 ),

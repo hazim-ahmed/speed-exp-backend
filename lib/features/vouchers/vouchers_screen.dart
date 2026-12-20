@@ -730,8 +730,10 @@ class _VouchersScreenState extends State<VouchersScreen> {
             ),
             const SizedBox(height: 8),
             const Divider(),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 4,
+              runSpacing: 4,
               children: [
                 TextButton.icon(
                   onPressed: () => _openVoucherDetail(v.id),

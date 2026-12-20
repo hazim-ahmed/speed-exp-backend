@@ -507,7 +507,7 @@ class _BanksScreenState extends State<BanksScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  '${tx.transactionType} • $partyAndVoucher',
+                  '${AppFormatters.bankTransactionTypeLabel(tx.transactionType)} • $partyAndVoucher',
                   style: const TextStyle(
                     fontWeight: FontWeight.w600,
                     fontSize: 14,
@@ -579,7 +579,15 @@ class _BanksScreenState extends State<BanksScreen> {
                                 child: CircularProgressIndicator(strokeWidth: 2),
                               )
                             : const Icon(Icons.attach_file_rounded, size: 16),
-                        label: Text(att.originalName, overflow: TextOverflow.ellipsis),
+                        label: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 210),
+                          child: Text(
+                            att.originalName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textDirection: TextDirection.ltr,
+                          ),
+                        ),
                         onPressed: busy ? null : () => _onDownloadProof(att),
                       );
                     }).toList(),

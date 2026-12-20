@@ -465,35 +465,48 @@ class _ProjectRevenueDialogState extends State<_ProjectRevenueDialog> {
                       : null,
                 ),
                 const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: _amountController,
-                        enabled: !_submitting,
-                        textDirection: TextDirection.ltr,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: const InputDecoration(
-                          labelText: 'المبلغ المثبت *',
-                          hintText: '0.00',
-                        ),
-                        validator: validatePositiveMoneyString,
+                Builder(
+                  builder: (context) {
+                    final isNarrow = MediaQuery.sizeOf(context).width < 460;
+                    final amountField = TextFormField(
+                      controller: _amountController,
+                      enabled: !_submitting,
+                      textDirection: TextDirection.ltr,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: DateField(
-                        label: 'تاريخ الإثبات *',
-                        value: _effectiveDate,
-                        enabled: !_submitting,
-                        onChanged: (v) {
-                          if (v != null) setState(() => _effectiveDate = v);
-                        },
+                      decoration: const InputDecoration(
+                        labelText: 'المبلغ المثبت *',
+                        hintText: '0.00',
                       ),
-                    ),
-                  ],
+                      validator: validatePositiveMoneyString,
+                    );
+                    final dateField = DateField(
+                      label: 'تاريخ الإثبات *',
+                      value: _effectiveDate,
+                      enabled: !_submitting,
+                      onChanged: (v) {
+                        if (v != null) setState(() => _effectiveDate = v);
+                      },
+                    );
+                    if (isNarrow) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          amountField,
+                          const SizedBox(height: 12),
+                          dateField,
+                        ],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(child: amountField),
+                        const SizedBox(width: 12),
+                        Expanded(child: dateField),
+                      ],
+                    );
+                  },
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
@@ -783,35 +796,48 @@ class _ProjectCostEntryDialogState extends State<_ProjectCostEntryDialog> {
                     ),
                 ],
                 const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: _amountController,
-                        enabled: !_submitting,
-                        textDirection: TextDirection.ltr,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: const InputDecoration(
-                          labelText: 'قيمة التكلفة المثبتة *',
-                          hintText: '0.00',
-                        ),
-                        validator: validatePositiveMoneyString,
+                Builder(
+                  builder: (context) {
+                    final isNarrow = MediaQuery.sizeOf(context).width < 460;
+                    final amountField = TextFormField(
+                      controller: _amountController,
+                      enabled: !_submitting,
+                      textDirection: TextDirection.ltr,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: DateField(
-                        label: 'تاريخ الإثبات *',
-                        value: _effectiveDate,
-                        enabled: !_submitting,
-                        onChanged: (v) {
-                          if (v != null) setState(() => _effectiveDate = v);
-                        },
+                      decoration: const InputDecoration(
+                        labelText: 'قيمة التكلفة المثبتة *',
+                        hintText: '0.00',
                       ),
-                    ),
-                  ],
+                      validator: validatePositiveMoneyString,
+                    );
+                    final dateField = DateField(
+                      label: 'تاريخ الإثبات *',
+                      value: _effectiveDate,
+                      enabled: !_submitting,
+                      onChanged: (v) {
+                        if (v != null) setState(() => _effectiveDate = v);
+                      },
+                    );
+                    if (isNarrow) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          amountField,
+                          const SizedBox(height: 12),
+                          dateField,
+                        ],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(child: amountField),
+                        const SizedBox(width: 12),
+                        Expanded(child: dateField),
+                      ],
+                    );
+                  },
                 ),
                 const SizedBox(height: 12),
                 TextFormField(

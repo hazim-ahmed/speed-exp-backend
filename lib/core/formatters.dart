@@ -219,4 +219,59 @@ class AppFormatters {
         return type;
     }
   }
+
+  static String attachmentTypeLabel(String type) {
+    final normalized = type.trim().toLowerCase();
+    switch (normalized) {
+      case 'supporting_doc':
+      case 'supporting_document':
+        return 'مستند مؤيد';
+      case 'transfer_proof':
+      case 'bank_transfer_proof':
+        return 'إثبات تحويل بنكي';
+      case 'payment_proof':
+        return 'إثبات دفع';
+      case 'receipt':
+      case 'receipt_proof':
+        return 'إيصال / سند استلام';
+      case 'invoice':
+        return 'فاتورة';
+      case 'extract_document':
+      case 'extract_doc':
+        return 'مرفق مستخلص';
+      case 'cheque_image':
+      case 'cheque_copy':
+        return 'صورة الشيك';
+      case 'cheque_issued':
+        return 'إثبات إصدار شيك';
+      case 'cheque_delivered':
+        return 'إثبات تسليم شيك';
+      case 'cheque_cleared':
+        return 'إثبات صرف / تسوية شيك';
+      case 'cheque_bounced':
+        return 'إشعار ارتداد شيك';
+      case 'cheque_cancelled':
+        return 'إثبات إلغاء شيك';
+      case 'other':
+      case '':
+        return 'مرفق عام';
+      default:
+        if (normalized.startsWith('cheque_')) {
+          return 'مرفق شيك';
+        }
+        return type;
+    }
+  }
+
+  static String attachmentMimeLabel(String mimeType) {
+    final normalized = mimeType.trim().toLowerCase();
+    if (normalized.contains('pdf')) return 'ملف PDF';
+    if (normalized.contains('jpeg') || normalized.contains('jpg')) {
+      return 'صورة JPEG';
+    }
+    if (normalized.contains('png')) return 'صورة PNG';
+    if (normalized.contains('webp')) return 'صورة WebP';
+    if (normalized.startsWith('image/')) return 'صورة';
+    return mimeType;
+  }
 }

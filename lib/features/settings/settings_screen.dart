@@ -848,35 +848,47 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(color: AppTheme.borderColor),
                           ),
-                          child: Row(
+                          child: Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            runSpacing: 6,
                             children: [
-                              Icon(
-                                Icons.apartment_outlined,
-                                size: 18,
-                                color: u.assignedProjects.isNotEmpty
-                                    ? AppTheme.primaryColor
-                                    : AppTheme.warningColor,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  u.assignedProjects.isEmpty
-                                      ? 'المشاريع المخصصة: لم يتم تحديد مشاريع بعد'
-                                      : 'المشاريع: ${u.assignedProjects.map((p) => p.name).join(' • ')}',
-                                  style: TextStyle(
-                                    fontSize: 12,
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.apartment_outlined,
+                                    size: 18,
                                     color: u.assignedProjects.isNotEmpty
-                                        ? AppTheme.textPrimary
+                                        ? AppTheme.primaryColor
                                         : AppTheme.warningColor,
                                   ),
-                                ),
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Text(
+                                      u.assignedProjects.isEmpty
+                                          ? 'المشاريع المخصصة: لم يتم تحديد مشاريع بعد'
+                                          : 'المشاريع: ${u.assignedProjects.map((p) => p.name).join(' • ')}',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: u.assignedProjects.isNotEmpty
+                                            ? AppTheme.textPrimary
+                                            : AppTheme.warningColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                               if (isAdmin)
                                 TextButton.icon(
                                   onPressed: isBusy
                                       ? null
                                       : () => _openAssignProjectsDialog(u),
-                                  icon: const Icon(Icons.edit_outlined, size: 16),
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 16,
+                                  ),
                                   label: const Text('تحديد المشاريع'),
                                 ),
                             ],

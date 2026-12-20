@@ -822,17 +822,40 @@ class _VoucherQuickPreviewDialogState
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Row(
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Icon(Icons.receipt_long_rounded, color: AppTheme.primaryColor),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              _voucher?.voucherNo ?? 'تفاصيل السند #${widget.voucherId}',
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-            ),
+          Row(
+            children: [
+              const Icon(
+                Icons.receipt_long_rounded,
+                color: AppTheme.primaryColor,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _voucher?.voucherNo ?? 'تفاصيل السند #${widget.voucherId}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
           ),
-          if (_voucher != null) StatusBadge.voucherStatus(_voucher!.status),
+          if (_voucher != null) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                StatusBadge.direction(_voucher!.direction),
+                StatusBadge.voucherStatus(_voucher!.status),
+              ],
+            ),
+          ],
         ],
       ),
       content: SizedBox(
@@ -1091,28 +1114,41 @@ class _ExpensesExcelExportDialogState
                 ),
                 const SizedBox(height: 12),
               ],
-              Row(
-                children: [
-                  Expanded(
-                    child: DateField(
-                      label: 'من تاريخ',
-                      value: _fromDate,
-                      allowClear: true,
-                      enabled: !_isExporting,
-                      onChanged: (v) => setState(() => _fromDate = v),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: DateField(
-                      label: 'إلى تاريخ',
-                      value: _toDate,
-                      allowClear: true,
-                      enabled: !_isExporting,
-                      onChanged: (v) => setState(() => _toDate = v),
-                    ),
-                  ),
-                ],
+              Builder(
+                builder: (context) {
+                  final isNarrow = MediaQuery.sizeOf(context).width < 460;
+                  final fromField = DateField(
+                    label: 'من تاريخ',
+                    value: _fromDate,
+                    allowClear: true,
+                    enabled: !_isExporting,
+                    onChanged: (v) => setState(() => _fromDate = v),
+                  );
+                  final toField = DateField(
+                    label: 'إلى تاريخ',
+                    value: _toDate,
+                    allowClear: true,
+                    enabled: !_isExporting,
+                    onChanged: (v) => setState(() => _toDate = v),
+                  );
+                  if (isNarrow) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        fromField,
+                        const SizedBox(height: 12),
+                        toField,
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: fromField),
+                      const SizedBox(width: 12),
+                      Expanded(child: toField),
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: 12),
               CheckboxListTile(
