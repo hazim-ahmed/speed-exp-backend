@@ -47,7 +47,7 @@ services:
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${PORT:-3000}
-      COMPANY_NAME: ${COMPANY_NAME:-شركة المقاولات الحديثة}
+      COMPANY_NAME: ${COMPANY_NAME:-شركة أبراج الرفاهية}
       DB_HOST: postgres
       DB_PORT: 5432
       DB_NAME: ${DB_NAME:-speed_exp}

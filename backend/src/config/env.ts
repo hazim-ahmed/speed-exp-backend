@@ -55,7 +55,7 @@ export function loadConfig(): AppConfig {
   return {
     nodeEnv: process.env.NODE_ENV || 'development',
     port: Number(process.env.PORT || 3000),
-    companyName: process.env.COMPANY_NAME || 'شركة المقاولات الحديثة',
+    companyName: process.env.COMPANY_NAME || 'شركة أبراج الرفاهية',
     db: {
       host,
       port,
