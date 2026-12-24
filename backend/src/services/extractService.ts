@@ -218,12 +218,33 @@ export async function createExtract(
       { transaction },
     );
 
+    const [contractor, project, supervisor] = await Promise.all([
+      Contractor.findByPk(account.contractor_id, {
+        attributes: ['id', 'name'],
+        transaction,
+      }),
+      Project.findByPk(account.project_id, {
+        attributes: ['id', 'name', 'cost_center_code'],
+        transaction,
+      }),
+      User.findByPk(actorUserId, {
+        attributes: ['id', 'full_name'],
+        transaction,
+      }),
+    ]);
+
+    const contractorName = contractor?.name ?? 'مقاول';
+    const projectPart = project ? ` • مشروع ${project.name}` : '';
+    const supervisorPart = supervisor?.full_name
+      ? `المشرف ${supervisor.full_name}`
+      : 'المشرف';
+
     await notifyRoles(
       ['admin', 'treasury'],
       {
         type: 'extract_issued',
-        title: 'مستخلص مقاول جديد',
-        body: `تم إصدار المستخلص رقم ${extractNo} بمبلغ ${formatMoney(input.amount)} ريال`,
+        title: `مستخلص جديد للمقاول ${contractorName}`,
+        body: `أصدر ${supervisorPart} مستخلص رقم ${extractNo} للمقاول ${contractorName}${projectPart} بمبلغ ${formatMoney(input.amount)} ريال`,
         entityType: 'extract',
         entityId: extract.id,
       },
@@ -379,12 +400,20 @@ export async function rejectExtract(
       { transaction },
     );
 
+    const account = await ContractorProjectAccount.findByPk(extract.contractor_account_id, {
+      include: [{ model: Contractor, as: 'contractor', attributes: ['id', 'name'] }],
+      transaction,
+    });
+    const contractorName = (account as (ContractorProjectAccount & { contractor?: Contractor | null }) | null)
+      ?.contractor?.name;
+    const contractorPart = contractorName ? ` للمقاول ${contractorName}` : '';
+
     await notifyUsers(
       [extract.supervisor_user_id],
       {
         type: 'extract_rejected',
-        title: 'تم رفض مستخلص',
-        body: `تم رفض المستخلص رقم ${extract.extract_no}: ${trimmedReason}`,
+        title: `تم رفض مستخلص${contractorPart}`,
+        body: `تم رفض المستخلص رقم ${extract.extract_no}${contractorPart}: ${trimmedReason}`,
         entityType: 'extract',
         entityId: extract.id,
       },

@@ -12,6 +12,7 @@ import {
   CashMovement,
   Cheque,
   ChequeEvent,
+  Contractor,
   ContractorExtract,
   ContractorProjectAccount,
   ExpenseCategory,
@@ -29,7 +30,7 @@ import {
 import { formatMoney, sumMoney, toDecimal } from '../utils/decimal';
 import { computeContractorAccountStatement } from './contractorService';
 import { assertCustodyOutflowAllowed, lockUserCustodyAndGetBalance } from './custodyService';
-import { notifyUsers } from './notificationService';
+import { notifyRoles, notifyUsers } from './notificationService';
 import {
   DEFAULT_EXPENSE_CATEGORY_NAMES,
   DEFAULT_FALLBACK_EXPENSE_CATEGORY_NAME,
@@ -1128,18 +1129,30 @@ async function confirmVoucherInternal(
         : 'partially_paid';
       await extract.save({ transaction });
 
+      const accountWithContractor = await ContractorProjectAccount.findByPk(
+        extract.contractor_account_id,
+        {
+          include: [{ model: Contractor, as: 'contractor', attributes: ['id', 'name'] }],
+          transaction,
+        },
+      );
+      const contractorName = (
+        accountWithContractor as (ContractorProjectAccount & { contractor?: Contractor | null }) | null
+      )?.contractor?.name;
+      const contractorPart = contractorName ? ` للمقاول ${contractorName}` : '';
+
       await notifyUsers(
         [extract.supervisor_user_id],
         {
           type: 'extract_paid',
           title:
             extract.status === 'paid'
-              ? 'تم صرف المستخلص بالكامل'
-              : 'تم صرف دفعة من المستخلص',
+              ? `تم صرف المستخلص بالكامل${contractorPart}`
+              : `تم صرف دفعة من المستخلص${contractorPart}`,
           body:
             extract.status === 'paid'
-              ? `تم اعتماد صرف المستخلص رقم ${extract.extract_no} بالكامل بمبلغ ${formatMoney(info.amount)} ريال`
-              : `تم اعتماد صرف دفعة بمبلغ ${formatMoney(info.amount)} ريال من المستخلص رقم ${extract.extract_no}`,
+              ? `تم اعتماد صرف المستخلص رقم ${extract.extract_no}${contractorPart} بالكامل بمبلغ ${formatMoney(info.amount)} ريال`
+              : `تم اعتماد صرف دفعة بمبلغ ${formatMoney(info.amount)} ريال من المستخلص رقم ${extract.extract_no}${contractorPart}`,
           entityType: 'extract',
           entityId: extract.id,
         },
@@ -1440,6 +1453,46 @@ async function confirmVoucherInternal(
   );
 
   const hydrated = await getVoucherById(voucher.id, transaction);
+
+  if (voucher.direction === 'disbursement') {
+    const actor = await User.findByPk(actorUserId, {
+      attributes: ['id', 'full_name', 'role'],
+      transaction,
+    });
+    const effectiveRole = actorRole ?? actor?.role;
+    if (effectiveRole === 'supervisor') {
+      const hydratedLines = (
+        hydrated as Voucher & {
+          lines?: Array<
+            VoucherLine & {
+              project?: Project | null;
+              expenseCategory?: ExpenseCategory | null;
+            }
+          >;
+        }
+      ).lines;
+      const firstLine = hydratedLines?.[0];
+      const projectLabel = firstLine?.project?.name ? `مشروع ${firstLine.project.name}` : null;
+      const categoryLabel = firstLine?.expenseCategory?.name ?? null;
+      const descLabel = firstLine?.description || voucher.description || voucher.party_name || null;
+      const detailParts = [projectLabel, categoryLabel, descLabel].filter(Boolean);
+      const detailText = detailParts.length > 0 ? ` (${detailParts.join(' • ')})` : '';
+      const supervisorName = actor?.full_name ?? 'المشرف';
+
+      await notifyRoles(
+        ['admin', 'treasury'],
+        {
+          type: 'supervisor_disbursement',
+          title: `صرفية يومية جديدة من ${supervisorName}`,
+          body: `صرف ${supervisorName} مبلغ ${formatMoney(voucher.amount)} ريال${detailText} • سند رقم ${voucherNo}`,
+          entityType: 'voucher',
+          entityId: voucher.id,
+        },
+        { excludeUserId: actorUserId, transaction },
+      );
+    }
+  }
+
   return { voucher: hydrated, idempotent: false };
 }
 

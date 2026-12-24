@@ -367,6 +367,7 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
 
     final isSupervisor = _authController.currentUser?.isSupervisor == true;
     final String? destinationId = switch (normalized) {
+      'voucher' || 'vouchers' => 'vouchers',
       'extract' || 'extracts' => 'extracts',
       'custody' => 'custody',
       'project' || 'projects' => isSupervisor ? 'extracts' : 'projects',
