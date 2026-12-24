@@ -30,6 +30,8 @@ import { initNotificationModel, Notification } from './Notification';
 import { initDeviceTokenModel, DeviceToken } from './DeviceToken';
 import { initContractorOrderModel, ContractorOrder } from './ContractorOrder';
 import { initContractorOrderItemModel, ContractorOrderItem } from './ContractorOrderItem';
+import { initWebPushSubscriptionModel, WebPushSubscription } from './WebPushSubscription';
+import { initDatabaseBackupModel, DatabaseBackup } from './DatabaseBackup';
 
 export function initModels(sequelize: Sequelize) {
   initUserModel(sequelize);
@@ -57,6 +59,8 @@ export function initModels(sequelize: Sequelize) {
   initDeviceTokenModel(sequelize);
   initContractorOrderModel(sequelize);
   initContractorOrderItemModel(sequelize);
+  initWebPushSubscriptionModel(sequelize);
+  initDatabaseBackupModel(sequelize);
 
   // Contractor <-> Project accounts
   Contractor.hasMany(ContractorProjectAccount, { foreignKey: 'contractor_id', as: 'accounts' });
@@ -253,6 +257,8 @@ export function initModels(sequelize: Sequelize) {
     DeviceToken,
     ContractorOrder,
     ContractorOrderItem,
+    WebPushSubscription,
+    DatabaseBackup,
   };
 }
 
@@ -282,6 +288,8 @@ export {
   DeviceToken,
   ContractorOrder,
   ContractorOrderItem,
+  WebPushSubscription,
+  DatabaseBackup,
 };
 
 export type { ProjectStatus } from './Project';

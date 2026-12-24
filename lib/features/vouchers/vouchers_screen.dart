@@ -4,8 +4,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/core.dart';
 import '../../models/models.dart';
 import '../../services/local_pdf_service.dart';
+import '../../services/offline_queue_service.dart';
 import '../../services/services.dart';
 import '../../widgets/widgets.dart';
+import '../offline/offline_queue_dialog.dart';
 import 'voucher_detail_dialog.dart';
 import 'voucher_form_dialog.dart';
 
@@ -35,7 +37,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
   List<ExpenseCategoryModel> _expenseCategories = const [];
   List<ContractorModel> _contractors = const [];
 
-  // Filters
+  // Filters & pagination
   final TextEditingController _searchController = TextEditingController();
   String? _statusFilter;
   String? _directionFilter;
@@ -43,10 +45,15 @@ class _VouchersScreenState extends State<VouchersScreen> {
   int? _projectIdFilter;
   String? _fromDate;
   String? _toDate;
+  int _currentPage = 1;
+  int _totalPages = 1;
+  int _totalCount = 0;
+  static const int _pageSize = 25;
 
   @override
   void initState() {
     super.initState();
+    OfflineQueueService.instance.ensureLoaded();
     _loadInitial();
   }
 
@@ -95,14 +102,15 @@ class _VouchersScreenState extends State<VouchersScreen> {
     });
   }
 
-  Future<void> _loadVouchers() async {
+  Future<void> _loadVouchers({int? page}) async {
+    final targetPage = page ?? _currentPage;
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
 
     try {
-      final list = await widget.apiService.listVouchers(
+      final result = await widget.apiService.listVouchersPage(
         status: _statusFilter,
         direction: _directionFilter,
         paymentMethod: _paymentMethodFilter,
@@ -110,10 +118,15 @@ class _VouchersScreenState extends State<VouchersScreen> {
         fromDate: _fromDate,
         toDate: _toDate,
         q: _searchController.text.trim(),
+        page: targetPage,
+        limit: _pageSize,
       );
       if (!mounted) return;
       setState(() {
-        _vouchers = list;
+        _vouchers = result.items;
+        _currentPage = result.page;
+        _totalPages = result.totalPages;
+        _totalCount = result.total;
         _isLoading = false;
       });
     } on ApiException catch (e) {
@@ -140,8 +153,9 @@ class _VouchersScreenState extends State<VouchersScreen> {
       _projectIdFilter = null;
       _fromDate = null;
       _toDate = null;
+      _currentPage = 1;
     });
-    _loadVouchers();
+    _loadVouchers(page: 1);
   }
 
   Future<void> _openCreateDraft() async {
@@ -298,10 +312,62 @@ class _VouchersScreenState extends State<VouchersScreen> {
             ],
             if (_isLoading)
               const LoadingView(message: 'جاري تحميل السندات...')
-            else
+            else ...[
               _buildVouchersTable(),
+              if (_totalPages > 1) ...[
+                const SizedBox(height: 12),
+                _buildPaginationBar(),
+              ],
+            ],
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildPaginationBar() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.borderColor),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 12,
+        runSpacing: 8,
+        children: [
+          Text(
+            'صفحة $_currentPage من $_totalPages (إجمالي $_totalCount سند)',
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppTheme.textSecondary,
+            ),
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _currentPage > 1 && !_isLoading
+                    ? () => _loadVouchers(page: _currentPage - 1)
+                    : null,
+                icon: const Icon(Icons.chevron_right_rounded, size: 18),
+                label: const Text('السابق'),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                onPressed: _currentPage < _totalPages && !_isLoading
+                    ? () => _loadVouchers(page: _currentPage + 1)
+                    : null,
+                icon: const Icon(Icons.chevron_left_rounded, size: 18),
+                label: const Text('التالي'),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -338,8 +404,30 @@ class _VouchersScreenState extends State<VouchersScreen> {
           spacing: 10,
           runSpacing: 8,
           children: [
+            ListenableBuilder(
+              listenable: OfflineQueueService.instance,
+              builder: (context, _) {
+                final count = OfflineQueueService.instance.pendingCount;
+                if (count == 0) return const SizedBox.shrink();
+                return OutlinedButton.icon(
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => OfflineQueueDialog(
+                      apiService: widget.apiService,
+                      onSynced: () => _loadVouchers(page: 1),
+                    ),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppTheme.warningColor,
+                    side: const BorderSide(color: AppTheme.warningColor),
+                  ),
+                  icon: const Icon(Icons.cloud_off_rounded, size: 18),
+                  label: Text('مسودات أوفلاين ($count)'),
+                );
+              },
+            ),
             OutlinedButton.icon(
-              onPressed: _isLoading ? null : _loadVouchers,
+              onPressed: _isLoading ? null : () => _loadVouchers(page: _currentPage),
               icon: const Icon(Icons.refresh_rounded, size: 18),
               label: const Text('تحديث'),
             ),
@@ -530,7 +618,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
   Widget _buildVouchersTable() {
     return SectionCard(
       title: 'قائمة السندات',
-      subtitle: 'عدد السندات المعروضة: ${_vouchers.length}',
+      subtitle: 'المعروض: ${_vouchers.length} من أصل $_totalCount سند',
       padding: EdgeInsets.zero,
       child: _vouchers.isEmpty
           ? Padding(

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/core.dart';
+import '../../services/biometric_auth_service.dart';
 import '../../widgets/widgets.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -22,7 +23,43 @@ class _LoginScreenState extends State<LoginScreen> {
 
   bool _obscurePassword = true;
   bool _showApiInfo = false;
+  bool _biometricAvailable = false;
   String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkBiometric();
+  }
+
+  Future<void> _checkBiometric() async {
+    final enabled = await BiometricAuthService.isEnabled();
+    if (!mounted) return;
+    if (enabled) {
+      setState(() => _biometricAvailable = true);
+    }
+  }
+
+  Future<void> _loginWithBiometrics() async {
+    if (widget.authController.isLoading) return;
+    final creds = await BiometricAuthService.authenticateAndGetCredentials();
+    if (creds == null || !mounted) return;
+    setState(() => _errorMessage = null);
+    try {
+      await widget.authController.login(
+        loginName: creds.loginName,
+        password: creds.password,
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _errorMessage = e.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = 'تعذر تسجيل الدخول بالبصمة. يرجى المحاولة بكلمة المرور.';
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -261,6 +298,27 @@ class _LoginScreenState extends State<LoginScreen> {
                                           ),
                                   ),
                                 ),
+                                if (_biometricAvailable) ...[
+                                  const SizedBox(height: 12),
+                                  SizedBox(
+                                    height: 44,
+                                    child: OutlinedButton.icon(
+                                      onPressed: isLoading
+                                          ? null
+                                          : _loginWithBiometrics,
+                                      icon: const Icon(
+                                        Icons.fingerprint_rounded,
+                                        size: 22,
+                                      ),
+                                      label: const Text(
+                                        'الدخول بالبصمة / الوجه',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),

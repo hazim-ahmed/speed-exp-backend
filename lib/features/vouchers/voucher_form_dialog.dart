@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/core.dart';
 import '../../models/models.dart';
+import '../../services/offline_queue_service.dart';
 import '../../services/services.dart';
 import '../../widgets/widgets.dart';
 import 'contractor_account_summary_card.dart';
@@ -826,6 +827,24 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       if (!mounted) return;
       Navigator.of(context).pop(saved);
     } on ApiException catch (e) {
+      if (!_isEditing && e.statusCode == 0) {
+        await OfflineQueueService.instance.enqueue(
+          type: 'voucher',
+          title:
+              '${_direction == 'receipt' ? 'سند قبض' : 'سند صرف'} — ${_partyNameController.text.trim().isEmpty ? _amountController.text.trim() : _partyNameController.text.trim()}',
+          payload: input.toJson(),
+        );
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'لا يوجد اتصال بالإنترنت — تم حفظ مسودة السند محلياً للمزامنة لاحقاً.',
+            ),
+          ),
+        );
+        Navigator.of(context).pop();
+        return;
+      }
       if (!mounted) return;
       setState(() {
         _errorMessage = MoneyMath.friendlyErrorMessage(
@@ -836,6 +855,24 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
         _isSaving = false;
       });
     } catch (_) {
+      if (!_isEditing) {
+        await OfflineQueueService.instance.enqueue(
+          type: 'voucher',
+          title:
+              '${_direction == 'receipt' ? 'سند قبض' : 'سند صرف'} — ${_partyNameController.text.trim().isEmpty ? _amountController.text.trim() : _partyNameController.text.trim()}',
+          payload: input.toJson(),
+        );
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'تعذر الاتصال بالخادم — تم حفظ مسودة السند محلياً للمزامنة لاحقاً.',
+            ),
+          ),
+        );
+        Navigator.of(context).pop();
+        return;
+      }
       if (!mounted) return;
       setState(() {
         _errorMessage = 'تعذر حفظ مسودة السند. يرجى المحاولة مرة أخرى.';

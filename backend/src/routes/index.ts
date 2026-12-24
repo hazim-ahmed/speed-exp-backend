@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import attachmentRoutes from './attachmentRoutes';
 import authRoutes from './authRoutes';
+import backupRoutes from './backupRoutes';
 import bankRoutes from './bankRoutes';
 import chequeRoutes from './chequeRoutes';
 import contractorAccountRoutes from './contractorAccountRoutes';
@@ -36,5 +37,6 @@ router.use('/journals', journalRoutes);
 router.use('/notifications', notificationRoutes);
 router.use('/orders', orderRoutes);
 router.use('/users', userRoutes);
+router.use('/backups', backupRoutes);
 
 export default router;

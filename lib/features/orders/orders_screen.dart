@@ -2,9 +2,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/core.dart';
 import '../../models/models.dart';
+import '../../services/offline_queue_service.dart';
 import '../../services/order_api.dart';
 import '../../services/services.dart';
 import '../../widgets/widgets.dart';
+import '../offline/offline_queue_dialog.dart';
 
 class OrdersScreen extends StatefulWidget {
   const OrdersScreen({
@@ -24,6 +26,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
   bool _isLoading = true;
   String? _errorMessage;
   String? _statusFilter;
+  final TextEditingController _searchCtrl = TextEditingController();
   List<ContractorOrderModel> _orders = const [];
   List<ProjectModel> _projects = const [];
   List<ContractorModel> _contractors = const [];
@@ -42,7 +45,14 @@ class _OrdersScreenState extends State<OrdersScreen> {
   @override
   void initState() {
     super.initState();
+    OfflineQueueService.instance.ensureLoaded();
     _loadInitial();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _loadInitial() async {
@@ -378,6 +388,28 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
+                    ListenableBuilder(
+                      listenable: OfflineQueueService.instance,
+                      builder: (context, _) {
+                        final count = OfflineQueueService.instance.pendingCount;
+                        if (count == 0) return const SizedBox.shrink();
+                        return OutlinedButton.icon(
+                          onPressed: () => showDialog<void>(
+                            context: context,
+                            builder: (_) => OfflineQueueDialog(
+                              apiService: widget.apiService,
+                              onSynced: _loadOrders,
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppTheme.warningColor,
+                            side: const BorderSide(color: AppTheme.warningColor),
+                          ),
+                          icon: const Icon(Icons.cloud_off_rounded, size: 18),
+                          label: Text('مسودات أوفلاين ($count)'),
+                        );
+                      },
+                    ),
                     OutlinedButton.icon(
                       onPressed: _isLoading ? null : _loadOrders,
                       icon: const Icon(Icons.refresh_rounded, size: 18),
@@ -392,6 +424,22 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   ],
                 ),
               ],
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _searchCtrl,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: 'بحث سريع في الطلبيات',
+                hintText: 'رقم الطلبية، المشروع، المقاول، أو اسم الصنف...',
+                prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                suffixIcon: _searchCtrl.text.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.clear, size: 16),
+                        onPressed: () => setState(() => _searchCtrl.clear()),
+                      )
+                    : null,
+              ),
             ),
             const SizedBox(height: 16),
             Wrap(
@@ -416,10 +464,42 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   ),
               ],
             ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _searchCtrl,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: 'بحث سريع في الطلبيات',
+                hintText: 'رقم الطلبية، المشروع، المقاول، أو اسم الصنف...',
+                prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                suffixIcon: _searchCtrl.text.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.clear, size: 16),
+                        onPressed: () => setState(() => _searchCtrl.clear()),
+                      )
+                    : null,
+              ),
+            ),
             const SizedBox(height: 16),
             if (_errorMessage != null) ...[
               ErrorBanner(message: _errorMessage!, onRetry: _loadOrders),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
+            TextField(
+              controller: _searchCtrl,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: 'بحث سريع في الطلبيات',
+                hintText: 'رقم الطلبية، المشروع، المقاول، أو اسم الصنف...',
+                prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                suffixIcon: _searchCtrl.text.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.clear, size: 16),
+                        onPressed: () => setState(() => _searchCtrl.clear()),
+                      )
+                    : null,
+              ),
+            ),
+            const SizedBox(height: 16),
             ],
             if (_isLoading)
               const LoadingView(message: 'جاري تحميل الطلبيات...')
@@ -439,7 +519,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                     : null,
               )
             else
-              for (final order in _orders) ...[
+              for (final order in _filteredOrders) ...[
                 _buildOrderCard(order),
                 const SizedBox(height: 12),
               ],
@@ -447,6 +527,18 @@ class _OrdersScreenState extends State<OrdersScreen> {
         ),
       ),
     );
+  }
+
+  List<ContractorOrderModel> get _filteredOrders {
+    final q = _searchCtrl.text.trim().toLowerCase();
+    if (q.isEmpty) return _orders;
+    return _orders.where((o) {
+      if (o.orderNo.toLowerCase().contains(q)) return true;
+      if (o.projectDisplayName.toLowerCase().contains(q)) return true;
+      if ((o.contractorName ?? '').toLowerCase().contains(q)) return true;
+      if (o.items.any((i) => i.itemName.toLowerCase().contains(q))) return true;
+      return false;
+    }).toList();
   }
 
   Widget _buildOrderCard(ContractorOrderModel order) {
@@ -900,17 +992,58 @@ class _CreateOrderDialogState extends State<_CreateOrderDialog> {
       );
       if (mounted) Navigator.of(context).pop(created);
     } on ApiException catch (e) {
+      if (e.statusCode == 0) {
+        await OfflineQueueService.instance.enqueue(
+          type: 'order',
+          title: 'طلبية مشروع #$_projectId (${_items.length} أصناف)',
+          payload: {
+            'projectId': _projectId!,
+            if (!widget.isContractor && _contractorId != null)
+              'contractorId': _contractorId,
+            if (_neededByDate != null) 'neededByDate': _neededByDate,
+            if (_notesCtrl.text.trim().isNotEmpty)
+              'notes': _notesCtrl.text.trim(),
+            'items': _items.map((i) => i.toJson()).toList(),
+          },
+        );
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'لا يوجد اتصال بالإنترنت — تم حفظ الطلبية محلياً للمزامنة لاحقاً.',
+            ),
+          ),
+        );
+        Navigator.of(context).pop();
+        return;
+      }
       if (!mounted) return;
       setState(() {
         _error = e.message;
         _submitting = false;
       });
     } catch (_) {
+      await OfflineQueueService.instance.enqueue(
+        type: 'order',
+        title: 'طلبية مشروع #$_projectId (${_items.length} أصناف)',
+        payload: {
+          'projectId': _projectId!,
+          if (!widget.isContractor && _contractorId != null)
+            'contractorId': _contractorId,
+          if (_neededByDate != null) 'neededByDate': _neededByDate,
+          if (_notesCtrl.text.trim().isNotEmpty) 'notes': _notesCtrl.text.trim(),
+          'items': _items.map((i) => i.toJson()).toList(),
+        },
+      );
       if (!mounted) return;
-      setState(() {
-        _error = 'تعذر إرسال الطلبية. يرجى المحاولة مرة أخرى.';
-        _submitting = false;
-      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'تعذر الاتصال بالخادم — تم حفظ الطلبية محلياً للمزامنة لاحقاً.',
+          ),
+        ),
+      );
+      Navigator.of(context).pop();
     }
   }
 

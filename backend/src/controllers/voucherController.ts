@@ -57,10 +57,16 @@ export async function getVoucher(req: Request, res: Response): Promise<void> {
 export async function listVouchers(req: Request, res: Response): Promise<void> {
   const q = ((req as Request & { validatedQuery?: Record<string, unknown> }).validatedQuery ??
     req.query) as Parameters<typeof voucherService.listVouchers>[0];
-  const vouchers = await voucherService.listVouchers(q, {
+  const actor = {
     id: req.user!.id,
     role: req.user!.role,
-  });
+  };
+  if (q.page !== undefined) {
+    const result = await voucherService.listVouchersPaginated(q, actor);
+    res.json({ success: true, data: result.items, meta: result.meta });
+    return;
+  }
+  const vouchers = await voucherService.listVouchers(q, actor);
   res.json({ success: true, data: vouchers });
 }
 

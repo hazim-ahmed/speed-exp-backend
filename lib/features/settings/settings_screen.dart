@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api_exception.dart';
@@ -5,9 +6,14 @@ import '../../core/auth_controller.dart';
 import '../../core/config.dart';
 import '../../core/formatters.dart';
 import '../../core/theme.dart';
+import '../../core/web_file_helper.dart';
+import '../../core/web_push_helper.dart';
 import '../../models/models.dart';
 import '../../services/api_service.dart';
+import '../../services/biometric_auth_service.dart';
+import '../../services/offline_queue_service.dart';
 import '../../widgets/brand_logo.dart';
+import '../offline/offline_queue_dialog.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
@@ -45,14 +51,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final Set<int> _togglingUserIds = {};
   bool _usersLoadedOnce = false;
 
+  // Web Push, Biometric & Backups state
+  bool _webPushSupported = false;
+  bool _webPushSubscribed = false;
+  bool _webPushBusy = false;
+
+  bool _biometricSupported = false;
+  bool _biometricEnabled = false;
+  bool _biometricBusy = false;
+
+  bool _loadingBackups = false;
+  bool _runningBackup = false;
+  List<Map<String, dynamic>> _backups = const [];
+  bool _backupsLoadedOnce = false;
+
   @override
   void initState() {
     super.initState();
     widget.authController.addListener(_handleAuthChanged);
+    OfflineQueueService.instance.ensureLoaded();
     if (widget.authController.currentUser?.canManageSupervisors ?? false) {
       _usersLoadedOnce = true;
       _loadUsers();
     }
+    if (widget.authController.currentUser?.isAdmin ?? false) {
+      _backupsLoadedOnce = true;
+      _loadBackups();
+    }
+    _initWebPush();
+    _initBiometric();
   }
 
   void _handleAuthChanged() {
@@ -63,7 +90,234 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _usersLoadedOnce = true;
       _loadUsers();
     }
+    final isAdmin = widget.authController.currentUser?.isAdmin ?? false;
+    if (isAdmin && !_backupsLoadedOnce && !_loadingBackups) {
+      _backupsLoadedOnce = true;
+      _loadBackups();
+    }
     setState(() {});
+  }
+
+  Future<void> _initWebPush() async {
+    if (!kIsWeb) return;
+    final supported = WebPushHelper.isSupported();
+    final subscribed = supported ? await WebPushHelper.isSubscribed() : false;
+    if (!mounted) return;
+    setState(() {
+      _webPushSupported = supported;
+      _webPushSubscribed = subscribed;
+    });
+  }
+
+  Future<void> _toggleWebPush(bool enable) async {
+    if (_webPushBusy) return;
+    setState(() => _webPushBusy = true);
+    try {
+      if (enable) {
+        final keyInfo = await widget.apiService.getWebPushPublicKey();
+        if (!keyInfo.enabled ||
+            keyInfo.publicKey == null ||
+            keyInfo.publicKey!.isEmpty) {
+          throw ApiException(
+            statusCode: 400,
+            message: 'مفاتيح Web Push (VAPID) غير مفعّلة على الخادم.',
+          );
+        }
+        final sub = await WebPushHelper.subscribe(keyInfo.publicKey!);
+        if (!sub.ok || sub.endpoint == null || sub.p256dh == null || sub.auth == null) {
+          throw ApiException(
+            statusCode: 400,
+            message: sub.error == 'denied'
+                ? 'تم رفض إذن الإشعارات من المتصفح. يرجى السماح بالإشعارات من إعدادات الموقع.'
+                : 'تعذر تفعيل إشعارات المتصفح (${sub.error ?? 'error'}).',
+          );
+        }
+        await widget.apiService.subscribeWebPush(
+          endpoint: sub.endpoint!,
+          p256dh: sub.p256dh!,
+          auth: sub.auth!,
+        );
+        if (!mounted) return;
+        setState(() => _webPushSubscribed = true);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('تم تفعيل إشعارات المتصفح (Web Push) بنجاح.'),
+          ),
+        );
+      } else {
+        final endpoint = await WebPushHelper.unsubscribe();
+        if (endpoint != null && endpoint.isNotEmpty) {
+          await widget.apiService.unsubscribeWebPush(endpoint);
+        }
+        if (!mounted) return;
+        setState(() => _webPushSubscribed = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم إيقاف إشعارات المتصفح.')),
+        );
+      }
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر تحديث إعدادات إشعارات المتصفح.')),
+      );
+    } finally {
+      if (mounted) setState(() => _webPushBusy = false);
+    }
+  }
+
+  Future<void> _initBiometric() async {
+    if (kIsWeb) return;
+    final supported = await BiometricAuthService.isDeviceSupported();
+    final enabled = supported ? await BiometricAuthService.isEnabled() : false;
+    if (!mounted) return;
+    setState(() {
+      _biometricSupported = supported;
+      _biometricEnabled = enabled;
+    });
+  }
+
+  Future<void> _toggleBiometric(bool enable) async {
+    if (_biometricBusy) return;
+    if (!enable) {
+      setState(() => _biometricBusy = true);
+      await BiometricAuthService.disable();
+      if (!mounted) return;
+      setState(() {
+        _biometricEnabled = false;
+        _biometricBusy = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم إيقاف الدخول بالبصمة.')),
+      );
+      return;
+    }
+
+    final loginName = widget.authController.currentUser?.loginName;
+    if (loginName == null || loginName.isEmpty) return;
+
+    final passCtrl = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    final password = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تفعيل الدخول بالبصمة / الوجه'),
+        content: Form(
+          key: formKey,
+          child: TextFormField(
+            controller: passCtrl,
+            obscureText: true,
+            decoration: const InputDecoration(
+              labelText: 'أدخل كلمة المرور الحالية للتأكيد *',
+              prefixIcon: Icon(Icons.fingerprint_rounded),
+            ),
+            validator: (v) =>
+                (v == null || v.isEmpty) ? 'كلمة المرور مطلوبة' : null,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (formKey.currentState?.validate() ?? false) {
+                Navigator.of(ctx).pop(passCtrl.text);
+              }
+            },
+            child: const Text('تفعيل'),
+          ),
+        ],
+      ),
+    );
+    passCtrl.dispose();
+    if (password == null || !mounted) return;
+
+    setState(() => _biometricBusy = true);
+    await BiometricAuthService.enable(
+      loginName: loginName,
+      password: password,
+    );
+    if (!mounted) return;
+    setState(() {
+      _biometricEnabled = true;
+      _biometricBusy = false;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('تم تفعيل الدخول بالبصمة بنجاح.')),
+    );
+  }
+
+  Future<void> _loadBackups() async {
+    setState(() => _loadingBackups = true);
+    try {
+      final list = await widget.apiService.listBackups();
+      if (!mounted) return;
+      setState(() {
+        _backups = list;
+        _loadingBackups = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadingBackups = false);
+    }
+  }
+
+  Future<void> _runBackup() async {
+    if (_runningBackup) return;
+    setState(() => _runningBackup = true);
+    try {
+      await widget.apiService.runManualBackup();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم إنشاء النسخة الاحتياطية بنجاح.')),
+      );
+      await _loadBackups();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر إنشاء النسخة الاحتياطية.')),
+      );
+    } finally {
+      if (mounted) setState(() => _runningBackup = false);
+    }
+  }
+
+  Future<void> _downloadBackup(int id) async {
+    try {
+      final file = await widget.apiService.downloadBackup(id);
+      if (kIsWeb) {
+        WebFileHelper.downloadBytes(
+          file.bytes,
+          filename: file.filename ?? 'bunyan-backup-$id.json',
+          mimeType: file.contentType,
+        );
+      } else {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'تم تجهيز ملف النسخة (${file.filename}) بحجم ${(file.bytes.length / 1024).toStringAsFixed(1)} KB',
+            ),
+          ),
+        );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر تنزيل النسخة الاحتياطية.')),
+      );
+    }
   }
 
   @override
@@ -585,6 +839,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   _buildUserManagementCard(theme, user),
                   const SizedBox(height: 16),
                 ],
+                _buildDeviceAndOfflineCard(theme),
+                const SizedBox(height: 16),
+                if (user != null && user.isAdmin) ...[
+                  _buildBackupsCard(theme),
+                  const SizedBox(height: 16),
+                ],
                 OutlinedButton.icon(
                   onPressed: () => widget.authController.logout(),
                   icon: const Icon(Icons.logout),
@@ -636,6 +896,205 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDeviceAndOfflineCard(ThemeData theme) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.tune_rounded, color: theme.colorScheme.primary),
+                const SizedBox(width: 8),
+                Text(
+                  'الأمان، الإشعارات، والعمل بدون إنترنت',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (kIsWeb)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                secondary: const Icon(Icons.notifications_active_outlined),
+                title: const Text('إشعارات المتصفح والآيفون (Web Push)'),
+                subtitle: Text(
+                  _webPushSupported
+                      ? 'استلام تنبيهات السندات والطلبيات حتى عند إغلاق التبويب'
+                      : 'المتصفح الحالي لا يدعم Web Push (على الآيفون ثبّت التطبيق كـ PWA أولاً)',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                value: _webPushSubscribed,
+                onChanged: (_webPushSupported && !_webPushBusy)
+                    ? _toggleWebPush
+                    : null,
+              ),
+            if (!kIsWeb && _biometricSupported)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                secondary: const Icon(Icons.fingerprint_rounded),
+                title: const Text('الدخول بالبصمة / الوجه'),
+                subtitle: const Text(
+                  'تفعيل تسجيل الدخول السريع بالبصمة على هذا الجهاز',
+                  style: TextStyle(fontSize: 12),
+                ),
+                value: _biometricEnabled,
+                onChanged: _biometricBusy ? null : _toggleBiometric,
+              ),
+            ListenableBuilder(
+              listenable: OfflineQueueService.instance,
+              builder: (context, _) {
+                final count = OfflineQueueService.instance.pendingCount;
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.cloud_off_rounded),
+                  title: const Text('المسودات المحفوظة بدون إنترنت'),
+                  subtitle: Text(
+                    count == 0
+                        ? 'لا توجد مسودات بانتظار المزامنة'
+                        : 'يوجد $count مسودة بانتظار المزامنة عند توفر الاتصال',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  trailing: OutlinedButton.icon(
+                    onPressed: () => showDialog<void>(
+                      context: context,
+                      builder: (_) => OfflineQueueDialog(
+                        apiService: widget.apiService,
+                      ),
+                    ),
+                    icon: const Icon(Icons.sync_rounded, size: 18),
+                    label: Text(count > 0 ? 'مزامنة ($count)' : 'عرض'),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBackupsCard(ThemeData theme) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.backup_outlined, color: theme.colorScheme.primary),
+                    const SizedBox(width: 8),
+                    Text(
+                      'النسخ الاحتياطي التلقائي لقاعدة البيانات',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                FilledButton.icon(
+                  onPressed: _runningBackup ? null : _runBackup,
+                  icon: _runningBackup
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.cloud_upload_outlined, size: 18),
+                  label: Text(_runningBackup ? 'جاري النسخ...' : 'نسخة احتياطية الآن'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'يتم أخذ نسخة احتياطية تلقائياً كل يوم الساعة 02:00 UTC والاحتفاظ بآخر 14 نسخة.',
+              style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
+            ),
+            const SizedBox(height: 12),
+            if (_loadingBackups)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 16),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_backups.isEmpty)
+              const Text(
+                'لا توجد نسخ احتياطية مسجلة بعد.',
+                style: TextStyle(color: AppTheme.textSecondary),
+              )
+            else
+              for (final b in _backups.take(6)) ...[
+                Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.surfaceBg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppTheme.borderColor),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        b['backupType'] == 'scheduled'
+                            ? Icons.schedule_rounded
+                            : Icons.save_alt_rounded,
+                        size: 18,
+                        color: AppTheme.primaryColor,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'نسخة #${b['id']} (${b['backupType'] == 'scheduled' ? 'تلقائية' : 'يدوية'})',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
+                            ),
+                            Text(
+                              'الحجم: ${(((b['sizeBytes'] as num?) ?? 0) / 1024).toStringAsFixed(1)} KB • ${b['createdAt']?.toString().substring(0, 16) ?? ''}',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'تنزيل JSON',
+                        onPressed: () =>
+                            _downloadBackup((b['id'] as num).toInt()),
+                        icon: const Icon(Icons.download_rounded),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+          ],
         ),
       ),
     );

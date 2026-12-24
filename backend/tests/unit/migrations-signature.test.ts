@@ -38,7 +38,7 @@ describe('Database Migrations Signature Safety Net', () => {
     const entries = await fs.readdir(migrationsDir);
     const migrationFiles = entries.filter((f) => f.endsWith('.ts')).sort();
 
-    expect(migrationFiles.length).toBe(20);
+    expect(migrationFiles.length).toBe(22);
 
     for (const file of migrationFiles) {
       const fullPath = path.join(migrationsDir, file);

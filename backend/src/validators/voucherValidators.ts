@@ -158,4 +158,6 @@ export const listVouchersQuerySchema = z.object({
   fromDate: dateOnlySchema.optional(),
   toDate: dateOnlySchema.optional(),
   q: z.string().trim().max(100).optional(),
+  page: z.coerce.number().int().positive().optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
 });

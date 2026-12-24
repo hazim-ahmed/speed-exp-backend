@@ -561,6 +561,49 @@ class ApiService {
     return asJsonList(res['data']).map(VoucherModel.fromJson).toList();
   }
 
+  Future<({List<VoucherModel> items, int total, int page, int totalPages})>
+      listVouchersPage({
+    String? status,
+    String? direction,
+    String? purpose,
+    String? paymentMethod,
+    int? projectId,
+    int? contractorId,
+    int? bankAccountId,
+    String? fromDate,
+    String? toDate,
+    String? q,
+    int page = 1,
+    int limit = 25,
+  }) async {
+    final res = await client.get(
+      '/vouchers',
+      queryParameters: {
+        if (status != null && status.isNotEmpty) 'status': status,
+        if (direction != null && direction.isNotEmpty) 'direction': direction,
+        if (purpose != null && purpose.isNotEmpty) 'purpose': purpose,
+        if (paymentMethod != null && paymentMethod.isNotEmpty)
+          'paymentMethod': paymentMethod,
+        'projectId': ?projectId,
+        'contractorId': ?contractorId,
+        'bankAccountId': ?bankAccountId,
+        if (fromDate != null && fromDate.isNotEmpty) 'fromDate': fromDate,
+        if (toDate != null && toDate.isNotEmpty) 'toDate': toDate,
+        if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
+        'page': page,
+        'limit': limit,
+      },
+    );
+    final items = asJsonList(res['data']).map(VoucherModel.fromJson).toList();
+    final meta = asJsonMap(res['meta']) ?? const {};
+    return (
+      items: items,
+      total: parseInt(meta['total'], items.length),
+      page: parseInt(meta['page'], page),
+      totalPages: parseInt(meta['totalPages'], 1),
+    );
+  }
+
   Future<VoucherModel> getVoucher(int voucherId) async {
     final res = await client.get('/vouchers/$voucherId');
     return VoucherModel.fromJson(asJsonMap(res['data']) ?? const {});
@@ -930,5 +973,60 @@ class ApiService {
       },
     );
     return utf8.decode(file.bytes);
+  }
+
+  // ===========================================================================
+  // Web Push (VAPID)
+  // ===========================================================================
+
+  Future<({bool enabled, String? publicKey})> getWebPushPublicKey() async {
+    final res = await client.get('/notifications/web-push/public-key');
+    final data = asJsonMap(res['data']) ?? const {};
+    return (
+      enabled: data['enabled'] == true,
+      publicKey: parseNullableString(data['publicKey']),
+    );
+  }
+
+  Future<void> subscribeWebPush({
+    required String endpoint,
+    required String p256dh,
+    required String auth,
+  }) async {
+    await client.post(
+      '/notifications/web-push/subscribe',
+      body: {
+        'endpoint': endpoint,
+        'keys': {
+          'p256dh': p256dh,
+          'auth': auth,
+        },
+      },
+    );
+  }
+
+  Future<void> unsubscribeWebPush(String endpoint) async {
+    await client.post(
+      '/notifications/web-push/unsubscribe',
+      body: {'endpoint': endpoint},
+    );
+  }
+
+  // ===========================================================================
+  // Database Backups
+  // ===========================================================================
+
+  Future<List<Map<String, dynamic>>> listBackups() async {
+    final res = await client.get('/backups');
+    return asJsonList(res['data']);
+  }
+
+  Future<Map<String, dynamic>> runManualBackup() async {
+    final res = await client.post('/backups/run');
+    return asJsonMap(res['data']) ?? const {};
+  }
+
+  Future<DownloadedFile> downloadBackup(int backupId) {
+    return client.downloadBytes('/backups/$backupId/download');
   }
 }

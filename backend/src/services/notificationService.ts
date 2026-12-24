@@ -1,6 +1,11 @@
 import { Op, Transaction } from 'sequelize';
 import { AppError } from '../errors/AppError';
-import { DeviceToken, Notification, User } from '../models';
+import {
+  DeviceToken,
+  Notification,
+  User,
+  WebPushSubscription,
+} from '../models';
 import type { DevicePlatform } from '../models/DeviceToken';
 import { UserRole } from '../models/User';
 import { sendPushToUsers } from './pushService';
@@ -206,6 +211,57 @@ export async function unregisterDeviceToken(
     where: {
       user_id: userId,
       token: trimmed,
+    },
+  });
+}
+
+export async function registerWebPushSubscription(
+  userId: number,
+  input: {
+    endpoint: string;
+    p256dh: string;
+    auth: string;
+    userAgent?: string | null;
+  },
+): Promise<void> {
+  const endpoint = input.endpoint.trim();
+  const p256dh = input.p256dh.trim();
+  const auth = input.auth.trim();
+  if (!endpoint || !p256dh || !auth) return;
+
+  const existing = await WebPushSubscription.findOne({ where: { endpoint } });
+  const now = new Date();
+  if (existing) {
+    existing.user_id = userId;
+    existing.p256dh = p256dh;
+    existing.auth = auth;
+    existing.user_agent = input.userAgent?.slice(0, 300) ?? existing.user_agent;
+    existing.updated_at = now;
+    await existing.save();
+    return;
+  }
+
+  await WebPushSubscription.create({
+    user_id: userId,
+    endpoint,
+    p256dh,
+    auth,
+    user_agent: input.userAgent?.slice(0, 300) ?? null,
+    created_at: now,
+    updated_at: now,
+  });
+}
+
+export async function unregisterWebPushSubscription(
+  userId: number,
+  endpoint: string,
+): Promise<void> {
+  const trimmed = endpoint.trim();
+  if (!trimmed) return;
+  await WebPushSubscription.destroy({
+    where: {
+      user_id: userId,
+      endpoint: trimmed,
     },
   });
 }

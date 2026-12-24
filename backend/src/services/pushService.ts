@@ -1,13 +1,34 @@
 import { App, cert, getApps, initializeApp, ServiceAccount } from 'firebase-admin/app';
 import { getMessaging, Messaging } from 'firebase-admin/messaging';
+import webpush from 'web-push';
 import { Op } from 'sequelize';
 import { config } from '../config/env';
 import { logger } from '../config/logger';
-import { DeviceToken } from '../models';
+import { DeviceToken, WebPushSubscription } from '../models';
 import type { NotificationPayload } from './notificationService';
 
 let firebaseApp: App | null = null;
 let firebaseInitAttempted = false;
+let vapidConfigured = false;
+
+function ensureVapidConfigured(): boolean {
+  if (vapidConfigured) return true;
+  if (!config.vapid.publicKey || !config.vapid.privateKey) {
+    return false;
+  }
+  try {
+    webpush.setVapidDetails(
+      config.vapid.subject,
+      config.vapid.publicKey,
+      config.vapid.privateKey,
+    );
+    vapidConfigured = true;
+    return true;
+  } catch (err) {
+    logger.error({ err }, 'Failed to configure Web Push VAPID');
+    return false;
+  }
+}
 
 function getMessagingClient(): Messaging | null {
   if (firebaseApp) {
@@ -44,6 +65,77 @@ export async function sendPushToUsers(
   payload: NotificationPayload,
 ): Promise<void> {
   if (userIds.length === 0) return;
+
+  await Promise.allSettled([
+    sendFcmToUsers(userIds, payload),
+    sendWebPushToUsers(userIds, payload),
+  ]);
+}
+
+async function sendWebPushToUsers(
+  userIds: number[],
+  payload: NotificationPayload,
+): Promise<void> {
+  if (!ensureVapidConfigured()) return;
+
+  try {
+    const subs = await WebPushSubscription.findAll({
+      where: {
+        user_id: { [Op.in]: userIds },
+      },
+    });
+    if (subs.length === 0) return;
+
+    const webPayload = JSON.stringify({
+      title: payload.title,
+      body: payload.body,
+      type: payload.type,
+      entityType: payload.entityType ?? null,
+      entityId: payload.entityId ?? null,
+    });
+
+    const expiredIds: number[] = [];
+    await Promise.all(
+      subs.map(async (sub) => {
+        try {
+          await webpush.sendNotification(
+            {
+              endpoint: sub.endpoint,
+              keys: {
+                p256dh: sub.p256dh,
+                auth: sub.auth,
+              },
+            },
+            webPayload,
+          );
+        } catch (err: unknown) {
+          const statusCode =
+            typeof err === 'object' && err !== null && 'statusCode' in err
+              ? Number((err as { statusCode?: number }).statusCode)
+              : undefined;
+          if (statusCode === 404 || statusCode === 410) {
+            expiredIds.push(sub.id);
+          } else {
+            logger.warn({ err, subId: sub.id }, 'Web Push send failed');
+          }
+        }
+      }),
+    );
+
+    if (expiredIds.length > 0) {
+      await WebPushSubscription.destroy({
+        where: { id: { [Op.in]: expiredIds } },
+      }).catch(() => undefined);
+    }
+  } catch (err) {
+    logger.warn({ err }, 'Web Push notification delivery failed');
+  }
+}
+
+async function sendFcmToUsers(
+  userIds: number[],
+  payload: NotificationPayload,
+): Promise<void> {
   const messaging = getMessagingClient();
   if (!messaging) return;
 

@@ -1682,6 +1682,8 @@ export async function listVouchers(
     fromDate?: string;
     toDate?: string;
     q?: string;
+    page?: number;
+    limit?: number;
   },
   actor?: VoucherActorContext,
 ) {
@@ -1736,6 +1738,10 @@ export async function listVouchers(
     requireLines = true;
   }
 
+  const page = filters.page && filters.page > 0 ? filters.page : undefined;
+  const limit = filters.limit && filters.limit > 0 ? Math.min(filters.limit, 200) : undefined;
+  const offset = page && limit ? (page - 1) * limit : undefined;
+
   return Voucher.findAll({
     where,
     include: [
@@ -1756,5 +1762,94 @@ export async function listVouchers(
       ['voucher_date', 'DESC'],
       ['id', 'DESC'],
     ],
+    ...(limit ? { limit } : {}),
+    ...(offset !== undefined ? { offset } : {}),
+  });
+}
+
+export async function listVouchersPaginated(
+  filters: Parameters<typeof listVouchers>[0],
+  actor?: VoucherActorContext,
+) {
+  const page = filters.page && filters.page > 0 ? filters.page : 1;
+  const limit = filters.limit && filters.limit > 0 ? Math.min(filters.limit, 200) : 25;
+  const [items, total] = await Promise.all([
+    listVouchers({ ...filters, page, limit }, actor),
+    countVouchers(filters, actor),
+  ]);
+  return {
+    items,
+    meta: {
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    },
+  };
+}
+
+async function countVouchers(
+  filters: Parameters<typeof listVouchers>[0],
+  actor?: VoucherActorContext,
+): Promise<number> {
+  const where: Record<string | symbol, unknown> = {};
+  if (actor?.role === 'supervisor') {
+    where.created_by = actor.id;
+  }
+  if (filters.status) where.status = filters.status;
+  if (filters.direction) where.direction = filters.direction;
+  if (filters.purpose) where.purpose = filters.purpose;
+  if (filters.paymentMethod) where.payment_method = filters.paymentMethod;
+  if (filters.bankAccountId) where.bank_account_id = filters.bankAccountId;
+  if (filters.fromDate || filters.toDate) {
+    const df: Record<symbol, string> = {};
+    if (filters.fromDate) df[Op.gte] = filters.fromDate;
+    if (filters.toDate) df[Op.lte] = filters.toDate;
+    where.voucher_date = df;
+  }
+  const search = filters.q?.trim();
+  if (search) {
+    const pattern = `%${search}%`;
+    where[Op.or] = [
+      { voucher_no: { [Op.iLike]: pattern } },
+      { party_name: { [Op.iLike]: pattern } },
+      { description: { [Op.iLike]: pattern } },
+      { bank_reference: { [Op.iLike]: pattern } },
+      { draft_cheque_no: { [Op.iLike]: pattern } },
+    ];
+  }
+  const lineWhere: Record<string, unknown> = {};
+  let requireLines = false;
+  if (filters.projectId) {
+    lineWhere.project_id = filters.projectId;
+    requireLines = true;
+  }
+  const contractorAccountInclude = filters.contractorId
+    ? {
+        model: ContractorProjectAccount,
+        as: 'contractorAccount',
+        where: { contractor_id: filters.contractorId },
+        required: true,
+      }
+    : undefined;
+  if (filters.contractorId) {
+    requireLines = true;
+  }
+
+  return Voucher.count({
+    where,
+    distinct: true,
+    col: 'id',
+    include: requireLines
+      ? [
+          {
+            model: VoucherLine,
+            as: 'lines',
+            where: Object.keys(lineWhere).length ? lineWhere : undefined,
+            required: true,
+            include: contractorAccountInclude ? [contractorAccountInclude] : undefined,
+          },
+        ]
+      : undefined,
   });
 }

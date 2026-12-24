@@ -34,6 +34,12 @@ export interface AppConfig {
   };
   openExtractReviewThreshold: string;
   firebaseServiceAccountJson?: string;
+  vapid: {
+    publicKey?: string;
+    privateKey?: string;
+    subject: string;
+  };
+  cronSecret?: string;
 }
 
 function parseTrustProxy(raw?: string): boolean | number | string {
@@ -89,6 +95,12 @@ export function loadConfig(): AppConfig {
     },
     openExtractReviewThreshold: process.env.OPEN_EXTRACT_REVIEW_THRESHOLD || '50000.00',
     firebaseServiceAccountJson: process.env.FIREBASE_SERVICE_ACCOUNT_JSON || undefined,
+    vapid: {
+      publicKey: process.env.VAPID_PUBLIC_KEY?.trim() || undefined,
+      privateKey: process.env.VAPID_PRIVATE_KEY?.trim() || undefined,
+      subject: process.env.VAPID_SUBJECT?.trim() || 'mailto:admin@bunyan-finance.vercel.app',
+    },
+    cronSecret: process.env.CRON_SECRET?.trim() || undefined,
   };
 }
 
