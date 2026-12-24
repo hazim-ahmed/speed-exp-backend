@@ -1,8 +1,10 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
+import 'package:printing/printing.dart';
 
 import '../../core/core.dart';
 import '../../models/models.dart';
+import '../../services/local_pdf_service.dart';
 import '../../services/services.dart';
 import '../../widgets/widgets.dart';
 import '../vouchers/money_math.dart';
@@ -212,10 +214,10 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
         );
         if (printed) return;
       }
-      final downloaded = await widget.apiService.downloadExtractPdf(extract.id);
-      WebFileHelper.printPdfBytes(
-        downloaded.bytes,
-        filename: '${extract.extractNo}.pdf',
+      final bytes = await LocalPdfService.generateExtractPdf(extract);
+      await Printing.layoutPdf(
+        onLayout: (_) async => bytes,
+        name: '${extract.extractNo}.pdf',
       );
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -238,35 +240,17 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
     if (_printingExtractIds.contains(extract.id)) return;
     setState(() => _printingExtractIds.add(extract.id));
     try {
-      final downloaded = await widget.apiService.downloadExtractPdf(extract.id);
-      WebFileHelper.openPdfBytes(
-        downloaded.bytes,
-        filename: '${extract.extractNo}.pdf',
-      );
-    } on UnsupportedError catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message ?? 'معاينة PDF متاحة على الويب فقط')),
-      );
-    } on ApiException catch (e) {
+      final bytes = await LocalPdfService.generateExtractPdf(extract);
+      final filename = '${extract.extractNo}.pdf';
       if (kIsWeb) {
-        try {
-          final html = await widget.apiService.downloadExtractHtml(extract.id);
-          final printed = await WebFileHelper.printHtml(
-            html,
-            title: 'مستخلص ${extract.extractNo}',
-          );
-          if (printed) return;
-        } catch (_) {}
+        WebFileHelper.openPdfBytes(bytes, filename: filename);
+      } else {
+        await Printing.sharePdf(bytes: bytes, filename: filename);
       }
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر فتح ملف PDF للمستخلص')),
+        const SnackBar(content: Text('تعذر توليد أو مشاركة ملف PDF للمستخلص')),
       );
     } finally {
       if (mounted) {

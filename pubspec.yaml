@@ -50,6 +50,8 @@ dependencies:
   firebase_core: ^3.12.1
   firebase_messaging: ^15.2.4
   flutter_local_notifications: ^18.0.1
+  pdf: ^3.11.3
+  printing: ^5.14.2
 
 dev_dependencies:
   flutter_test:
@@ -75,6 +77,7 @@ flutter:
 
   assets:
     - assets/branding/app_icon.png
+    - assets/fonts/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

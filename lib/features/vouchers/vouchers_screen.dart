@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/core.dart';
 import '../../models/models.dart';
+import '../../services/local_pdf_service.dart';
 import '../../services/services.dart';
 import '../../widgets/widgets.dart';
 import 'voucher_detail_dialog.dart';
@@ -231,10 +233,18 @@ class _VouchersScreenState extends State<VouchersScreen> {
 
   Future<void> _quickPreviewCashPdf(VoucherModel voucher) async {
     try {
-      final downloaded =
-          await widget.apiService.downloadCashVoucherPdf(voucher.id);
+      if (kIsWeb) {
+        final html = await widget.apiService.downloadCashVoucherHtml(voucher.id);
+        final printed = await WebFileHelper.printHtml(
+          html,
+          title: 'سند ${voucher.voucherNo ?? voucher.id}',
+        );
+        if (printed) return;
+      }
+      final full = await widget.apiService.getVoucher(voucher.id);
+      final bytes = await LocalPdfService.generateCashVoucherPdf(full);
       WebFileHelper.openPdfBytes(
-        downloaded.bytes,
+        bytes,
         filename: '${voucher.voucherNo ?? 'voucher-${voucher.id}'}.pdf',
       );
     } on UnsupportedError catch (e) {

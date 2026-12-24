@@ -1,8 +1,10 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
+import 'package:printing/printing.dart';
 
 import '../../core/core.dart';
 import '../../models/models.dart';
+import '../../services/local_pdf_service.dart';
 import '../../services/services.dart';
 import '../../widgets/widgets.dart';
 import 'contractor_account_summary_card.dart';
@@ -268,6 +270,7 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
     });
 
     try {
+      final safeName = '${v.voucherNo ?? 'voucher-${v.id}'}.pdf';
       if (kIsWeb && (mode == 'print' || mode == 'preview')) {
         final html = await widget.apiService.downloadCashVoucherHtml(v.id);
         final printed = await WebFileHelper.printHtml(
@@ -280,18 +283,23 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
           return;
         }
       }
-      final downloaded = await widget.apiService.downloadCashVoucherPdf(v.id);
-      final safeName = '${v.voucherNo ?? 'voucher-${v.id}'}.pdf';
-      if (mode == 'preview') {
-        WebFileHelper.openPdfBytes(downloaded.bytes, filename: safeName);
+      final bytes = await LocalPdfService.generateCashVoucherPdf(v);
+      if (kIsWeb) {
+        if (mode == 'download') {
+          WebFileHelper.downloadBytes(
+            bytes,
+            filename: safeName,
+            mimeType: 'application/pdf',
+          );
+        } else {
+          WebFileHelper.openPdfBytes(bytes, filename: safeName);
+        }
       } else if (mode == 'print') {
-        WebFileHelper.printPdfBytes(downloaded.bytes, filename: safeName);
+        await Printing.layoutPdf(onLayout: (_) async => bytes, name: safeName);
+      } else if (mode == 'preview') {
+        WebFileHelper.openPdfBytes(bytes, filename: safeName);
       } else {
-        WebFileHelper.downloadBytes(
-          downloaded.bytes,
-          filename: safeName,
-          mimeType: 'application/pdf',
-        );
+        await Printing.sharePdf(bytes: bytes, filename: safeName);
       }
       if (!mounted) return;
       setState(() => _isPdfBusy = false);

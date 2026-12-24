@@ -1,8 +1,10 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
+import 'package:printing/printing.dart';
 
 import '../../core/core.dart';
 import '../../models/models.dart';
+import '../../services/local_pdf_service.dart';
 import '../../services/services.dart';
 import '../../widgets/widgets.dart';
 import '../projects/project_dialogs.dart';
@@ -892,15 +894,17 @@ class _ContractorAccountStatementDialogState
         );
         if (printed) return;
       }
-      final file = await widget.apiService.downloadContractorAccountPdf(
-        _statement.accountId,
+      final bytes = await LocalPdfService.generateContractorStatementPdf(
+        _statement,
         asOfDate: _asOfDate,
       );
       if (!mounted) return;
-      final name = file.filename?.trim().isNotEmpty == true
-          ? file.filename!.trim()
-          : 'contractor-account-${_statement.accountId}.pdf';
-      WebFileHelper.openPdfBytes(file.bytes, filename: name);
+      final name = 'contractor-account-${_statement.accountId}.pdf';
+      if (kIsWeb) {
+        WebFileHelper.openPdfBytes(bytes, filename: name);
+      } else {
+        await Printing.sharePdf(bytes: bytes, filename: name);
+      }
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _error = e.message);
