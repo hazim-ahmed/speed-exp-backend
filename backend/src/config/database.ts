@@ -1,3 +1,5 @@
+// @ts-expect-error @types/pg is not installed; explicit import ensures Vercel bundles pg
+import pg from 'pg';
 import { Sequelize } from 'sequelize';
 import { config } from './env';
 import { logger } from './logger';
@@ -24,6 +26,7 @@ export function createSequelizeInstance(overrideDb?: {
 
   const commonOptions = {
     dialect: 'postgres' as const,
+    dialectModule: pg,
     logging: (sql: string) => {
       if (config.nodeEnv === 'development' && process.env.SQL_LOG === 'true') {
         logger.debug({ sql }, 'Sequelize SQL');
