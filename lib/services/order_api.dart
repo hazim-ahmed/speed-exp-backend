@@ -1,0 +1,104 @@
+import '../models/json_helpers.dart';
+import '../models/models.dart';
+import 'api_service.dart';
+
+extension OrderApi on ApiService {
+  Future<List<ProjectModel>> listMyContractorProjects() async {
+    final res = await client.get('/orders/my-projects');
+    return asJsonList(res['data']).map(ProjectModel.fromJson).toList();
+  }
+
+  Future<List<ContractorOrderModel>> listOrders({
+    String? status,
+    int? projectId,
+    int? contractorId,
+  }) async {
+    final res = await client.get(
+      '/orders',
+      queryParameters: {
+        if (status != null && status.isNotEmpty) 'status': status,
+        'projectId': ?projectId,
+        'contractorId': ?contractorId,
+      },
+    );
+    return asJsonList(res['data']).map(ContractorOrderModel.fromJson).toList();
+  }
+
+  Future<ContractorOrderModel> createOrder({
+    required int projectId,
+    int? contractorId,
+    String? neededByDate,
+    String? notes,
+    required List<Map<String, dynamic>> items,
+  }) async {
+    final res = await client.post(
+      '/orders',
+      body: {
+        'projectId': projectId,
+        'contractorId': ?contractorId,
+        if (neededByDate != null && neededByDate.isNotEmpty)
+          'neededByDate': neededByDate,
+        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+        'items': items,
+      },
+    );
+    return ContractorOrderModel.fromJson(
+      asJsonMap(res['data']) ?? const {},
+    );
+  }
+
+  Future<ContractorOrderModel> updateOrder(
+    int orderId, {
+    String? supervisorNote,
+    List<Map<String, dynamic>>? items,
+  }) async {
+    final res = await client.patch(
+      '/orders/$orderId',
+      body: {
+        if (supervisorNote != null) 'supervisorNote': supervisorNote.trim(),
+        'items': ?items,
+      },
+    );
+    return ContractorOrderModel.fromJson(
+      asJsonMap(res['data']) ?? const {},
+    );
+  }
+
+  Future<ContractorOrderModel> approveOrder(
+    int orderId, {
+    String? supervisorNote,
+    List<Map<String, dynamic>>? items,
+  }) async {
+    final res = await client.post(
+      '/orders/$orderId/approve',
+      body: {
+        if (supervisorNote != null && supervisorNote.trim().isNotEmpty)
+          'supervisorNote': supervisorNote.trim(),
+        'items': ?items,
+      },
+    );
+    return ContractorOrderModel.fromJson(
+      asJsonMap(res['data']) ?? const {},
+    );
+  }
+
+  Future<ContractorOrderModel> rejectOrder(
+    int orderId, {
+    required String reason,
+  }) async {
+    final res = await client.post(
+      '/orders/$orderId/reject',
+      body: {'reason': reason.trim()},
+    );
+    return ContractorOrderModel.fromJson(
+      asJsonMap(res['data']) ?? const {},
+    );
+  }
+
+  Future<ContractorOrderModel> cancelOrder(int orderId) async {
+    final res = await client.post('/orders/$orderId/cancel', body: const {});
+    return ContractorOrderModel.fromJson(
+      asJsonMap(res['data']) ?? const {},
+    );
+  }
+}

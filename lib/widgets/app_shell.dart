@@ -55,16 +55,30 @@ class AppShell extends StatelessWidget {
     'vouchers',
     'custody',
     'extracts',
+    'orders',
+    'settings',
+  };
+
+  static const Set<String> _contractorAllowedDestinationIds = {
+    'orders',
     'settings',
   };
 
   List<int> _visibleDestinationIndices() {
-    if (!currentUser.isSupervisor) {
+    final Set<String>? allowed;
+    if (currentUser.isContractor) {
+      allowed = _contractorAllowedDestinationIds;
+    } else if (currentUser.isSupervisor) {
+      allowed = _supervisorAllowedDestinationIds;
+    } else {
+      allowed = null;
+    }
+    if (allowed == null) {
       return List<int>.generate(destinations.length, (i) => i);
     }
     final filtered = <int>[];
     for (var i = 0; i < destinations.length; i++) {
-      if (_supervisorAllowedDestinationIds.contains(destinations[i].id)) {
+      if (allowed.contains(destinations[i].id)) {
         filtered.add(i);
       }
     }
@@ -76,6 +90,7 @@ class AppShell extends StatelessWidget {
   static const Map<String, String> _secondarySubtitles = {
     'contractors': 'العقود وكشوف الحساب',
     'extracts': 'إصدار وصرف المستخلصات',
+    'orders': 'طلبيات المواد والمشاريع',
     'banks': 'الأرصدة والتحويلات',
     'cheques': 'المتابعة والتحصيل',
     'project_pnl': 'الأرباح والخسائر',

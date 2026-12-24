@@ -67,6 +67,7 @@ export async function login(loginName: string, password: string) {
       loginName: user.login_name,
       role: user.role,
       supervisorCode: user.supervisor_code ?? null,
+      contractorId: user.contractor_id ?? null,
       canCreateSupervisors: Boolean(user.can_create_supervisors),
       assignedProjectIds: assignedProjects.map((p) => p.id),
       assignedProjects,
@@ -82,6 +83,7 @@ export async function getCurrentUserProfile(userId: number) {
       'login_name',
       'role',
       'supervisor_code',
+      'contractor_id',
       'can_create_supervisors',
       'is_active',
       'created_at',
@@ -109,6 +111,7 @@ export async function getCurrentUserProfile(userId: number) {
   return {
     ...user.toJSON(),
     supervisorCode: user.supervisor_code ?? null,
+    contractorId: user.contractor_id ?? null,
     canCreateSupervisors: Boolean(user.can_create_supervisors),
     assignedProjectIds: assignedProjects.map((p) => p.id),
     assignedProjects,

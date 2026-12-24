@@ -4,7 +4,7 @@ import { sequelize } from '../config/database';
 import { redisCache } from '../config/redis';
 import { AppError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/errorCodes';
-import { CashCustody, CashMovement, Project, SupervisorProject, User } from '../models';
+import { CashCustody, CashMovement, Contractor, Project, SupervisorProject, User } from '../models';
 import { UserRole } from '../models/User';
 import { notifyUsers } from './notificationService';
 
@@ -14,6 +14,7 @@ export interface CreateUserInput {
   password: string;
   role: UserRole;
   supervisorCode?: string | null;
+  contractorId?: number | null;
   isActive?: boolean;
   canCreateSupervisors?: boolean;
   assignedProjectIds?: number[];
@@ -28,6 +29,7 @@ export interface UpdateUserInput {
   fullName?: string;
   role?: UserRole;
   supervisorCode?: string | null;
+  contractorId?: number | null;
   isActive?: boolean;
   canCreateSupervisors?: boolean;
   assignedProjectIds?: number[];
@@ -40,6 +42,7 @@ export interface UserDto {
   loginName: string;
   role: string;
   supervisorCode: string | null;
+  contractorId: number | null;
   isActive: boolean;
   canCreateSupervisors: boolean;
   createdAt: Date;
@@ -85,6 +88,7 @@ function toUserDto(user: HydratedUser): UserDto {
     loginName: user.login_name,
     role: user.role,
     supervisorCode: user.supervisor_code ?? null,
+    contractorId: user.contractor_id ?? null,
     isActive: user.is_active,
     canCreateSupervisors: Boolean(user.can_create_supervisors),
     createdAt: user.created_at,
@@ -288,6 +292,21 @@ export async function createUser(input: CreateUserInput): Promise<UserDto> {
       supervisorCode = await assignNextSupervisorCode(transaction);
     }
 
+    let contractorId: number | null = null;
+    if (input.role === 'contractor') {
+      if (!input.contractorId) {
+        throw AppError.badRequest(
+          ErrorCodes.VALIDATION_ERROR,
+          'يجب ربط حساب المقاول بسجل مقاول',
+        );
+      }
+      const contractor = await Contractor.findByPk(input.contractorId, { transaction });
+      if (!contractor) {
+        throw AppError.notFound('المقاول المحدد غير موجود');
+      }
+      contractorId = contractor.id;
+    }
+
     const passwordHash = await bcrypt.hash(input.password, 12);
 
     const user = await User.create(
@@ -297,6 +316,7 @@ export async function createUser(input: CreateUserInput): Promise<UserDto> {
         password_hash: passwordHash,
         role: input.role,
         supervisor_code: supervisorCode,
+        contractor_id: contractorId,
         is_active: input.isActive ?? true,
         can_create_supervisors:
           input.role === 'treasury' ? Boolean(input.canCreateSupervisors) : false,

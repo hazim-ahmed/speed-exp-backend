@@ -11,6 +11,7 @@ import extractRoutes from './extractRoutes';
 import healthRoutes from './healthRoutes';
 import journalRoutes from './journalRoutes';
 import notificationRoutes from './notificationRoutes';
+import orderRoutes from './orderRoutes';
 import projectRoutes from './projectRoutes';
 import reportRoutes from './reportRoutes';
 import userRoutes from './userRoutes';
@@ -33,6 +34,7 @@ router.use('/vouchers', voucherRoutes);
 router.use('/reports', reportRoutes);
 router.use('/journals', journalRoutes);
 router.use('/notifications', notificationRoutes);
+router.use('/orders', orderRoutes);
 router.use('/users', userRoutes);
 
 export default router;

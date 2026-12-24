@@ -38,6 +38,8 @@ export async function runOneTimeOperationalResetIfConfigured(): Promise<boolean>
     await sequelize.query(
       `
       TRUNCATE TABLE
+        contractor_order_items,
+        contractor_orders,
         device_tokens,
         notifications,
         supervisor_projects,

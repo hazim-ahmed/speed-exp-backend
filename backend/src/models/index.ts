@@ -28,6 +28,8 @@ import { initContractorExtractModel, ContractorExtract } from './ContractorExtra
 import { initSupervisorProjectModel, SupervisorProject } from './SupervisorProject';
 import { initNotificationModel, Notification } from './Notification';
 import { initDeviceTokenModel, DeviceToken } from './DeviceToken';
+import { initContractorOrderModel, ContractorOrder } from './ContractorOrder';
+import { initContractorOrderItemModel, ContractorOrderItem } from './ContractorOrderItem';
 
 export function initModels(sequelize: Sequelize) {
   initUserModel(sequelize);
@@ -53,6 +55,8 @@ export function initModels(sequelize: Sequelize) {
   initSupervisorProjectModel(sequelize);
   initNotificationModel(sequelize);
   initDeviceTokenModel(sequelize);
+  initContractorOrderModel(sequelize);
+  initContractorOrderItemModel(sequelize);
 
   // Contractor <-> Project accounts
   Contractor.hasMany(ContractorProjectAccount, { foreignKey: 'contractor_id', as: 'accounts' });
@@ -201,6 +205,25 @@ export function initModels(sequelize: Sequelize) {
   User.hasMany(DeviceToken, { foreignKey: 'user_id', as: 'deviceTokens' });
   DeviceToken.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
 
+  // Contractor orders & user <-> contractor link
+  Contractor.hasMany(User, { foreignKey: 'contractor_id', as: 'users' });
+  User.belongsTo(Contractor, { foreignKey: 'contractor_id', as: 'contractor' });
+
+  Contractor.hasMany(ContractorOrder, { foreignKey: 'contractor_id', as: 'orders' });
+  ContractorOrder.belongsTo(Contractor, { foreignKey: 'contractor_id', as: 'contractor' });
+
+  Project.hasMany(ContractorOrder, { foreignKey: 'project_id', as: 'orders' });
+  ContractorOrder.belongsTo(Project, { foreignKey: 'project_id', as: 'project' });
+
+  User.hasMany(ContractorOrder, { foreignKey: 'created_by_user_id', as: 'createdOrders' });
+  ContractorOrder.belongsTo(User, { foreignKey: 'created_by_user_id', as: 'creator' });
+
+  User.hasMany(ContractorOrder, { foreignKey: 'reviewed_by_user_id', as: 'reviewedOrders' });
+  ContractorOrder.belongsTo(User, { foreignKey: 'reviewed_by_user_id', as: 'reviewer' });
+
+  ContractorOrder.hasMany(ContractorOrderItem, { foreignKey: 'order_id', as: 'items' });
+  ContractorOrderItem.belongsTo(ContractorOrder, { foreignKey: 'order_id', as: 'order' });
+
   return {
     User,
     Project,
@@ -225,6 +248,8 @@ export function initModels(sequelize: Sequelize) {
     SupervisorProject,
     Notification,
     DeviceToken,
+    ContractorOrder,
+    ContractorOrderItem,
   };
 }
 
@@ -252,6 +277,8 @@ export {
   SupervisorProject,
   Notification,
   DeviceToken,
+  ContractorOrder,
+  ContractorOrderItem,
 };
 
 export type { ProjectStatus } from './Project';

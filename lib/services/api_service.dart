@@ -67,6 +67,7 @@ class ApiService {
     required String password,
     required String role,
     String? supervisorCode,
+    int? contractorId,
     bool? canCreateSupervisors,
     List<int>? assignedProjectIds,
     String? custodyName,
@@ -85,6 +86,7 @@ class ApiService {
         'role': role,
         if (supervisorCode != null && supervisorCode.trim().isNotEmpty)
           'supervisorCode': supervisorCode.trim(),
+        'contractorId': ?contractorId,
         'canCreateSupervisors': ?canCreateSupervisors,
         'assignedProjectIds': ?assignedProjectIds,
         if (hasOpeningCustody)

@@ -17,6 +17,7 @@ import 'features/custody/custody_screen.dart';
 import 'features/extracts/extracts_screen.dart';
 import 'features/journal/daily_journal_screen.dart';
 import 'features/notifications/notifications_sheet.dart';
+import 'features/orders/orders_screen.dart';
 import 'features/projects/projects_screen.dart';
 import 'features/reports/executive_overview_screen.dart';
 import 'features/reports/project_pnl_screen.dart';
@@ -78,6 +79,7 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
       '/projects',
       '/contractors',
       '/extracts',
+      '/orders',
       '/banks',
       '/cheques',
       '/reports',
@@ -139,6 +141,16 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
         icon: Icons.assignment_outlined,
         selectedIcon: Icons.assignment_rounded,
         builder: (_) => ExtractsScreen(
+          apiService: _apiService,
+          currentUser: _authController.currentUser,
+        ),
+      ),
+      AppDestination(
+        id: 'orders',
+        label: 'الطلبات',
+        icon: Icons.inventory_2_outlined,
+        selectedIcon: Icons.inventory_2_rounded,
+        builder: (_) => OrdersScreen(
           apiService: _apiService,
           currentUser: _authController.currentUser,
         ),
@@ -206,6 +218,9 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
         }
         if (user?.isSupervisor == true && _isSupervisorBlockedPath(path)) {
           return '/vouchers';
+        }
+        if (user?.isContractor == true && !_isContractorAllowedPath(path)) {
+          return '/orders';
         }
         return null;
       },
@@ -366,9 +381,11 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
     if (normalized == null || normalized.isEmpty) return;
 
     final isSupervisor = _authController.currentUser?.isSupervisor == true;
+    final isContractor = _authController.currentUser?.isContractor == true;
     final String? destinationId = switch (normalized) {
       'voucher' || 'vouchers' => 'vouchers',
       'extract' || 'extracts' => 'extracts',
+      'order' || 'orders' => 'orders',
       'custody' => 'custody',
       'project' || 'projects' => isSupervisor ? 'extracts' : 'projects',
       _ => null,
@@ -380,6 +397,9 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
 
     final targetPath = _routePaths[idx];
     if (isSupervisor && _isSupervisorBlockedPath(targetPath)) {
+      return;
+    }
+    if (isContractor && !_isContractorAllowedPath(targetPath)) {
       return;
     }
     _router.go(targetPath);
@@ -397,6 +417,7 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
   ];
 
   String _defaultLandingPath(UserModel? user) {
+    if (user?.isContractor == true) return '/orders';
     if (user?.isSupervisor == true) return '/vouchers';
     if (user?.isBoardMember == true) return '/executive-overview';
     return '/journal';
@@ -406,6 +427,13 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
     return _supervisorBlockedPaths.any(
       (blocked) => path == blocked || path.startsWith('$blocked/'),
     );
+  }
+
+  bool _isContractorAllowedPath(String path) {
+    return path == '/orders' ||
+        path.startsWith('/orders/') ||
+        path == '/settings' ||
+        path.startsWith('/settings/');
   }
 
   @override

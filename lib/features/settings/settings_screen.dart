@@ -41,6 +41,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String? _usersError;
   List<UserProfileModel> _users = const [];
   List<ProjectModel> _projects = const [];
+  List<ContractorModel> _contractors = const [];
   final Set<int> _togglingUserIds = {};
   bool _usersLoadedOnce = false;
 
@@ -123,11 +124,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final results = await Future.wait([
         widget.apiService.listUsers(),
         widget.apiService.listProjects().catchError((_) => <ProjectModel>[]),
+        widget.apiService.listContractors().catchError((_) => <ContractorModel>[]),
       ]);
       if (!mounted) return;
       setState(() {
         _users = results[0] as List<UserProfileModel>;
         _projects = results[1] as List<ProjectModel>;
+        _contractors = results[2] as List<ContractorModel>;
         _loadingUsers = false;
       });
     } on ApiException catch (e) {
@@ -357,6 +360,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         apiService: widget.apiService,
         supervisorOnly: !isAdmin,
         projects: _projects,
+        contractors: _contractors,
       ),
     );
     if (created != null && mounted) {
@@ -964,11 +968,13 @@ class _CreateUserDialog extends StatefulWidget {
     required this.apiService,
     this.supervisorOnly = false,
     this.projects = const [],
+    this.contractors = const [],
   });
 
   final ApiService apiService;
   final bool supervisorOnly;
   final List<ProjectModel> projects;
+  final List<ContractorModel> contractors;
 
   @override
   State<_CreateUserDialog> createState() => _CreateUserDialogState();
@@ -987,6 +993,7 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
   final _custodyNameController = TextEditingController();
 
   String _role = 'supervisor';
+  int? _contractorId;
   bool _canCreateSupervisors = false;
   final Set<int> _selectedProjectIds = {};
   bool _submitting = false;
@@ -1022,6 +1029,7 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
         password: _passwordController.text,
         role: effectiveRole,
         supervisorCode: _supervisorCodeController.text.trim(),
+        contractorId: effectiveRole == 'contractor' ? _contractorId : null,
         canCreateSupervisors: (!widget.supervisorOnly && effectiveRole == 'treasury')
             ? _canCreateSupervisors
             : null,
@@ -1149,6 +1157,10 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
                         value: 'board_member',
                         child: Text('عضو مجلس إدارة (board_member)'),
                       ),
+                      DropdownMenuItem(
+                        value: 'contractor',
+                        child: Text('مقاول (contractor)'),
+                      ),
                     ],
                     onChanged: _submitting
                         ? null
@@ -1159,10 +1171,54 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
                                 if (_role != 'treasury') {
                                   _canCreateSupervisors = false;
                                 }
+                                if (_role != 'contractor') {
+                                  _contractorId = null;
+                                }
                               });
                             }
                           },
                   ),
+                  if (_role == 'contractor') ...[
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<int?>(
+                      initialValue: _contractorId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'المقاول المرتبط *',
+                        prefixIcon: Icon(Icons.engineering_outlined),
+                      ),
+                      items: widget.contractors
+                          .map(
+                            (c) => DropdownMenuItem<int?>(
+                              value: c.id,
+                              child: Text(
+                                c.name,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: _submitting
+                          ? null
+                          : (v) {
+                              setState(() {
+                                _contractorId = v;
+                                if (v != null &&
+                                    _fullNameController.text.trim().isEmpty) {
+                                  final c = widget.contractors
+                                      .where((x) => x.id == v)
+                                      .firstOrNull;
+                                  if (c != null) {
+                                    _fullNameController.text = c.name;
+                                  }
+                                }
+                              });
+                            },
+                      validator: (v) => _role == 'contractor' && v == null
+                          ? 'يرجى اختيار المقاول'
+                          : null,
+                    ),
+                  ],
                   if (_role == 'treasury') ...[
                     const SizedBox(height: 8),
                     SwitchListTile(

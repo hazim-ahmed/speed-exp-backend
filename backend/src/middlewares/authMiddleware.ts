@@ -11,6 +11,7 @@ export interface AuthUser {
   fullName: string;
   role: string;
   supervisorCode: string | null;
+  contractorId: number | null;
   canCreateSupervisors: boolean;
 }
 
@@ -65,6 +66,7 @@ export async function authMiddleware(
     fullName: user.full_name,
     role: user.role,
     supervisorCode: user.supervisor_code ?? null,
+    contractorId: user.contractor_id ?? null,
     canCreateSupervisors: Boolean(user.can_create_supervisors),
   };
 

@@ -1,0 +1,558 @@
+import { Op, Transaction } from 'sequelize';
+import { sequelize } from '../config/database';
+import { AppError } from '../errors/AppError';
+import { ErrorCodes } from '../errors/errorCodes';
+import {
+  AuditEvent,
+  Contractor,
+  ContractorOrder,
+  ContractorOrderItem,
+  ContractorProjectAccount,
+  Project,
+  SupervisorProject,
+  User,
+} from '../models';
+import { notifyRoles, notifyUsers } from './notificationService';
+import { assertSupervisorProjectAccess, getSupervisorProjectIds } from './supervisorScopeService';
+
+export interface OrderActor {
+  id: number;
+  role: string;
+  contractorId: number | null;
+}
+
+export interface OrderItemInput {
+  itemName: string;
+  quantity: string;
+  unit?: string;
+  notes?: string | null;
+}
+
+const ORDER_INCLUDES = [
+  { model: Contractor, as: 'contractor', attributes: ['id', 'name', 'phone'] },
+  { model: Project, as: 'project', attributes: ['id', 'cost_center_code', 'name'] },
+  { model: User, as: 'creator', attributes: ['id', 'full_name', 'role'] },
+  { model: User, as: 'reviewer', attributes: ['id', 'full_name', 'role'], required: false },
+  {
+    model: ContractorOrderItem,
+    as: 'items',
+  },
+];
+
+async function generateOrderNumber(transaction: Transaction): Promise<string> {
+  const latest = await ContractorOrder.findOne({
+    order: [['id', 'DESC']],
+    attributes: ['id'],
+    transaction,
+    lock: Transaction.LOCK.UPDATE,
+  });
+  const nextSeq = (latest?.id ?? 0) + 1;
+  return `ORD-${String(nextSeq).padStart(4, '0')}`;
+}
+
+async function getContractorNotifyUserIds(
+  contractorId: number,
+  createdByUserId: number,
+  transaction: Transaction,
+): Promise<number[]> {
+  const users = await User.findAll({
+    attributes: ['id'],
+    where: {
+      contractor_id: contractorId,
+      is_active: true,
+    },
+    transaction,
+  });
+  return Array.from(new Set([createdByUserId, ...users.map((u) => u.id)]));
+}
+
+async function getProjectSupervisorUserIds(
+  projectId: number,
+  transaction: Transaction,
+): Promise<number[]> {
+  const links = await SupervisorProject.findAll({
+    attributes: ['supervisor_user_id'],
+    where: { project_id: projectId },
+    transaction,
+  });
+  if (links.length === 0) return [];
+  const activeSupervisors = await User.findAll({
+    attributes: ['id'],
+    where: {
+      id: { [Op.in]: links.map((l) => l.supervisor_user_id) },
+      role: 'supervisor',
+      is_active: true,
+    },
+    transaction,
+  });
+  return activeSupervisors.map((u) => u.id);
+}
+
+export async function listMyContractorProjects(contractorId: number | null) {
+  if (!contractorId) {
+    return [];
+  }
+  const accounts = await ContractorProjectAccount.findAll({
+    where: { contractor_id: contractorId },
+    include: [
+      {
+        model: Project,
+        as: 'project',
+        where: { status: 'active' },
+        required: true,
+      },
+    ],
+  });
+
+  const seen = new Set<number>();
+  const projects: Project[] = [];
+  for (const acc of accounts) {
+    const p = (acc as ContractorProjectAccount & { project?: Project }).project;
+    if (p && !seen.has(p.id)) {
+      seen.add(p.id);
+      projects.push(p);
+    }
+  }
+  projects.sort((a, b) => a.cost_center_code.localeCompare(b.cost_center_code));
+  return projects;
+}
+
+export async function getOrderById(
+  orderId: number,
+  transaction?: Transaction,
+  actor?: OrderActor,
+) {
+  const order = await ContractorOrder.findByPk(orderId, {
+    include: ORDER_INCLUDES,
+    order: [[{ model: ContractorOrderItem, as: 'items' }, 'sort_order', 'ASC']],
+    transaction,
+  });
+  if (!order) {
+    throw AppError.notFound('الطلبية غير موجودة');
+  }
+  if (actor?.role === 'contractor' && order.contractor_id !== actor.contractorId) {
+    throw AppError.forbidden('لا يمكنك الوصول إلى طلبية مقاول آخر');
+  }
+  if (actor?.role === 'supervisor') {
+    await assertSupervisorProjectAccess({ id: actor.id, role: actor.role }, order.project_id, transaction);
+  }
+  return order;
+}
+
+export async function listOrders(
+  filters: { status?: string; projectId?: number; contractorId?: number },
+  actor: OrderActor,
+) {
+  const where: Record<string, unknown> = {};
+
+  if (actor.role === 'contractor') {
+    if (!actor.contractorId) return [];
+    where.contractor_id = actor.contractorId;
+  } else if (actor.role === 'supervisor') {
+    const assignedProjectIds = await getSupervisorProjectIds(actor.id);
+    if (assignedProjectIds.length === 0) return [];
+    if (filters.projectId) {
+      if (!assignedProjectIds.includes(filters.projectId)) return [];
+      where.project_id = filters.projectId;
+    } else {
+      where.project_id = { [Op.in]: assignedProjectIds };
+    }
+  } else {
+    if (filters.projectId) where.project_id = filters.projectId;
+    if (filters.contractorId) where.contractor_id = filters.contractorId;
+  }
+
+  if (filters.status) {
+    where.status = filters.status;
+  }
+
+  return ContractorOrder.findAll({
+    where,
+    include: ORDER_INCLUDES,
+    order: [
+      ['created_at', 'DESC'],
+      ['id', 'DESC'],
+      [{ model: ContractorOrderItem, as: 'items' }, 'sort_order', 'ASC'],
+    ],
+  });
+}
+
+export async function createOrder(
+  actor: OrderActor,
+  input: {
+    projectId: number;
+    contractorId?: number;
+    neededByDate?: string | null;
+    notes?: string | null;
+    items: OrderItemInput[];
+  },
+) {
+  return sequelize.transaction(async (transaction) => {
+    const contractorId =
+      actor.role === 'contractor' ? actor.contractorId : input.contractorId;
+    if (!contractorId) {
+      throw AppError.badRequest(ErrorCodes.VALIDATION_ERROR, 'يجب تحديد المقاول');
+    }
+
+    const [contractor, project] = await Promise.all([
+      Contractor.findByPk(contractorId, { transaction }),
+      Project.findByPk(input.projectId, { transaction }),
+    ]);
+    if (!contractor) throw AppError.notFound('المقاول غير موجود');
+    if (!project) throw AppError.notFound('المشروع غير موجود');
+
+    if (actor.role === 'contractor') {
+      const account = await ContractorProjectAccount.findOne({
+        where: { contractor_id: contractorId, project_id: project.id },
+        transaction,
+      });
+      if (!account) {
+        throw AppError.forbidden('هذا المشروع غير مرتبط بحسابك كمقاول');
+      }
+    }
+
+    const orderNo = await generateOrderNumber(transaction);
+    const order = await ContractorOrder.create(
+      {
+        order_no: orderNo,
+        contractor_id: contractorId,
+        project_id: project.id,
+        created_by_user_id: actor.id,
+        status: 'pending',
+        needed_by_date: input.neededByDate ?? null,
+        notes: input.notes ?? null,
+        was_modified: false,
+      },
+      { transaction },
+    );
+
+    await ContractorOrderItem.bulkCreate(
+      input.items.map((item, idx) => ({
+        order_id: order.id,
+        item_name: item.itemName.trim(),
+        quantity: item.quantity,
+        unit: item.unit?.trim() || 'وحدة',
+        notes: item.notes?.trim() || null,
+        sort_order: idx,
+      })),
+      { transaction },
+    );
+
+    await AuditEvent.create(
+      {
+        entity_type: 'contractor_order',
+        entity_id: order.id,
+        action: 'created',
+        actor_user_id: actor.id,
+        metadata: { orderNo, contractorId, projectId: project.id, itemsCount: input.items.length },
+      },
+      { transaction },
+    );
+
+    const supervisorIds = await getProjectSupervisorUserIds(project.id, transaction);
+    const payload = {
+      type: 'order_created',
+      title: `طلبية جديدة من المقاول ${contractor.name}`,
+      body: `أرسل المقاول ${contractor.name} طلبية رقم ${orderNo} لمشروع ${project.name} (${input.items.length} أصناف)`,
+      entityType: 'order',
+      entityId: order.id,
+    };
+
+    if (supervisorIds.length > 0) {
+      await notifyUsers(supervisorIds, payload, transaction);
+    }
+    await notifyRoles(['admin', 'treasury'], payload, {
+      excludeUserId: actor.id,
+      transaction,
+    });
+
+    return getOrderById(order.id, transaction);
+  });
+}
+
+export async function updateOrder(
+  orderId: number,
+  actor: OrderActor,
+  input: {
+    neededByDate?: string | null;
+    notes?: string | null;
+    supervisorNote?: string | null;
+    items?: OrderItemInput[];
+  },
+) {
+  return sequelize.transaction(async (transaction) => {
+    const order = await ContractorOrder.findByPk(orderId, {
+      transaction,
+      lock: Transaction.LOCK.UPDATE,
+    });
+    if (!order) throw AppError.notFound('الطلبية غير موجودة');
+
+    if (actor.role === 'supervisor') {
+      await assertSupervisorProjectAccess({ id: actor.id, role: actor.role }, order.project_id, transaction);
+    }
+    if (order.status !== 'pending') {
+      throw AppError.conflict(ErrorCodes.CONFLICT, 'لا يمكن تعديل طلبية تمت مراجعتها مسبقًا');
+    }
+
+    if (input.neededByDate !== undefined) order.needed_by_date = input.neededByDate;
+    if (input.notes !== undefined) order.notes = input.notes;
+    if (input.supervisorNote !== undefined) order.supervisor_note = input.supervisorNote;
+    if (input.items) {
+      await ContractorOrderItem.destroy({ where: { order_id: order.id }, transaction });
+      await ContractorOrderItem.bulkCreate(
+        input.items.map((item, idx) => ({
+          order_id: order.id,
+          item_name: item.itemName.trim(),
+          quantity: item.quantity,
+          unit: item.unit?.trim() || 'وحدة',
+          notes: item.notes?.trim() || null,
+          sort_order: idx,
+        })),
+        { transaction },
+      );
+      order.was_modified = true;
+    }
+    order.reviewed_by_user_id = actor.id;
+    await order.save({ transaction });
+
+    const [contractor, project, reviewer] = await Promise.all([
+      Contractor.findByPk(order.contractor_id, { attributes: ['id', 'name'], transaction }),
+      Project.findByPk(order.project_id, { attributes: ['id', 'name'], transaction }),
+      User.findByPk(actor.id, { attributes: ['id', 'full_name'], transaction }),
+    ]);
+
+    const contractorUserIds = await getContractorNotifyUserIds(
+      order.contractor_id,
+      order.created_by_user_id,
+      transaction,
+    );
+    const reviewerName = reviewer?.full_name ?? 'المشرف';
+    const notePart = order.supervisor_note ? ` • ملاحظة: ${order.supervisor_note}` : '';
+
+    await notifyUsers(
+      contractorUserIds.filter((id) => id !== actor.id),
+      {
+        type: 'order_modified',
+        title: `تم تعديل الطلبية ${order.order_no}`,
+        body: `قام ${reviewerName} بتعديل طلبيتك لمشروع ${project?.name ?? ''}${notePart}`,
+        entityType: 'order',
+        entityId: order.id,
+      },
+      transaction,
+    );
+
+    await notifyRoles(
+      ['admin', 'treasury'],
+      {
+        type: 'order_modified',
+        title: `تعديل طلبية المقاول ${contractor?.name ?? ''}`.trim(),
+        body: `عدّل ${reviewerName} طلبية رقم ${order.order_no} للمقاول ${contractor?.name ?? ''} • مشروع ${project?.name ?? ''}`,
+        entityType: 'order',
+        entityId: order.id,
+      },
+      { excludeUserId: actor.id, transaction },
+    );
+
+    return getOrderById(order.id, transaction);
+  });
+}
+
+export async function approveOrder(
+  orderId: number,
+  actor: OrderActor,
+  input: {
+    supervisorNote?: string | null;
+    items?: OrderItemInput[];
+  },
+) {
+  return sequelize.transaction(async (transaction) => {
+    const order = await ContractorOrder.findByPk(orderId, {
+      transaction,
+      lock: Transaction.LOCK.UPDATE,
+    });
+    if (!order) throw AppError.notFound('الطلبية غير موجودة');
+
+    if (actor.role === 'supervisor') {
+      await assertSupervisorProjectAccess({ id: actor.id, role: actor.role }, order.project_id, transaction);
+    }
+    if (order.status !== 'pending') {
+      throw AppError.conflict(ErrorCodes.CONFLICT, 'تم البت في هذه الطلبية مسبقًا');
+    }
+
+    if (input.items) {
+      await ContractorOrderItem.destroy({ where: { order_id: order.id }, transaction });
+      await ContractorOrderItem.bulkCreate(
+        input.items.map((item, idx) => ({
+          order_id: order.id,
+          item_name: item.itemName.trim(),
+          quantity: item.quantity,
+          unit: item.unit?.trim() || 'وحدة',
+          notes: item.notes?.trim() || null,
+          sort_order: idx,
+        })),
+        { transaction },
+      );
+      order.was_modified = true;
+    }
+
+    if (input.supervisorNote !== undefined) {
+      order.supervisor_note = input.supervisorNote;
+    }
+    order.status = 'approved';
+    order.reviewed_by_user_id = actor.id;
+    order.reviewed_at = new Date();
+    await order.save({ transaction });
+
+    await AuditEvent.create(
+      {
+        entity_type: 'contractor_order',
+        entity_id: order.id,
+        action: order.was_modified ? 'approved_with_modifications' : 'approved',
+        actor_user_id: actor.id,
+        metadata: { orderNo: order.order_no },
+      },
+      { transaction },
+    );
+
+    const [contractor, project, reviewer] = await Promise.all([
+      Contractor.findByPk(order.contractor_id, { attributes: ['id', 'name'], transaction }),
+      Project.findByPk(order.project_id, { attributes: ['id', 'name'], transaction }),
+      User.findByPk(actor.id, { attributes: ['id', 'full_name'], transaction }),
+    ]);
+
+    const contractorUserIds = await getContractorNotifyUserIds(
+      order.contractor_id,
+      order.created_by_user_id,
+      transaction,
+    );
+    const reviewerName = reviewer?.full_name ?? 'المشرف';
+    const modText = order.was_modified ? ' (بعد التعديل)' : '';
+
+    await notifyUsers(
+      contractorUserIds.filter((id) => id !== actor.id),
+      {
+        type: 'order_approved',
+        title: `تمت الموافقة على الطلبية ${order.order_no}${modText}`,
+        body: `وافق ${reviewerName} على طلبيتك لمشروع ${project?.name ?? ''}${modText}`,
+        entityType: 'order',
+        entityId: order.id,
+      },
+      transaction,
+    );
+
+    await notifyRoles(
+      ['admin', 'treasury'],
+      {
+        type: 'order_approved',
+        title: `موافقة على طلبية المقاول ${contractor?.name ?? ''}`.trim(),
+        body: `وافق ${reviewerName} على طلبية رقم ${order.order_no} للمقاول ${contractor?.name ?? ''}${modText} • مشروع ${project?.name ?? ''}`,
+        entityType: 'order',
+        entityId: order.id,
+      },
+      { excludeUserId: actor.id, transaction },
+    );
+
+    return getOrderById(order.id, transaction);
+  });
+}
+
+export async function rejectOrder(
+  orderId: number,
+  actor: OrderActor,
+  reason: string,
+) {
+  return sequelize.transaction(async (transaction) => {
+    const order = await ContractorOrder.findByPk(orderId, {
+      transaction,
+      lock: Transaction.LOCK.UPDATE,
+    });
+    if (!order) throw AppError.notFound('الطلبية غير موجودة');
+
+    if (actor.role === 'supervisor') {
+      await assertSupervisorProjectAccess({ id: actor.id, role: actor.role }, order.project_id, transaction);
+    }
+    if (order.status !== 'pending') {
+      throw AppError.conflict(ErrorCodes.CONFLICT, 'تم البت في هذه الطلبية مسبقًا');
+    }
+
+    const trimmedReason = reason.trim();
+    order.status = 'rejected';
+    order.reject_reason = trimmedReason;
+    order.reviewed_by_user_id = actor.id;
+    order.reviewed_at = new Date();
+    await order.save({ transaction });
+
+    await AuditEvent.create(
+      {
+        entity_type: 'contractor_order',
+        entity_id: order.id,
+        action: 'rejected',
+        actor_user_id: actor.id,
+        reason: trimmedReason,
+        metadata: { orderNo: order.order_no },
+      },
+      { transaction },
+    );
+
+    const [contractor, project, reviewer] = await Promise.all([
+      Contractor.findByPk(order.contractor_id, { attributes: ['id', 'name'], transaction }),
+      Project.findByPk(order.project_id, { attributes: ['id', 'name'], transaction }),
+      User.findByPk(actor.id, { attributes: ['id', 'full_name'], transaction }),
+    ]);
+
+    const contractorUserIds = await getContractorNotifyUserIds(
+      order.contractor_id,
+      order.created_by_user_id,
+      transaction,
+    );
+    const reviewerName = reviewer?.full_name ?? 'المشرف';
+
+    await notifyUsers(
+      contractorUserIds.filter((id) => id !== actor.id),
+      {
+        type: 'order_rejected',
+        title: `تم رفض الطلبية ${order.order_no}`,
+        body: `رفض ${reviewerName} طلبيتك لمشروع ${project?.name ?? ''}: ${trimmedReason}`,
+        entityType: 'order',
+        entityId: order.id,
+      },
+      transaction,
+    );
+
+    await notifyRoles(
+      ['admin', 'treasury'],
+      {
+        type: 'order_rejected',
+        title: `رفض طلبية المقاول ${contractor?.name ?? ''}`.trim(),
+        body: `رفض ${reviewerName} طلبية رقم ${order.order_no} للمقاول ${contractor?.name ?? ''}: ${trimmedReason}`,
+        entityType: 'order',
+        entityId: order.id,
+      },
+      { excludeUserId: actor.id, transaction },
+    );
+
+    return getOrderById(order.id, transaction);
+  });
+}
+
+export async function cancelOrder(orderId: number, actor: OrderActor) {
+  return sequelize.transaction(async (transaction) => {
+    const order = await ContractorOrder.findByPk(orderId, {
+      transaction,
+      lock: Transaction.LOCK.UPDATE,
+    });
+    if (!order) throw AppError.notFound('الطلبية غير موجودة');
+
+    if (actor.role === 'contractor' && order.contractor_id !== actor.contractorId) {
+      throw AppError.forbidden('لا يمكنك إلغاء طلبية مقاول آخر');
+    }
+    if (order.status !== 'pending') {
+      throw AppError.conflict(ErrorCodes.CONFLICT, 'لا يمكن إلغاء طلبية تمت مراجعتها مسبقًا');
+    }
+
+    order.status = 'cancelled';
+    await order.save({ transaction });
+
+    return getOrderById(order.id, transaction);
+  });
+}

@@ -11,6 +11,8 @@ String userRoleLabel(String role) {
       return 'مشرف مشاريع';
     case 'board_member':
       return 'عضو مجلس إدارة';
+    case 'contractor':
+      return 'مقاول';
     default:
       return role;
   }
@@ -45,6 +47,7 @@ class UserModel {
     required this.loginName,
     required this.role,
     this.supervisorCode,
+    this.contractorId,
     this.isActive = true,
     this.canCreateSupervisors = false,
     this.assignedProjectIds = const [],
@@ -55,6 +58,7 @@ class UserModel {
   final String loginName;
   final String role;
   final String? supervisorCode;
+  final int? contractorId;
   final bool isActive;
   final bool canCreateSupervisors;
   final List<int> assignedProjectIds;
@@ -63,6 +67,7 @@ class UserModel {
   bool get isTreasury => role == 'treasury';
   bool get isSupervisor => role == 'supervisor';
   bool get isBoardMember => role == 'board_member';
+  bool get isContractor => role == 'contractor';
   bool get canWriteVouchers => isAdmin || isTreasury || isSupervisor;
   bool get canManageSupervisors =>
       isAdmin || (isTreasury && canCreateSupervisors);
@@ -77,6 +82,9 @@ class UserModel {
       role: parseString(json['role'], 'admin'),
       supervisorCode: parseNullableString(
         json['supervisorCode'] ?? json['supervisor_code'],
+      ),
+      contractorId: parseNullableInt(
+        json['contractorId'] ?? json['contractor_id'],
       ),
       isActive: parseBool(json['isActive'] ?? json['is_active'], true),
       canCreateSupervisors: parseBool(
@@ -116,6 +124,7 @@ class UserProfileModel {
     required this.loginName,
     required this.role,
     this.supervisorCode,
+    this.contractorId,
     required this.isActive,
     this.canCreateSupervisors = false,
     this.assignedProjectIds = const [],
@@ -129,6 +138,7 @@ class UserProfileModel {
   final String loginName;
   final String role;
   final String? supervisorCode;
+  final int? contractorId;
   final bool isActive;
   final bool canCreateSupervisors;
   final List<int> assignedProjectIds;
@@ -161,6 +171,9 @@ class UserProfileModel {
       supervisorCode: parseNullableString(
         json['supervisorCode'] ?? json['supervisor_code'],
       ),
+      contractorId: parseNullableInt(
+        json['contractorId'] ?? json['contractor_id'],
+      ),
       isActive: parseBool(json['is_active'] ?? json['isActive'], true),
       canCreateSupervisors: parseBool(
         json['canCreateSupervisors'] ?? json['can_create_supervisors'],
@@ -181,6 +194,7 @@ class UserProfileModel {
       loginName: loginName,
       role: role,
       supervisorCode: supervisorCode,
+      contractorId: contractorId,
       isActive: isActive,
       canCreateSupervisors: canCreateSupervisors,
       assignedProjectIds: assignedProjectIds,
