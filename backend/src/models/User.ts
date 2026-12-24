@@ -7,7 +7,7 @@ import {
   Sequelize,
 } from 'sequelize';
 
-export const USER_ROLES = ['admin', 'treasury', 'supervisor', 'board_member', 'contractor'] as const;
+export const USER_ROLES = ['admin', 'treasury', 'supervisor', 'board_member', 'contractor', 'guard'] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
 export class User extends Model<InferAttributes<User>, InferCreationAttributes<User>> {

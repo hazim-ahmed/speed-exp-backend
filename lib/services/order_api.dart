@@ -95,6 +95,24 @@ extension OrderApi on ApiService {
     );
   }
 
+  Future<ContractorOrderModel> deliverOrder(
+    int orderId, {
+    String? deliveryNote,
+    List<Map<String, dynamic>>? items,
+  }) async {
+    final res = await client.post(
+      '/orders/$orderId/deliver',
+      body: {
+        if (deliveryNote != null && deliveryNote.trim().isNotEmpty)
+          'deliveryNote': deliveryNote.trim(),
+        'items': ?items,
+      },
+    );
+    return ContractorOrderModel.fromJson(
+      asJsonMap(res['data']) ?? const {},
+    );
+  }
+
   Future<ContractorOrderModel> cancelOrder(int orderId) async {
     final res = await client.post('/orders/$orderId/cancel', body: const {});
     return ContractorOrderModel.fromJson(

@@ -1033,9 +1033,10 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
         canCreateSupervisors: (!widget.supervisorOnly && effectiveRole == 'treasury')
             ? _canCreateSupervisors
             : null,
-        assignedProjectIds: effectiveRole == 'supervisor'
-            ? _selectedProjectIds.toList()
-            : null,
+        assignedProjectIds:
+            (effectiveRole == 'supervisor' || effectiveRole == 'guard')
+                ? _selectedProjectIds.toList()
+                : null,
         openingAmount: openingAmount.isEmpty ? null : openingAmount,
         custodyName: custodyName.isEmpty
             ? (openingAmount.isNotEmpty
@@ -1161,6 +1162,10 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
                         value: 'contractor',
                         child: Text('مقاول (contractor)'),
                       ),
+                      DropdownMenuItem(
+                        value: 'guard',
+                        child: Text('حارس مشروع (guard)'),
+                      ),
                     ],
                     onChanged: _submitting
                         ? null
@@ -1268,11 +1273,15 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
                     ),
                   ),
                 const SizedBox(height: 12),
-                if ((widget.supervisorOnly || _role == 'supervisor') &&
+                if ((widget.supervisorOnly ||
+                        _role == 'supervisor' ||
+                        _role == 'guard') &&
                     widget.projects.isNotEmpty) ...[
-                  const Text(
-                    'المشاريع المخصصة للمشرف',
-                    style: TextStyle(
+                  Text(
+                    _role == 'guard'
+                        ? 'المشاريع المخصصة للحارس'
+                        : 'المشاريع المخصصة للمشرف',
+                    style: const TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                     ),

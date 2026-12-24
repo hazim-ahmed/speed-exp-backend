@@ -13,6 +13,8 @@ String userRoleLabel(String role) {
       return 'عضو مجلس إدارة';
     case 'contractor':
       return 'مقاول';
+    case 'guard':
+      return 'حارس مشروع';
     default:
       return role;
   }
@@ -68,6 +70,7 @@ class UserModel {
   bool get isSupervisor => role == 'supervisor';
   bool get isBoardMember => role == 'board_member';
   bool get isContractor => role == 'contractor';
+  bool get isGuard => role == 'guard';
   bool get canWriteVouchers => isAdmin || isTreasury || isSupervisor;
   bool get canManageSupervisors =>
       isAdmin || (isTreasury && canCreateSupervisors);

@@ -8,6 +8,7 @@ class ContractorOrderItemModel {
     required this.quantity,
     required this.unit,
     this.notes,
+    this.receivedQuantity,
     this.sortOrder = 0,
   });
 
@@ -17,6 +18,7 @@ class ContractorOrderItemModel {
   final String quantity;
   final String unit;
   final String? notes;
+  final String? receivedQuantity;
   final int sortOrder;
 
   factory ContractorOrderItemModel.fromJson(Map<String, dynamic> json) {
@@ -27,6 +29,9 @@ class ContractorOrderItemModel {
       quantity: parseString(json['quantity'], '0'),
       unit: parseString(json['unit'], 'وحدة'),
       notes: parseNullableString(json['notes']),
+      receivedQuantity: parseNullableString(
+        json['receivedQuantity'] ?? json['received_quantity'],
+      ),
       sortOrder: parseInt(json['sortOrder'] ?? json['sort_order']),
     );
   }
@@ -56,6 +61,9 @@ class ContractorOrderModel {
     this.reviewedByUserId,
     this.reviewedAt,
     this.wasModified = false,
+    this.deliveryNote,
+    this.deliveredByUserId,
+    this.deliveredAt,
     this.createdAt,
     this.contractorName,
     this.contractorPhone,
@@ -63,6 +71,7 @@ class ContractorOrderModel {
     this.projectName,
     this.creatorName,
     this.reviewerName,
+    this.receiverName,
     this.items = const [],
   });
 
@@ -79,6 +88,9 @@ class ContractorOrderModel {
   final int? reviewedByUserId;
   final String? reviewedAt;
   final bool wasModified;
+  final String? deliveryNote;
+  final int? deliveredByUserId;
+  final String? deliveredAt;
   final String? createdAt;
   final String? contractorName;
   final String? contractorPhone;
@@ -86,10 +98,12 @@ class ContractorOrderModel {
   final String? projectName;
   final String? creatorName;
   final String? reviewerName;
+  final String? receiverName;
   final List<ContractorOrderItemModel> items;
 
   bool get isPending => status == 'pending';
   bool get isApproved => status == 'approved';
+  bool get isDelivered => status == 'delivered';
   bool get isRejected => status == 'rejected';
   bool get isCancelled => status == 'cancelled';
 
@@ -109,6 +123,8 @@ class ContractorOrderModel {
         return 'قيد المراجعة';
       case 'approved':
         return wasModified ? 'موافق عليها (معدّلة)' : 'موافق عليها';
+      case 'delivered':
+        return 'تم الاستلام في الموقع';
       case 'rejected':
         return 'مرفوضة';
       case 'cancelled':
@@ -123,6 +139,7 @@ class ContractorOrderModel {
     final projectMap = asJsonMap(json['project']);
     final creatorMap = asJsonMap(json['creator']);
     final reviewerMap = asJsonMap(json['reviewer']);
+    final receiverMap = asJsonMap(json['receiver']);
     final rawItems = asJsonList(json['items']);
 
     return ContractorOrderModel(
@@ -153,6 +170,15 @@ class ContractorOrderModel {
         json['wasModified'] ?? json['was_modified'],
         false,
       ),
+      deliveryNote: parseNullableString(
+        json['deliveryNote'] ?? json['delivery_note'],
+      ),
+      deliveredByUserId: parseNullableInt(
+        json['deliveredByUserId'] ?? json['delivered_by_user_id'],
+      ),
+      deliveredAt: parseNullableString(
+        json['deliveredAt'] ?? json['delivered_at'],
+      ),
       createdAt: parseNullableString(
         json['createdAt'] ?? json['created_at'],
       ),
@@ -167,6 +193,9 @@ class ContractorOrderModel {
       ),
       reviewerName: parseNullableString(
         reviewerMap?['fullName'] ?? reviewerMap?['full_name'],
+      ),
+      receiverName: parseNullableString(
+        receiverMap?['fullName'] ?? receiverMap?['full_name'],
       ),
       items: rawItems.map(ContractorOrderItemModel.fromJson).toList(),
     );

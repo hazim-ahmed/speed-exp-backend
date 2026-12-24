@@ -221,6 +221,9 @@ export function initModels(sequelize: Sequelize) {
   User.hasMany(ContractorOrder, { foreignKey: 'reviewed_by_user_id', as: 'reviewedOrders' });
   ContractorOrder.belongsTo(User, { foreignKey: 'reviewed_by_user_id', as: 'reviewer' });
 
+  User.hasMany(ContractorOrder, { foreignKey: 'delivered_by_user_id', as: 'deliveredOrders' });
+  ContractorOrder.belongsTo(User, { foreignKey: 'delivered_by_user_id', as: 'receiver' });
+
   ContractorOrder.hasMany(ContractorOrderItem, { foreignKey: 'order_id', as: 'items' });
   ContractorOrderItem.belongsTo(ContractorOrder, { foreignKey: 'order_id', as: 'order' });
 

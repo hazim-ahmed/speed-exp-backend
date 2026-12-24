@@ -33,6 +33,7 @@ const ORDER_INCLUDES = [
   { model: Project, as: 'project', attributes: ['id', 'cost_center_code', 'name'] },
   { model: User, as: 'creator', attributes: ['id', 'full_name', 'role'] },
   { model: User, as: 'reviewer', attributes: ['id', 'full_name', 'role'], required: false },
+  { model: User, as: 'receiver', attributes: ['id', 'full_name', 'role'], required: false },
   {
     model: ContractorOrderItem,
     as: 'items',
@@ -66,8 +67,9 @@ async function getContractorNotifyUserIds(
   return Array.from(new Set([createdByUserId, ...users.map((u) => u.id)]));
 }
 
-async function getProjectSupervisorUserIds(
+async function getProjectRoleUserIds(
   projectId: number,
+  role: 'supervisor' | 'guard',
   transaction: Transaction,
 ): Promise<number[]> {
   const links = await SupervisorProject.findAll({
@@ -76,16 +78,30 @@ async function getProjectSupervisorUserIds(
     transaction,
   });
   if (links.length === 0) return [];
-  const activeSupervisors = await User.findAll({
+  const activeUsers = await User.findAll({
     attributes: ['id'],
     where: {
       id: { [Op.in]: links.map((l) => l.supervisor_user_id) },
-      role: 'supervisor',
+      role,
       is_active: true,
     },
     transaction,
   });
-  return activeSupervisors.map((u) => u.id);
+  return activeUsers.map((u) => u.id);
+}
+
+async function getProjectSupervisorUserIds(
+  projectId: number,
+  transaction: Transaction,
+): Promise<number[]> {
+  return getProjectRoleUserIds(projectId, 'supervisor', transaction);
+}
+
+async function getProjectGuardUserIds(
+  projectId: number,
+  transaction: Transaction,
+): Promise<number[]> {
+  return getProjectRoleUserIds(projectId, 'guard', transaction);
 }
 
 export async function listMyContractorProjects(contractorId: number | null) {
@@ -133,7 +149,7 @@ export async function getOrderById(
   if (actor?.role === 'contractor' && order.contractor_id !== actor.contractorId) {
     throw AppError.forbidden('لا يمكنك الوصول إلى طلبية مقاول آخر');
   }
-  if (actor?.role === 'supervisor') {
+  if (actor?.role === 'supervisor' || actor?.role === 'guard') {
     await assertSupervisorProjectAccess({ id: actor.id, role: actor.role }, order.project_id, transaction);
   }
   return order;
@@ -148,7 +164,7 @@ export async function listOrders(
   if (actor.role === 'contractor') {
     if (!actor.contractorId) return [];
     where.contractor_id = actor.contractorId;
-  } else if (actor.role === 'supervisor') {
+  } else if (actor.role === 'supervisor' || actor.role === 'guard') {
     const assignedProjectIds = await getSupervisorProjectIds(actor.id);
     if (assignedProjectIds.length === 0) return [];
     if (filters.projectId) {
@@ -440,12 +456,131 @@ export async function approveOrder(
       transaction,
     );
 
+    const guardIds = await getProjectGuardUserIds(order.project_id, transaction);
+    if (guardIds.length > 0) {
+      await notifyUsers(
+        guardIds.filter((id) => id !== actor.id),
+        {
+          type: 'order_approved',
+          title: `طلبية معتمدة للاستلام ${order.order_no}`,
+          body: `طلبية للمقاول ${contractor?.name ?? ''} • مشروع ${project?.name ?? ''} جاهزة للاستلام في الموقع`,
+          entityType: 'order',
+          entityId: order.id,
+        },
+        transaction,
+      );
+    }
+
     await notifyRoles(
       ['admin', 'treasury'],
       {
         type: 'order_approved',
         title: `موافقة على طلبية المقاول ${contractor?.name ?? ''}`.trim(),
         body: `وافق ${reviewerName} على طلبية رقم ${order.order_no} للمقاول ${contractor?.name ?? ''}${modText} • مشروع ${project?.name ?? ''}`,
+        entityType: 'order',
+        entityId: order.id,
+      },
+      { excludeUserId: actor.id, transaction },
+    );
+
+    return getOrderById(order.id, transaction);
+  });
+}
+
+export async function deliverOrder(
+  orderId: number,
+  actor: OrderActor,
+  input: {
+    deliveryNote?: string | null;
+    items?: Array<{ id: number; receivedQuantity: string }>;
+  },
+) {
+  return sequelize.transaction(async (transaction) => {
+    const order = await ContractorOrder.findByPk(orderId, {
+      transaction,
+      lock: Transaction.LOCK.UPDATE,
+    });
+    if (!order) throw AppError.notFound('الطلبية غير موجودة');
+
+    if (actor.role === 'supervisor' || actor.role === 'guard') {
+      await assertSupervisorProjectAccess({ id: actor.id, role: actor.role }, order.project_id, transaction);
+    }
+    if (order.status !== 'approved') {
+      throw AppError.conflict(
+        ErrorCodes.CONFLICT,
+        'يمكن تأكيد استلام الطلبيات الموافق عليها فقط',
+      );
+    }
+
+    const items = await ContractorOrderItem.findAll({
+      where: { order_id: order.id },
+      transaction,
+      lock: Transaction.LOCK.UPDATE,
+    });
+    const receivedMap = new Map<number, string>(
+      (input.items ?? []).map((item) => [item.id, item.receivedQuantity]),
+    );
+
+    for (const item of items) {
+      item.received_quantity = receivedMap.get(item.id) ?? item.quantity;
+      await item.save({ transaction });
+    }
+
+    order.status = 'delivered';
+    order.delivery_note = input.deliveryNote?.trim() || null;
+    order.delivered_by_user_id = actor.id;
+    order.delivered_at = new Date();
+    await order.save({ transaction });
+
+    await AuditEvent.create(
+      {
+        entity_type: 'contractor_order',
+        entity_id: order.id,
+        action: 'delivered',
+        actor_user_id: actor.id,
+        metadata: { orderNo: order.order_no },
+      },
+      { transaction },
+    );
+
+    const [contractor, project, receiver, supervisorIds] = await Promise.all([
+      Contractor.findByPk(order.contractor_id, { attributes: ['id', 'name'], transaction }),
+      Project.findByPk(order.project_id, { attributes: ['id', 'name'], transaction }),
+      User.findByPk(actor.id, { attributes: ['id', 'full_name'], transaction }),
+      getProjectSupervisorUserIds(order.project_id, transaction),
+    ]);
+
+    const contractorUserIds = await getContractorNotifyUserIds(
+      order.contractor_id,
+      order.created_by_user_id,
+      transaction,
+    );
+    const receiverName = receiver?.full_name ?? 'حارس المشروع';
+    const notePart = order.delivery_note ? ` • ملاحظة: ${order.delivery_note}` : '';
+    const directTargets = Array.from(
+      new Set([...supervisorIds, ...contractorUserIds]),
+    ).filter((id) => id !== actor.id);
+
+    if (directTargets.length > 0) {
+      await notifyUsers(
+        directTargets,
+        {
+          type: 'order_delivered',
+          title: `تم استلام الطلبية ${order.order_no} في الموقع`,
+          body: `استلم ${receiverName} مواد طلبية المقاول ${contractor?.name ?? ''} لمشروع ${project?.name ?? ''}${notePart}`,
+          entityType: 'order',
+          entityId: order.id,
+        },
+        transaction,
+      );
+    }
+
+    await notifyRoles(
+      ['admin', 'treasury'],
+      {
+        type: 'order_delivered',
+        title: `استلام طلبية المقاول ${contractor?.name ?? ''}`.trim(),
+        body: `استلم ${receiverName} مواد الطلبية رقم ${order.order_no} للمقاول ${contractor?.name ?? ''} • مشروع ${project?.name ?? ''}${notePart}`,
         entityType: 'order',
         entityId: order.id,
       },

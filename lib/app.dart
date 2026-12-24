@@ -219,7 +219,8 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
         if (user?.isSupervisor == true && _isSupervisorBlockedPath(path)) {
           return '/vouchers';
         }
-        if (user?.isContractor == true && !_isContractorAllowedPath(path)) {
+        if ((user?.isContractor == true || user?.isGuard == true) &&
+            !_isContractorAllowedPath(path)) {
           return '/orders';
         }
         return null;
@@ -381,7 +382,9 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
     if (normalized == null || normalized.isEmpty) return;
 
     final isSupervisor = _authController.currentUser?.isSupervisor == true;
-    final isContractor = _authController.currentUser?.isContractor == true;
+    final isContractorOrGuard =
+        _authController.currentUser?.isContractor == true ||
+        _authController.currentUser?.isGuard == true;
     final String? destinationId = switch (normalized) {
       'voucher' || 'vouchers' => 'vouchers',
       'extract' || 'extracts' => 'extracts',
@@ -399,7 +402,7 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
     if (isSupervisor && _isSupervisorBlockedPath(targetPath)) {
       return;
     }
-    if (isContractor && !_isContractorAllowedPath(targetPath)) {
+    if (isContractorOrGuard && !_isContractorAllowedPath(targetPath)) {
       return;
     }
     _router.go(targetPath);
@@ -417,7 +420,7 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
   ];
 
   String _defaultLandingPath(UserModel? user) {
-    if (user?.isContractor == true) return '/orders';
+    if (user?.isContractor == true || user?.isGuard == true) return '/orders';
     if (user?.isSupervisor == true) return '/vouchers';
     if (user?.isBoardMember == true) return '/executive-overview';
     return '/journal';

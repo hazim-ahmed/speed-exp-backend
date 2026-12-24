@@ -7,7 +7,7 @@ import {
   Sequelize,
 } from 'sequelize';
 
-export type OrderStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
+export type OrderStatus = 'pending' | 'approved' | 'delivered' | 'rejected' | 'cancelled';
 
 export class ContractorOrder extends Model<
   InferAttributes<ContractorOrder>,
@@ -25,6 +25,9 @@ export class ContractorOrder extends Model<
   declare reject_reason: CreationOptional<string | null>;
   declare reviewed_by_user_id: CreationOptional<number | null>;
   declare reviewed_at: CreationOptional<Date | null>;
+  declare delivery_note: CreationOptional<string | null>;
+  declare delivered_by_user_id: CreationOptional<number | null>;
+  declare delivered_at: CreationOptional<Date | null>;
   declare was_modified: CreationOptional<boolean>;
   declare created_at: CreationOptional<Date>;
   declare updated_at: CreationOptional<Date>;
@@ -45,6 +48,9 @@ export function initContractorOrderModel(sequelize: Sequelize): typeof Contracto
       reject_reason: { type: DataTypes.TEXT, allowNull: true },
       reviewed_by_user_id: { type: DataTypes.INTEGER, allowNull: true },
       reviewed_at: { type: DataTypes.DATE, allowNull: true },
+      delivery_note: { type: DataTypes.TEXT, allowNull: true },
+      delivered_by_user_id: { type: DataTypes.INTEGER, allowNull: true },
+      delivered_at: { type: DataTypes.DATE, allowNull: true },
       was_modified: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
       created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
       updated_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

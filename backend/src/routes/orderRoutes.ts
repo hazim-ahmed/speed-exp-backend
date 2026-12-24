@@ -6,6 +6,7 @@ import { idParamSchema } from '../validators/common';
 import {
   approveOrderSchema,
   createOrderSchema,
+  deliverOrderSchema,
   listOrdersQuerySchema,
   rejectOrderSchema,
   updateOrderSchema,
@@ -22,14 +23,14 @@ router.get(
 
 router.get(
   '/',
-  requireRole('admin', 'treasury', 'supervisor', 'board_member', 'contractor'),
+  requireRole('admin', 'treasury', 'supervisor', 'board_member', 'contractor', 'guard'),
   validate({ query: listOrdersQuerySchema }),
   orderController.listOrders,
 );
 
 router.get(
   '/:id',
-  requireRole('admin', 'treasury', 'supervisor', 'board_member', 'contractor'),
+  requireRole('admin', 'treasury', 'supervisor', 'board_member', 'contractor', 'guard'),
   validate({ params: idParamSchema }),
   orderController.getOrder,
 );
@@ -60,6 +61,13 @@ router.post(
   requireRole('supervisor', 'admin', 'treasury'),
   validate({ params: idParamSchema, body: rejectOrderSchema }),
   orderController.rejectOrder,
+);
+
+router.post(
+  '/:id/deliver',
+  requireRole('guard', 'admin', 'treasury', 'supervisor'),
+  validate({ params: idParamSchema, body: deliverOrderSchema }),
+  orderController.deliverOrder,
 );
 
 router.post(

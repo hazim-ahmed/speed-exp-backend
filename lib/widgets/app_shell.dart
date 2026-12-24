@@ -66,7 +66,7 @@ class AppShell extends StatelessWidget {
 
   List<int> _visibleDestinationIndices() {
     final Set<String>? allowed;
-    if (currentUser.isContractor) {
+    if (currentUser.isContractor || currentUser.isGuard) {
       allowed = _contractorAllowedDestinationIds;
     } else if (currentUser.isSupervisor) {
       allowed = _supervisorAllowedDestinationIds;

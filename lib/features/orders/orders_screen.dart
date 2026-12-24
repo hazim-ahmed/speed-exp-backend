@@ -30,11 +30,14 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
   bool get _isContractor => widget.currentUser?.isContractor ?? false;
   bool get _isSupervisor => widget.currentUser?.isSupervisor ?? false;
+  bool get _isGuard => widget.currentUser?.isGuard ?? false;
   bool get _isAdminOrTreasury =>
       (widget.currentUser?.isAdmin ?? false) ||
       (widget.currentUser?.isTreasury ?? false);
   bool get _canCreateOrder => _isContractor || _isAdminOrTreasury;
   bool get _canReviewOrder => _isSupervisor || _isAdminOrTreasury;
+  bool get _canDeliverOrder =>
+      _isGuard || _isSupervisor || _isAdminOrTreasury;
 
   @override
   void initState() {
@@ -306,7 +309,26 @@ class _OrdersScreenState extends State<OrdersScreen> {
     }
   }
 
+  Future<void> _openDeliverDialog(ContractorOrderModel order) async {
+    final updated = await showDialog<ContractorOrderModel>(
+      context: context,
+      builder: (ctx) => _DeliverOrderDialog(
+        apiService: widget.apiService,
+        order: order,
+      ),
+    );
+    if (updated != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('تم تأكيد استلام مواد الطلبية ${updated.orderNo}'),
+        ),
+      );
+      await _loadOrders();
+    }
+  }
+
   Color _statusColor(ContractorOrderModel order) {
+    if (order.isDelivered) return AppTheme.infoColor;
     if (order.isApproved) return AppTheme.positiveColor;
     if (order.isRejected || order.isCancelled) return AppTheme.negativeColor;
     return AppTheme.warningColor;
@@ -342,7 +364,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
                     Text(
                       _isContractor
                           ? 'إرسال طلبات المواد والمستلزمات للمشاريع ومتابعة اعتماد المشرف'
-                          : 'استقبال طلبيات المقاولين ومراجعتها والموافقة عليها أو تعديلها أو رفضها',
+                          : _isGuard
+                              ? 'متابعة الطلبيات المعتمدة وتأكيد استلام المواد في الموقع'
+                              : 'استقبال طلبيات المقاولين ومراجعتها والموافقة عليها أو تعديلها أو رفضها',
                       style: const TextStyle(
                         fontSize: 13.5,
                         color: AppTheme.textSecondary,
@@ -378,6 +402,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   null: 'الكل',
                   'pending': 'قيد المراجعة',
                   'approved': 'موافق عليها',
+                  'delivered': 'تم الاستلام',
                   'rejected': 'مرفوضة',
                   'cancelled': 'ملغاة',
                 }.entries)
@@ -598,24 +623,41 @@ class _OrdersScreenState extends State<OrdersScreen> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: AppTheme.borderColor),
-                          ),
-                          child: Text(
-                            '${order.items[i].quantity} ${order.items[i].unit}',
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppTheme.primaryColor,
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: AppTheme.borderColor),
+                              ),
+                              child: Text(
+                                '${order.items[i].quantity} ${order.items[i].unit}',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.primaryColor,
+                                ),
+                              ),
                             ),
-                          ),
+                            if (order.items[i].receivedQuantity != null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  'المستلم: ${order.items[i].receivedQuantity} ${order.items[i].unit}',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppTheme.infoColor,
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ],
                     ),
@@ -654,6 +696,60 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
                   color: AppTheme.negativeColor,
+                ),
+              ),
+            ],
+            if (order.isDelivered) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: AppTheme.infoColor.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: AppTheme.infoColor.withValues(alpha: 0.3),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'تم الاستلام في الموقع${order.receiverName != null ? ' بواسطة: ${order.receiverName}' : ''}',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.infoColor,
+                      ),
+                    ),
+                    if (order.deliveryNote != null &&
+                        order.deliveryNote!.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'ملاحظة الاستلام: ${order.deliveryNote}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+            if (order.isApproved && _canDeliverOrder) ...[
+              const SizedBox(height: 12),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: FilledButton.icon(
+                  onPressed: () => _openDeliverDialog(order),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppTheme.infoColor,
+                  ),
+                  icon: const Icon(Icons.inventory_rounded, size: 18),
+                  label: const Text('تأكيد استلام المواد'),
                 ),
               ),
             ],
@@ -1349,6 +1445,199 @@ class _ItemEditorCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _DeliverOrderDialog extends StatefulWidget {
+  const _DeliverOrderDialog({
+    required this.apiService,
+    required this.order,
+  });
+
+  final ApiService apiService;
+  final ContractorOrderModel order;
+
+  @override
+  State<_DeliverOrderDialog> createState() => _DeliverOrderDialogState();
+}
+
+class _DeliverOrderDialogState extends State<_DeliverOrderDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _noteCtrl = TextEditingController();
+  late final List<TextEditingController> _qtyCtrls;
+  bool _submitting = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _qtyCtrls = widget.order.items
+        .map((item) => TextEditingController(text: item.quantity))
+        .toList();
+  }
+
+  @override
+  void dispose() {
+    _noteCtrl.dispose();
+    for (final c in _qtyCtrls) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      final itemsPayload = <Map<String, dynamic>>[];
+      for (var i = 0; i < widget.order.items.length; i++) {
+        itemsPayload.add({
+          'id': widget.order.items[i].id,
+          'receivedQuantity': _qtyCtrls[i].text.trim(),
+        });
+      }
+      final updated = await widget.apiService.deliverOrder(
+        widget.order.id,
+        deliveryNote: _noteCtrl.text.trim(),
+        items: itemsPayload,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(updated);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.message;
+        _submitting = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'تعذر تأكيد استلام المواد. يرجى المحاولة لاحقًا.';
+        _submitting = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('تأكيد استلام مواد ${widget.order.orderNo}'),
+      content: SizedBox(
+        width: 480,
+        child: Form(
+          key: _formKey,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'المشروع: ${widget.order.projectDisplayName}',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                for (var i = 0; i < widget.order.items.length; i++) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                widget.order.items[i].itemName,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                'المطلوب: ${widget.order.items[i].quantity} ${widget.order.items[i].unit}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppTheme.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextFormField(
+                            controller: _qtyCtrls[i],
+                            enabled: !_submitting,
+                            textDirection: TextDirection.ltr,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: InputDecoration(
+                              labelText: 'الكمية المستلمة',
+                              suffixText: widget.order.items[i].unit,
+                            ),
+                            validator: (v) {
+                              final parsed = double.tryParse((v ?? '').trim());
+                              if (parsed == null || parsed < 0) {
+                                return 'غير صالحة';
+                              }
+                              return null;
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 6),
+                TextFormField(
+                  controller: _noteCtrl,
+                  enabled: !_submitting,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'ملاحظة الاستلام (اختياري)',
+                    hintText: 'مثال: تم الاستلام بالكامل أو يوجد نقص في صنف...',
+                  ),
+                ),
+                if (_error != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    _error!,
+                    style: const TextStyle(
+                      color: AppTheme.negativeColor,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+          child: const Text('إلغاء'),
+        ),
+        FilledButton.icon(
+          onPressed: _submitting ? null : _submit,
+          icon: _submitting
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.check_rounded, size: 18),
+          label: const Text('تأكيد الاستلام'),
+        ),
+      ],
     );
   }
 }

@@ -24,7 +24,7 @@ export async function assertSupervisorProjectAccess(
   projectId: number | null | undefined,
   transaction?: Transaction,
 ): Promise<void> {
-  if (!actor || actor.role !== 'supervisor' || projectId == null) {
+  if (!actor || (actor.role !== 'supervisor' && actor.role !== 'guard') || projectId == null) {
     return;
   }
   const assignment = await SupervisorProject.findOne({

@@ -50,6 +50,15 @@ export async function rejectOrder(req: Request, res: Response): Promise<void> {
   res.json({ success: true, data: order });
 }
 
+export async function deliverOrder(req: Request, res: Response): Promise<void> {
+  const order = await orderService.deliverOrder(
+    Number(req.params.id),
+    actorFromReq(req),
+    req.body,
+  );
+  res.json({ success: true, data: order });
+}
+
 export async function cancelOrder(req: Request, res: Response): Promise<void> {
   const order = await orderService.cancelOrder(Number(req.params.id), actorFromReq(req));
   res.json({ success: true, data: order });

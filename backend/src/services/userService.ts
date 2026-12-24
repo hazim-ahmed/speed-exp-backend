@@ -359,7 +359,10 @@ export async function createUser(input: CreateUserInput): Promise<UserDto> {
       );
     }
 
-    if (input.role === 'supervisor' && input.assignedProjectIds !== undefined) {
+    if (
+      (input.role === 'supervisor' || input.role === 'guard') &&
+      input.assignedProjectIds !== undefined
+    ) {
       await syncSupervisorProjects(user.id, input.assignedProjectIds, transaction);
     }
 
@@ -421,7 +424,7 @@ export async function updateUser(userId: number, input: UpdateUserInput): Promis
 
     await user.save({ transaction });
 
-    if (user.role !== 'supervisor') {
+    if (user.role !== 'supervisor' && user.role !== 'guard') {
       await SupervisorProject.destroy({
         where: { supervisor_user_id: user.id },
         transaction,
