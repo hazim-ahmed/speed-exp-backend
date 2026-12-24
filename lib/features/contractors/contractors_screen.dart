@@ -478,9 +478,9 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
                     ),
                   ],
                 ),
-          child: Wrap(
-            spacing: 12,
-            runSpacing: 12,
+          child: ResponsiveKpiGrid(
+            spacing: 10,
+            minColumnWidth: 195,
             children: [
               _KpiTile(
                 label: 'إجمالي الاتفاقات الحالية',
@@ -691,9 +691,10 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
           const SizedBox(height: 12),
           const Divider(),
           const SizedBox(height: 10),
-          Wrap(
-            spacing: 16,
-            runSpacing: 10,
+          ResponsiveKpiGrid(
+            spacing: 10,
+            minColumnWidth: 150,
+            maxColumns: 5,
             children: [
               if (!acc.isOpenAgreement) ...[
                 _MiniMetric(
@@ -760,7 +761,6 @@ class _KpiTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 195,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: AppTheme.surfaceBg,
@@ -772,6 +772,8 @@ class _KpiTile extends StatelessWidget {
         children: [
           Text(
             label,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               fontSize: 12,
               color: AppTheme.textSecondary,
@@ -807,28 +809,27 @@ class _MiniMetric extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 145,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 11.5,
-              color: AppTheme.textSecondary,
-            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 11.5,
+            color: AppTheme.textSecondary,
           ),
-          const SizedBox(height: 2),
-          MoneyText(
-            amount,
-            color: color,
-            colorBySign: colorBySign,
-            fontSize: 13.5,
-            fontWeight: FontWeight.w700,
-          ),
-        ],
-      ),
+        ),
+        const SizedBox(height: 2),
+        MoneyText(
+          amount,
+          color: color,
+          colorBySign: colorBySign,
+          fontSize: 13.5,
+          fontWeight: FontWeight.w700,
+        ),
+      ],
     );
   }
 }

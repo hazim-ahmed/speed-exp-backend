@@ -385,9 +385,9 @@ class _BanksScreenState extends State<BanksScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
+                  ResponsiveKpiGrid(
+                    spacing: 10,
+                    minColumnWidth: 205,
                     children: [
                       _BankKpiCard(
                         label: 'الرصيد الافتتاحي للفترة',
@@ -726,7 +726,6 @@ class _BankKpiCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 215,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppTheme.surfaceBg,
