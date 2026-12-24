@@ -78,3 +78,17 @@ export async function printCashVoucherPdf(req: Request, res: Response): Promise<
   res.setHeader('Content-Disposition', `inline; filename="voucher-${voucherNo}.pdf"`);
   res.send(pdfBuffer);
 }
+
+export async function printCashVoucherHtml(req: Request, res: Response): Promise<void> {
+  const voucherId = Number(req.params.id);
+  await voucherService.getVoucherById(voucherId, undefined, {
+    id: req.user!.id,
+    role: req.user!.role,
+  });
+  const { html } = await pdfService.renderCashVoucherHtml(
+    voucherId,
+    req.user!.id,
+  );
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(html);
+}

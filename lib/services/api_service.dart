@@ -911,4 +911,22 @@ class ApiService {
     final file = await client.downloadBytes('/extracts/$extractId/html');
     return utf8.decode(file.bytes);
   }
+
+  Future<String> downloadCashVoucherHtml(int voucherId) async {
+    final file = await client.downloadBytes('/vouchers/$voucherId/html');
+    return utf8.decode(file.bytes);
+  }
+
+  Future<String> downloadContractorAccountHtml(
+    int accountId, {
+    String? asOfDate,
+  }) async {
+    final file = await client.downloadBytes(
+      '/contractor-accounts/$accountId/html',
+      queryParameters: {
+        if (asOfDate != null && asOfDate.trim().isNotEmpty) 'asOfDate': asOfDate.trim(),
+      },
+    );
+    return utf8.decode(file.bytes);
+  }
 }

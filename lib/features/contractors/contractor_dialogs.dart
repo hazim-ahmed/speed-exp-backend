@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/core.dart';
@@ -880,6 +881,17 @@ class _ContractorAccountStatementDialogState
       _error = null;
     });
     try {
+      if (kIsWeb) {
+        final html = await widget.apiService.downloadContractorAccountHtml(
+          _statement.accountId,
+          asOfDate: _asOfDate,
+        );
+        final printed = await WebFileHelper.printHtml(
+          html,
+          title: 'كشف حساب ${_statement.contractorName}',
+        );
+        if (printed) return;
+      }
       final file = await widget.apiService.downloadContractorAccountPdf(
         _statement.accountId,
         asOfDate: _asOfDate,

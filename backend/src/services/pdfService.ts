@@ -463,6 +463,54 @@ async function renderHtmlToPdf(html: string, pdfOptions: PDFOptions): Promise<Bu
   return resultPromise;
 }
 
+export async function renderCashVoucherHtml(
+  voucherId: number,
+  actorUserId: number,
+): Promise<{ html: string; voucherNo: string }> {
+  const voucher = await Voucher.findByPk(voucherId, {
+    include: [
+      {
+        model: VoucherLine,
+        as: 'lines',
+        include: [{ model: Project, as: 'project' }],
+      },
+      { model: User, as: 'creator', attributes: ['id', 'full_name'] },
+      { model: User, as: 'confirmer', attributes: ['id', 'full_name'] },
+    ],
+  });
+
+  if (!voucher) {
+    throw AppError.notFound('السند غير موجود');
+  }
+
+  if (voucher.status !== 'confirmed' || !voucher.voucher_no) {
+    throw AppError.conflict(
+      ErrorCodes.VOUCHER_NOT_CONFIRMED,
+      'لا يمكن طباعة السند قبل تأكيده ومنحه رقمًا رسميًا',
+    );
+  }
+
+  if (voucher.payment_method !== 'cash') {
+    throw AppError.badRequest(
+      ErrorCodes.VOUCHER_NOT_PRINTABLE,
+      'الطباعة متاحة للسندات النقدية المؤكدة فقط',
+    );
+  }
+
+  await AuditEvent.create({
+    entity_type: 'voucher',
+    entity_id: voucher.id,
+    action: 'voucher_printed_html',
+    actor_user_id: actorUserId,
+    metadata: { voucherNo: voucher.voucher_no },
+  });
+
+  return {
+    html: buildCashVoucherHtml(voucher),
+    voucherNo: voucher.voucher_no,
+  };
+}
+
 export async function renderCashVoucherPdf(
   voucherId: number,
   actorUserId: number,
@@ -675,6 +723,57 @@ export function buildContractorStatementHtml(
   <div class="footer">${escapeHtml(config.companyName)} — كشف حساب صادر آليًا</div>
 </body>
 </html>`;
+}
+
+export async function renderContractorStatementHtml(
+  accountId: number,
+  asOfDate?: string,
+): Promise<{ html: string; filename: string }> {
+  const statement = await computeContractorAccountStatement(accountId, { asOfDate });
+
+  const adjWhere: Record<string, unknown> = { account_id: accountId };
+  if (asOfDate) {
+    adjWhere.effective_date = { [Op.lte]: asOfDate };
+  }
+  const adjustments = await ContractorAccountAdjustment.findAll({
+    where: adjWhere,
+    order: [['effective_date', 'ASC'], ['id', 'ASC']],
+  });
+
+  const voucherWhere: Record<string, unknown> = { status: 'confirmed' };
+  if (asOfDate) {
+    voucherWhere.voucher_date = { [Op.lte]: asOfDate };
+  }
+  const lines = await VoucherLine.findAll({
+    where: { contractor_account_id: accountId },
+    include: [
+      {
+        model: Voucher,
+        as: 'voucher',
+        where: voucherWhere,
+        required: true,
+        include: [{ model: Cheque, as: 'cheque', required: false }],
+      },
+    ],
+    order: [[{ model: Voucher, as: 'voucher' }, 'voucher_date', 'ASC'], ['id', 'ASC']],
+  });
+
+  const paymentLines = lines.map((line) => {
+    const v = (line as VoucherLine & { voucher: Voucher }).voucher;
+    return {
+      voucherNo: v.voucher_no ?? `#${v.id}`,
+      voucherDate: v.voucher_date,
+      direction: v.direction,
+      paymentMethod: v.payment_method,
+      description: line.description ?? v.description ?? '',
+      amount: line.amount,
+    };
+  });
+
+  return {
+    html: buildContractorStatementHtml(statement, adjustments, paymentLines, asOfDate),
+    filename: `contractor-account-${accountId}.html`,
+  };
 }
 
 export async function renderContractorStatementPdf(

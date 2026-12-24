@@ -30,6 +30,12 @@ router.get(
   validate({ params: idParamSchema, query: contractorStatementQuerySchema }),
   contractorController.printContractorAccountPdf,
 );
+router.get(
+  '/:id/html',
+  requireRole('admin', 'treasury', 'board_member', 'supervisor'),
+  validate({ params: idParamSchema, query: contractorStatementQuerySchema }),
+  contractorController.printContractorAccountHtml,
+);
 router.post(
   '/:id/adjustments',
   requireRole('admin', 'treasury'),

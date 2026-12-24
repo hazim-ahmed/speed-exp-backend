@@ -63,5 +63,11 @@ router.get(
   validate({ params: idParamSchema }),
   voucherController.printCashVoucherPdf,
 );
+router.get(
+  '/:id/html',
+  requireRole('admin', 'treasury', 'board_member', 'supervisor'),
+  validate({ params: idParamSchema }),
+  voucherController.printCashVoucherHtml,
+);
 
 export default router;

@@ -57,6 +57,21 @@ export async function printContractorAccountPdf(req: Request, res: Response): Pr
   res.send(pdfBuffer);
 }
 
+export async function printContractorAccountHtml(req: Request, res: Response): Promise<void> {
+  const asOfDate = typeof req.query.asOfDate === 'string' ? req.query.asOfDate : undefined;
+  const statement = await contractorService.computeContractorAccountStatement(
+    Number(req.params.id),
+    { asOfDate },
+  );
+  await assertSupervisorProjectAccess(req.user, statement.projectId);
+  const { html } = await pdfService.renderContractorStatementHtml(
+    Number(req.params.id),
+    asOfDate,
+  );
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(html);
+}
+
 export async function addContractorAccountAdjustment(req: Request, res: Response): Promise<void> {
   const result = await contractorService.addContractorAccountAdjustment(
     Number(req.params.id),

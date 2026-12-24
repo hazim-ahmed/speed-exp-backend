@@ -124,14 +124,17 @@ export async function uploadAttachment(input: {
     });
   }
 
-  await fs.mkdir(config.storage.dir, { recursive: true });
   const storageKey = `${crypto.randomUUID()}${ext}`;
+  const isVercel = process.env.VERCEL === '1';
   const targetPath = path.join(config.storage.dir, storageKey);
 
-  await fs.writeFile(targetPath, input.file.buffer);
+  if (!isVercel) {
+    await fs.mkdir(config.storage.dir, { recursive: true });
+    await fs.writeFile(targetPath, input.file.buffer);
+  }
 
   try {
-    return await Attachment.create({
+    const created = await Attachment.create({
       voucher_id: input.voucherId ?? null,
       cheque_event_id: input.chequeEventId ?? null,
       extract_id: input.extractId ?? null,
@@ -140,11 +143,15 @@ export async function uploadAttachment(input: {
       storage_key: storageKey,
       mime_type: input.file.mimetype,
       size_bytes: input.file.size,
+      file_data: input.file.buffer,
       uploaded_by: input.uploadedBy,
     });
+    created.setDataValue('file_data', null);
+    return created;
   } catch (err) {
-    // Compensate for disk write if metadata persistence fails so no orphan file remains.
-    await fs.unlink(targetPath).catch(() => {});
+    if (!isVercel) {
+      await fs.unlink(targetPath).catch(() => {});
+    }
     throw err;
   }
 }
@@ -152,14 +159,20 @@ export async function uploadAttachment(input: {
 export async function getAttachmentForDownload(
   attachmentId: number,
   actor?: { id: number; role?: string },
-) {
-  const attachment = await Attachment.findByPk(attachmentId);
+): Promise<{ attachment: Attachment; filePath?: string; buffer?: Buffer }> {
+  const attachment = await Attachment.findByPk(attachmentId, {
+    attributes: { include: ['file_data'] },
+  });
   if (!attachment) {
     throw AppError.notFound('المرفق غير موجود');
   }
 
   if (attachment.extract_id && actor?.role === 'supervisor') {
     await assertExtractAttachmentAccess(attachment.extract_id, actor);
+  }
+
+  if (attachment.file_data && attachment.file_data.length > 0) {
+    return { attachment, buffer: Buffer.from(attachment.file_data) };
   }
 
   const resolvedDir = path.resolve(config.storage.dir);

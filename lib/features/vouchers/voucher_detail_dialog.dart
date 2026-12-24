@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/core.dart';
@@ -267,6 +268,18 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
     });
 
     try {
+      if (kIsWeb && (mode == 'print' || mode == 'preview')) {
+        final html = await widget.apiService.downloadCashVoucherHtml(v.id);
+        final printed = await WebFileHelper.printHtml(
+          html,
+          title: 'سند ${v.voucherNo ?? v.id}',
+        );
+        if (printed) {
+          if (!mounted) return;
+          setState(() => _isPdfBusy = false);
+          return;
+        }
+      }
       final downloaded = await widget.apiService.downloadCashVoucherPdf(v.id);
       final safeName = '${v.voucherNo ?? 'voucher-${v.id}'}.pdf';
       if (mode == 'preview') {

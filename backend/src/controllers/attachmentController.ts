@@ -25,7 +25,7 @@ export async function uploadAttachment(req: Request, res: Response): Promise<voi
 }
 
 export async function downloadAttachment(req: Request, res: Response): Promise<void> {
-  const { attachment, filePath } = await attachmentService.getAttachmentForDownload(
+  const { attachment, filePath, buffer } = await attachmentService.getAttachmentForDownload(
     Number(req.params.id),
     { id: req.user!.id, role: req.user!.role },
   );
@@ -36,6 +36,15 @@ export async function downloadAttachment(req: Request, res: Response): Promise<v
     'Content-Disposition',
     `attachment; filename*=UTF-8''${encodeURIComponent(attachment.original_name)}`,
   );
+
+  if (buffer) {
+    res.send(buffer);
+    return;
+  }
+
+  if (!filePath) {
+    throw AppError.notFound('ملف المرفق غير موجود في المخزن الخاص');
+  }
 
   await new Promise<void>((resolve, reject) => {
     res.sendFile(filePath, { dotfiles: 'allow' }, (err) => {
