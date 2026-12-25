@@ -1,32 +1,42 @@
 import { App, cert, getApps, initializeApp, ServiceAccount } from 'firebase-admin/app';
 import { getMessaging, Messaging } from 'firebase-admin/messaging';
-import webpush from 'web-push';
 import { Op } from 'sequelize';
 import { config } from '../config/env';
 import { logger } from '../config/logger';
 import { DeviceToken, WebPushSubscription } from '../models';
 import type { NotificationPayload } from './notificationService';
 
+type WebPushModule = typeof import('web-push');
+const loadWebPushEsm = new Function('return import("web-push")') as () => Promise<
+  WebPushModule & { default?: WebPushModule }
+>;
+
 let firebaseApp: App | null = null;
 let firebaseInitAttempted = false;
 let vapidConfigured = false;
+let cachedWebPush: WebPushModule | null = null;
 
-function ensureVapidConfigured(): boolean {
-  if (vapidConfigured) return true;
+async function getWebPushClient(): Promise<WebPushModule | null> {
   if (!config.vapid.publicKey || !config.vapid.privateKey) {
-    return false;
+    return null;
   }
   try {
-    webpush.setVapidDetails(
-      config.vapid.subject,
-      config.vapid.publicKey,
-      config.vapid.privateKey,
-    );
-    vapidConfigured = true;
-    return true;
+    if (!cachedWebPush) {
+      const mod = await loadWebPushEsm();
+      cachedWebPush = mod.default ?? mod;
+    }
+    if (!vapidConfigured) {
+      cachedWebPush.setVapidDetails(
+        config.vapid.subject,
+        config.vapid.publicKey,
+        config.vapid.privateKey,
+      );
+      vapidConfigured = true;
+    }
+    return cachedWebPush;
   } catch (err) {
-    logger.error({ err }, 'Failed to configure Web Push VAPID');
-    return false;
+    logger.error({ err }, 'Failed to initialize Web Push VAPID');
+    return null;
   }
 }
 
@@ -76,7 +86,8 @@ async function sendWebPushToUsers(
   userIds: number[],
   payload: NotificationPayload,
 ): Promise<void> {
-  if (!ensureVapidConfigured()) return;
+  const webpush = await getWebPushClient();
+  if (!webpush) return;
 
   try {
     const subs = await WebPushSubscription.findAll({
