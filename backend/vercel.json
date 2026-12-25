@@ -12,6 +12,10 @@
     {
       "path": "/api/v1/backups/cron",
       "schedule": "0 2 * * *"
+    },
+    {
+      "path": "/api/v1/alerts/cron",
+      "schedule": "0 6 * * *"
     }
   ]
 }

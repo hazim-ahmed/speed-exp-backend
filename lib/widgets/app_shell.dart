@@ -95,6 +95,7 @@ class AppShell extends StatelessWidget {
     'cheques': 'المتابعة والتحصيل',
     'project_pnl': 'الأرباح والخسائر',
     'executive_overview': 'ملخص الصندوق والمشرفين',
+    'audit_log': 'تتبع العمليات والمراجعة',
     'settings': 'الحساب وكلمة المرور',
   };
 

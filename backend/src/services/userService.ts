@@ -4,7 +4,16 @@ import { sequelize } from '../config/database';
 import { redisCache } from '../config/redis';
 import { AppError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/errorCodes';
-import { CashCustody, CashMovement, Contractor, Project, SupervisorProject, User } from '../models';
+import {
+  CashCustody,
+  CashMovement,
+  Contractor,
+  DeviceToken,
+  Project,
+  SupervisorProject,
+  User,
+  WebPushSubscription,
+} from '../models';
 import { UserRole } from '../models/User';
 import { notifyUsers } from './notificationService';
 
@@ -58,6 +67,9 @@ export interface UserDto {
     costCenterCode: string;
     name: string;
   }>;
+  pushEnabled: boolean;
+  fcmTokenCount: number;
+  webPushCount: number;
 }
 
 type HydratedUser = User & {
@@ -76,12 +88,17 @@ const USER_INCLUDES = [
   },
 ];
 
-function toUserDto(user: HydratedUser): UserDto {
+function toUserDto(
+  user: HydratedUser,
+  pushStats?: { fcm: number; web: number },
+): UserDto {
   const projects = (user.assignedProjects ?? []).map((p) => ({
     id: p.id,
     costCenterCode: p.cost_center_code,
     name: p.name,
   }));
+  const fcmTokenCount = pushStats?.fcm ?? 0;
+  const webPushCount = pushStats?.web ?? 0;
   return {
     id: user.id,
     fullName: user.full_name,
@@ -102,6 +119,9 @@ function toUserDto(user: HydratedUser): UserDto {
       : null,
     assignedProjectIds: projects.map((p) => p.id),
     assignedProjects: projects,
+    pushEnabled: fcmTokenCount > 0 || webPushCount > 0,
+    fcmTokenCount,
+    webPushCount,
   };
 }
 
@@ -267,7 +287,32 @@ export async function listUsers(filters?: {
     order: [['id', 'ASC']],
   });
 
-  return users.map((u) => toUserDto(u as HydratedUser));
+  const userIds = users.map((u) => u.id);
+  const statsMap = new Map<number, { fcm: number; web: number }>();
+  if (userIds.length > 0) {
+    const [fcmRows, webRows] = await Promise.all([
+      DeviceToken.findAll({
+        attributes: ['user_id'],
+        where: { user_id: { [Op.in]: userIds } },
+      }),
+      WebPushSubscription.findAll({
+        attributes: ['user_id'],
+        where: { user_id: { [Op.in]: userIds } },
+      }),
+    ]);
+    for (const row of fcmRows) {
+      const cur = statsMap.get(row.user_id) ?? { fcm: 0, web: 0 };
+      cur.fcm += 1;
+      statsMap.set(row.user_id, cur);
+    }
+    for (const row of webRows) {
+      const cur = statsMap.get(row.user_id) ?? { fcm: 0, web: 0 };
+      cur.web += 1;
+      statsMap.set(row.user_id, cur);
+    }
+  }
+
+  return users.map((u) => toUserDto(u as HydratedUser, statsMap.get(u.id)));
 }
 
 export async function createUser(input: CreateUserInput): Promise<UserDto> {

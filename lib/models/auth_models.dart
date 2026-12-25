@@ -132,6 +132,9 @@ class UserProfileModel {
     this.canCreateSupervisors = false,
     this.assignedProjectIds = const [],
     this.assignedProjects = const [],
+    this.pushEnabled = false,
+    this.fcmTokenCount = 0,
+    this.webPushCount = 0,
     this.createdAt,
     this.cashCustody,
   });
@@ -146,6 +149,9 @@ class UserProfileModel {
   final bool canCreateSupervisors;
   final List<int> assignedProjectIds;
   final List<AssignedProjectSummary> assignedProjects;
+  final bool pushEnabled;
+  final int fcmTokenCount;
+  final int webPushCount;
   final String? createdAt;
   final CashCustodyModel? cashCustody;
 
@@ -184,6 +190,9 @@ class UserProfileModel {
       ),
       assignedProjectIds: parsedIds,
       assignedProjects: parsedProjects,
+      pushEnabled: parseBool(json['pushEnabled'], false),
+      fcmTokenCount: parseInt(json['fcmTokenCount'], 0),
+      webPushCount: parseInt(json['webPushCount'], 0),
       createdAt: parseNullableString(json['created_at'] ?? json['createdAt']),
       cashCustody:
           custodyMap != null ? CashCustodyModel.fromJson(custodyMap) : null,

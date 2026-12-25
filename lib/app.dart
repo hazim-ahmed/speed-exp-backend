@@ -9,6 +9,7 @@ import 'core/api_client.dart';
 import 'core/auth_controller.dart';
 import 'core/config.dart';
 import 'core/theme.dart';
+import 'features/audit/audit_log_screen.dart';
 import 'features/auth/login_screen.dart';
 import 'features/banks/banks_screen.dart';
 import 'features/cheques/cheques_screen.dart';
@@ -84,6 +85,7 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
       '/cheques',
       '/reports',
       '/executive-overview',
+      '/audit-log',
       '/settings',
     ];
 
@@ -188,6 +190,13 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
         icon: Icons.insights_outlined,
         selectedIcon: Icons.insights_rounded,
         builder: (_) => ExecutiveOverviewScreen(apiService: _apiService),
+      ),
+      AppDestination(
+        id: 'audit_log',
+        label: 'سجل الرقابة',
+        icon: Icons.history_edu_outlined,
+        selectedIcon: Icons.history_edu_rounded,
+        builder: (_) => AuditLogScreen(apiService: _apiService),
       ),
       AppDestination(
         id: 'settings',
@@ -415,6 +424,7 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
     '/cheques',
     '/reports',
     '/executive-overview',
+    '/audit-log',
     '/projects',
     '/contractors',
   ];

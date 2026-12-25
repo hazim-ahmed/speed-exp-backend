@@ -112,6 +112,7 @@ class ApiService {
     bool? isActive,
     bool? canCreateSupervisors,
     List<int>? assignedProjectIds,
+    String? password,
   }) async {
     final res = await client.patch(
       '/users/$userId',
@@ -125,6 +126,7 @@ class ApiService {
         'isActive': ?isActive,
         'canCreateSupervisors': ?canCreateSupervisors,
         'assignedProjectIds': ?assignedProjectIds,
+        if (password != null && password.isNotEmpty) 'password': password,
       },
     );
     return UserProfileModel.fromJson(asJsonMap(res['data']) ?? const {});
@@ -1028,5 +1030,47 @@ class ApiService {
 
   Future<DownloadedFile> downloadBackup(int backupId) {
     return client.downloadBytes('/backups/$backupId/download');
+  }
+
+  // ===========================================================================
+  // Audit Log & Scheduled Alerts
+  // ===========================================================================
+
+  Future<({List<AuditEventModel> items, int total, int page, int totalPages})>
+      listAuditEvents({
+    String? entityType,
+    String? q,
+    int page = 1,
+    int limit = 30,
+  }) async {
+    final res = await client.get(
+      '/audit-events',
+      queryParameters: {
+        if (entityType != null && entityType.isNotEmpty)
+          'entityType': entityType,
+        if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
+        'page': page,
+        'limit': limit,
+      },
+    );
+    final items = asJsonList(res['data']).map(AuditEventModel.fromJson).toList();
+    final meta = asJsonMap(res['meta']) ?? const {};
+    return (
+      items: items,
+      total: parseInt(meta['total'], items.length),
+      page: parseInt(meta['page'], page),
+      totalPages: parseInt(meta['totalPages'], 1),
+    );
+  }
+
+  Future<({int chequesAlerted, int ordersAlerted, int extractsAlerted})>
+      runDueAlerts() async {
+    final res = await client.post('/alerts/run');
+    final data = asJsonMap(res['data']) ?? const {};
+    return (
+      chequesAlerted: parseInt(data['chequesAlerted'], 0),
+      ordersAlerted: parseInt(data['ordersAlerted'], 0),
+      extractsAlerted: parseInt(data['extractsAlerted'], 0),
+    );
   }
 }

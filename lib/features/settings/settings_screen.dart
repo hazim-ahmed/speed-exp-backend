@@ -63,6 +63,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   bool _loadingBackups = false;
   bool _runningBackup = false;
+  bool _runningAlerts = false;
   List<Map<String, dynamic>> _backups = const [];
   bool _backupsLoadedOnce = false;
   bool _switchingAccount = false;
@@ -293,6 +294,224 @@ class _SettingsScreenState extends State<SettingsScreen> {
       );
     } finally {
       if (mounted) setState(() => _runningBackup = false);
+    }
+  }
+
+  Future<void> _runDueAlertsNow() async {
+    if (_runningAlerts) return;
+    setState(() => _runningAlerts = true);
+    try {
+      final res = await widget.apiService.runDueAlerts();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'تم فحص التنبيهات: ${res.chequesAlerted} شيك، ${res.ordersAlerted} طلبية، ${res.extractsAlerted} مستخلص.',
+          ),
+        ),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر تشغيل فحص التنبيهات.')),
+      );
+    } finally {
+      if (mounted) setState(() => _runningAlerts = false);
+    }
+  }
+
+  Future<void> _openEditUserDialog(UserProfileModel target) async {
+    final formKey = GlobalKey<FormState>();
+    final nameCtrl = TextEditingController(text: target.fullName);
+    final passCtrl = TextEditingController();
+    String selectedRole = target.role;
+    bool obscure = true;
+    bool saving = false;
+    String? dialogError;
+
+    final updated = await showDialog<UserProfileModel>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('تعديل المستخدم: ${target.fullName}'),
+          content: SizedBox(
+            width: 440,
+            child: Form(
+              key: formKey,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (dialogError != null) ...[
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Theme.of(ctx).colorScheme.errorContainer,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          dialogError!,
+                          style: TextStyle(
+                            color: Theme.of(ctx).colorScheme.onErrorContainer,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    TextFormField(
+                      controller: nameCtrl,
+                      enabled: !saving,
+                      decoration: const InputDecoration(
+                        labelText: 'الاسم الكامل *',
+                        prefixIcon: Icon(Icons.badge_outlined),
+                      ),
+                      validator: (v) => (v == null || v.trim().isEmpty)
+                          ? 'الاسم الكامل مطلوب'
+                          : null,
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedRole,
+                      decoration: const InputDecoration(
+                        labelText: 'الدور والصلاحية',
+                        prefixIcon: Icon(Icons.admin_panel_settings_outlined),
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'admin',
+                          child: Text('المحاسب العام (admin)'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'treasury',
+                          child: Text('الصندوق (treasury)'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'supervisor',
+                          child: Text('مشرف مشاريع (supervisor)'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'board_member',
+                          child: Text('عضو مجلس إدارة (board_member)'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'contractor',
+                          child: Text('مقاول (contractor)'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'guard',
+                          child: Text('حارس مشروع (guard)'),
+                        ),
+                      ],
+                      onChanged: saving
+                          ? null
+                          : (v) {
+                              if (v != null) {
+                                setDialogState(() => selectedRole = v);
+                              }
+                            },
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: passCtrl,
+                      enabled: !saving,
+                      obscureText: obscure,
+                      decoration: InputDecoration(
+                        labelText: 'إعادة تعيين كلمة المرور (اختياري)',
+                        hintText: 'اتركه فارغاً للإبقاء على كلمة المرور الحالية',
+                        prefixIcon: const Icon(Icons.lock_reset_outlined),
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            obscure
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                          ),
+                          onPressed: () =>
+                              setDialogState(() => obscure = !obscure),
+                        ),
+                      ),
+                      validator: (v) {
+                        if (v != null && v.isNotEmpty && v.length < 6) {
+                          return 'يجب أن تكون 6 أحرف على الأقل';
+                        }
+                        return null;
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton.icon(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (!(formKey.currentState?.validate() ?? false)) return;
+                      setDialogState(() {
+                        saving = true;
+                        dialogError = null;
+                      });
+                      try {
+                        final res = await widget.apiService.updateUser(
+                          target.id,
+                          fullName: nameCtrl.text.trim(),
+                          role: selectedRole,
+                          password: passCtrl.text.isNotEmpty
+                              ? passCtrl.text
+                              : null,
+                        );
+                        if (ctx.mounted) Navigator.of(ctx).pop(res);
+                      } on ApiException catch (e) {
+                        setDialogState(() {
+                          saving = false;
+                          dialogError = e.message;
+                        });
+                      } catch (_) {
+                        setDialogState(() {
+                          saving = false;
+                          dialogError = 'تعذر تحديث بيانات المستخدم.';
+                        });
+                      }
+                    },
+              icon: saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.save_outlined, size: 18),
+              label: const Text('حفظ التعديلات'),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    passCtrl.dispose();
+
+    if (updated != null && mounted) {
+      setState(() {
+        _users = _users.map((u) => u.id == updated.id ? updated : u).toList();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('تم تحديث بيانات المستخدم "${updated.fullName}" بنجاح.'),
+        ),
+      );
     }
   }
 
@@ -985,6 +1204,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 );
               },
             ),
+            if ((widget.authController.currentUser?.isAdmin ?? false) ||
+                (widget.authController.currentUser?.isTreasury ?? false))
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.notifications_paused_outlined),
+                title: const Text('تنبيهات الشيكات والطلبيات المستحقة'),
+                subtitle: const Text(
+                  'تعمل تلقائياً كل يوم، ويمكنك فحصها يدوياً الآن',
+                  style: TextStyle(fontSize: 12),
+                ),
+                trailing: OutlinedButton.icon(
+                  onPressed: _runningAlerts ? null : _runDueAlertsNow,
+                  icon: _runningAlerts
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.play_arrow_rounded, size: 18),
+                  label: Text(_runningAlerts ? 'جاري الفحص...' : 'فحص الآن'),
+                ),
+              ),
           ],
         ),
       ),
@@ -1593,13 +1834,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                         subtitle: Text(
                           '${u.loginName} • ${userRoleLabel(u.role)}'
-                          '${u.cashCustody != null ? ' • ${u.cashCustody!.name}' : ''}',
+                          '${u.cashCustody != null ? ' • ${u.cashCustody!.name}' : ''}'
+                          ' • ${u.pushEnabled ? 'إشعارات مفعّلة' : 'بدون إشعارات'}',
                           style: const TextStyle(fontSize: 12),
                         ),
                         trailing: isAdmin
                             ? Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
+                                  IconButton(
+                                    tooltip: 'تعديل الصلاحيات أو كلمة المرور',
+                                    onPressed: isBusy
+                                        ? null
+                                        : () => _openEditUserDialog(u),
+                                    icon: const Icon(
+                                      Icons.manage_accounts_outlined,
+                                      size: 20,
+                                    ),
+                                  ),
                                   Text(
                                     u.isActive ? 'نشط' : 'معطل',
                                     style: TextStyle(
@@ -1643,7 +1895,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 ),
                               ),
                       ),
-                      if (u.role == 'supervisor')
+                      if (u.role == 'supervisor' || u.role == 'guard')
                         Container(
                           margin: const EdgeInsets.only(bottom: 8),
                           padding: const EdgeInsets.symmetric(
