@@ -12,6 +12,7 @@ import '../../models/models.dart';
 import '../../services/api_service.dart';
 import '../../services/biometric_auth_service.dart';
 import '../../services/offline_queue_service.dart';
+import '../../services/saved_accounts_service.dart';
 import '../../widgets/brand_logo.dart';
 import '../offline/offline_queue_dialog.dart';
 
@@ -64,12 +65,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _runningBackup = false;
   List<Map<String, dynamic>> _backups = const [];
   bool _backupsLoadedOnce = false;
+  bool _switchingAccount = false;
 
   @override
   void initState() {
     super.initState();
     widget.authController.addListener(_handleAuthChanged);
     OfflineQueueService.instance.ensureLoaded();
+    SavedAccountsService.instance.ensureLoaded();
     if (widget.authController.currentUser?.canManageSupervisors ?? false) {
       _usersLoadedOnce = true;
       _loadUsers();
@@ -845,6 +848,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   _buildBackupsCard(theme),
                   const SizedBox(height: 16),
                 ],
+                _buildSavedAccountsCard(theme, user),
+                const SizedBox(height: 16),
                 OutlinedButton.icon(
                   onPressed: () => widget.authController.logout(),
                   icon: const Icon(Icons.logout),
@@ -937,17 +942,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ? _toggleWebPush
                     : null,
               ),
-            if (!kIsWeb && _biometricSupported)
+            if (!kIsWeb)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 secondary: const Icon(Icons.fingerprint_rounded),
                 title: const Text('الدخول بالبصمة / الوجه'),
-                subtitle: const Text(
-                  'تفعيل تسجيل الدخول السريع بالبصمة على هذا الجهاز',
-                  style: TextStyle(fontSize: 12),
+                subtitle: Text(
+                  _biometricSupported
+                      ? 'تفعيل تسجيل الدخول السريع بالبصمة على هذا الجهاز'
+                      : 'البصمة أو قفل الشاشة غير مفعّل في إعدادات هذا الجهاز',
+                  style: const TextStyle(fontSize: 12),
                 ),
                 value: _biometricEnabled,
-                onChanged: _biometricBusy ? null : _toggleBiometric,
+                onChanged: (_biometricSupported && !_biometricBusy)
+                    ? _toggleBiometric
+                    : null,
               ),
             ListenableBuilder(
               listenable: OfflineQueueService.instance,
@@ -973,6 +982,341 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     icon: const Icon(Icons.sync_rounded, size: 18),
                     label: Text(count > 0 ? 'مزامنة ($count)' : 'عرض'),
                   ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _switchToSavedAccount(SavedAccount account) async {
+    if (_switchingAccount) return;
+    setState(() => _switchingAccount = true);
+    try {
+      await widget.authController.login(
+        loginName: account.loginName,
+        password: account.password,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تم التبديل إلى حساب "${account.fullName}"')),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر التبديل إلى الحساب المحدد.')),
+      );
+    } finally {
+      if (mounted) setState(() => _switchingAccount = false);
+    }
+  }
+
+  Future<void> _openAddAccountDialog() async {
+    final formKey = GlobalKey<FormState>();
+    final loginCtrl = TextEditingController();
+    final passCtrl = TextEditingController();
+    bool obscure = true;
+    bool submitting = false;
+    String? dialogError;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('إضافة حساب آخر والدخول إليه'),
+          content: SizedBox(
+            width: 420,
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'أدخل اسم المستخدم وكلمة المرور للحساب الآخر (مثل حساب مشرف أو حارس). سيبقى حسابك الحالي محفوظاً للتبديل السريع.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (dialogError != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Theme.of(ctx).colorScheme.errorContainer,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        dialogError!,
+                        style: TextStyle(
+                          color: Theme.of(ctx).colorScheme.onErrorContainer,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  TextFormField(
+                    controller: loginCtrl,
+                    enabled: !submitting,
+                    decoration: const InputDecoration(
+                      labelText: 'اسم المستخدم *',
+                      prefixIcon: Icon(Icons.person_outline),
+                    ),
+                    validator: (v) =>
+                        (v == null || v.trim().isEmpty) ? 'أدخل اسم المستخدم' : null,
+                  ),
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: passCtrl,
+                    enabled: !submitting,
+                    obscureText: obscure,
+                    decoration: InputDecoration(
+                      labelText: 'كلمة المرور *',
+                      prefixIcon: const Icon(Icons.lock_outline),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          obscure
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
+                        onPressed: () =>
+                            setDialogState(() => obscure = !obscure),
+                      ),
+                    ),
+                    validator: (v) =>
+                        (v == null || v.isEmpty) ? 'أدخل كلمة المرور' : null,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: submitting ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton.icon(
+              onPressed: submitting
+                  ? null
+                  : () async {
+                      if (!(formKey.currentState?.validate() ?? false)) return;
+                      setDialogState(() {
+                        submitting = true;
+                        dialogError = null;
+                      });
+                      try {
+                        await widget.authController.login(
+                          loginName: loginCtrl.text.trim(),
+                          password: passCtrl.text,
+                        );
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                      } on ApiException catch (e) {
+                        setDialogState(() {
+                          submitting = false;
+                          dialogError = e.message;
+                        });
+                      } catch (_) {
+                        setDialogState(() {
+                          submitting = false;
+                          dialogError = 'تعذر تسجيل الدخول بهذا الحساب.';
+                        });
+                      }
+                    },
+              icon: submitting
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.login_rounded, size: 18),
+              label: const Text('دخول وحفظ'),
+            ),
+          ],
+        ),
+      ),
+    );
+    loginCtrl.dispose();
+    passCtrl.dispose();
+  }
+
+  Widget _buildSavedAccountsCard(ThemeData theme, UserModel? currentUser) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.switch_account_outlined,
+                      color: theme.colorScheme.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'الحسابات المحفوظة وتبديل الحساب',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                OutlinedButton.icon(
+                  onPressed: _switchingAccount ? null : _openAddAccountDialog,
+                  icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
+                  label: const Text('إضافة حساب آخر'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'يمكنك الدخول لأي حساب آخر (مثل حساب المشرف) من جهازك والعودة لحسابك بضغطة واحدة.',
+              style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
+            ),
+            const SizedBox(height: 12),
+            ListenableBuilder(
+              listenable: SavedAccountsService.instance,
+              builder: (context, _) {
+                final accounts = SavedAccountsService.instance.accounts;
+                if (accounts.isEmpty) {
+                  return const Text(
+                    'سجّل الدخول بحساب جديد عبر "إضافة حساب آخر" ليتم حفظه هنا للتبديل السريع.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: AppTheme.textSecondary,
+                    ),
+                  );
+                }
+                return Column(
+                  children: [
+                    for (final acc in accounts) ...[
+                      Builder(
+                        builder: (context) {
+                          final isCurrent = currentUser?.loginName
+                                  .toLowerCase() ==
+                              acc.loginName.toLowerCase();
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isCurrent
+                                  ? AppTheme.primaryColor.withValues(alpha: 0.06)
+                                  : AppTheme.surfaceBg,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: isCurrent
+                                    ? AppTheme.primaryColor.withValues(alpha: 0.4)
+                                    : AppTheme.borderColor,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                CircleAvatar(
+                                  radius: 17,
+                                  backgroundColor: AppTheme.primaryColor
+                                      .withValues(alpha: 0.12),
+                                  child: Text(
+                                    acc.fullName.isNotEmpty
+                                        ? acc.fullName.characters.first
+                                        : '?',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTheme.primaryColor,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        acc.fullName,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 13.5,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${acc.loginName} • ${userRoleLabel(acc.role)}',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: AppTheme.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (isCurrent)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.positiveColor
+                                          .withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(16),
+                                    ),
+                                    child: const Text(
+                                      'الحالي',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppTheme.positiveColor,
+                                      ),
+                                    ),
+                                  )
+                                else ...[
+                                  FilledButton.tonal(
+                                    onPressed: _switchingAccount
+                                        ? null
+                                        : () => _switchToSavedAccount(acc),
+                                    child: const Text('دخول'),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'إزالة من القائمة',
+                                    onPressed: _switchingAccount
+                                        ? null
+                                        : () => SavedAccountsService.instance
+                                            .removeAccount(acc.loginName),
+                                    icon: const Icon(
+                                      Icons.close_rounded,
+                                      size: 18,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ],
                 );
               },
             ),

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/auth_models.dart';
 import '../services/api_service.dart';
+import '../services/saved_accounts_service.dart';
 import 'api_exception.dart';
 import 'config.dart';
 
@@ -206,6 +207,14 @@ class AuthController extends ChangeNotifier {
       await apiService.client.setToken(result.token);
       _currentUser = result.user;
       await _saveCachedUser(result.user);
+      await SavedAccountsService.instance.upsertAccount(
+        SavedAccount(
+          loginName: loginName.trim(),
+          password: password,
+          fullName: result.user.fullName,
+          role: result.user.role,
+        ),
+      );
     } finally {
       _isLoading = false;
       notifyListeners();
