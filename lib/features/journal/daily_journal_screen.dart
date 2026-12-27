@@ -21,6 +21,7 @@ class _DailyJournalScreenState extends State<DailyJournalScreen> {
   bool _isLoading = true;
   String? _errorMessage;
   DailyJournalModel? _journal;
+  int _journalRequestSeq = 0;
 
   List<ProjectModel> _projects = const [];
   Map<int, ProjectModel> _projectMap = const {};
@@ -61,6 +62,7 @@ class _DailyJournalScreenState extends State<DailyJournalScreen> {
   }
 
   Future<void> _loadJournal() async {
+    final requestSeq = ++_journalRequestSeq;
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -75,19 +77,19 @@ class _DailyJournalScreenState extends State<DailyJournalScreen> {
         paymentMethod: _selectedPaymentMethod,
         direction: _selectedDirection,
       );
-      if (!mounted) return;
+      if (!mounted || requestSeq != _journalRequestSeq) return;
       setState(() {
         _journal = result;
         _isLoading = false;
       });
     } on ApiException catch (e) {
-      if (!mounted) return;
+      if (!mounted || requestSeq != _journalRequestSeq) return;
       setState(() {
         _errorMessage = e.message;
         _isLoading = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || requestSeq != _journalRequestSeq) return;
       setState(() {
         _errorMessage = 'تعذر تحميل اليومية. يرجى المحاولة مرة أخرى.';
         _isLoading = false;
@@ -1034,6 +1036,37 @@ class _ExpensesExcelExportDialogState
     }
   }
 
+  Future<void> _preview() async {
+    if (_isExporting) return;
+    setState(() {
+      _isExporting = true;
+      _error = null;
+    });
+    try {
+      final summary = await widget.apiService.expensesSummary(
+        fromDate: _fromDate,
+        toDate: _toDate,
+        projectId: _generalOnly ? null : _projectId,
+        expenseCategoryId: _expenseCategoryId,
+        paymentMethod: _paymentMethod,
+        generalOnly: _generalOnly ? true : null,
+      );
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('ملخص المصروفات'),
+          content: Text("عدد العمليات ${summary['count']}\nإجمالي المدفوع ${summary['grossPaid']}\nالمرتجعات ${summary['totalRefunds']}\nصافي المدفوع ${summary['netPaid']}\nشيكات معلقة ${summary['pendingChequesTotal']}"),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق'))],
+        ),
+      );
+    } catch (_) {
+      if (mounted) setState(() => _error = 'تعذر تحميل ملخص المصروفات');
+    } finally {
+      if (mounted) setState(() => _isExporting = false);
+    }
+  }
+
   Future<void> _export() async {
     if (_isExporting) return;
     setState(() {
@@ -1256,6 +1289,10 @@ class _ExpensesExcelExportDialogState
         ),
       ),
       actions: [
+        TextButton(
+          onPressed: _isExporting ? null : _preview,
+          child: const Text('معاينة الملخص'),
+        ),
         TextButton(
           onPressed: _isExporting ? null : () => Navigator.of(context).pop(),
           child: const Text('إلغاء'),

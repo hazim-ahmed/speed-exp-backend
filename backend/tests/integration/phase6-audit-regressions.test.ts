@@ -52,6 +52,7 @@ describe('Phase 6: Audit Regressions', () => {
       .send({
         direction: 'disbursement',
         purpose: 'contractor_payment',
+        extractOverrideReason: 'دفعة اختبار معتمدة من المدير دون مستخلص',
         paymentMethod: 'cash',
         amount: '10000.00',
         voucherDate: '2026-01-10',
@@ -93,6 +94,7 @@ describe('Phase 6: Audit Regressions', () => {
       {
         direction: 'receipt',
         purpose: 'contractor_payment',
+        extractOverrideReason: 'دفعة اختبار معتمدة من المدير دون مستخلص',
         paymentMethod: 'cash',
       },
       {
@@ -212,6 +214,7 @@ describe('Phase 6: Audit Regressions', () => {
       .send({
         direction: 'disbursement',
         purpose: 'contractor_payment',
+        extractOverrideReason: 'دفعة اختبار معتمدة من المدير دون مستخلص',
         paymentMethod: 'cheque',
         amount: '3000.00',
         voucherDate: '2026-02-10',

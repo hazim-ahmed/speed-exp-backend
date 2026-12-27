@@ -7,7 +7,15 @@ import {
   Sequelize,
 } from 'sequelize';
 
-export const USER_ROLES = ['admin', 'treasury', 'supervisor', 'board_member', 'contractor', 'guard'] as const;
+export const USER_ROLES = [
+  'admin',
+  'treasury',
+  'supervisor',
+  'board_member',
+  'contractor',
+  'guard',
+  'procurement',
+] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
 export class User extends Model<InferAttributes<User>, InferCreationAttributes<User>> {
@@ -19,6 +27,8 @@ export class User extends Model<InferAttributes<User>, InferCreationAttributes<U
   declare supervisor_code: CreationOptional<string | null>;
   declare contractor_id: CreationOptional<number | null>;
   declare can_create_supervisors: CreationOptional<boolean>;
+  declare can_create_disbursement_orders: CreationOptional<boolean>;
+  declare token_version: CreationOptional<number>;
   declare is_active: CreationOptional<boolean>;
   declare created_at: CreationOptional<Date>;
   declare updated_at: CreationOptional<Date>;
@@ -35,6 +45,16 @@ export function initUserModel(sequelize: Sequelize): typeof User {
       supervisor_code: { type: DataTypes.STRING(2), allowNull: true },
       contractor_id: { type: DataTypes.INTEGER, allowNull: true },
       can_create_supervisors: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+      can_create_disbursement_orders: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false,
+      },
+      token_version: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 1,
+      },
       is_active: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
       created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
       updated_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

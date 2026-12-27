@@ -1,10 +1,19 @@
 import { Request, Response } from 'express';
 import * as pdfService from '../services/pdfService';
 import * as voucherService from '../services/voucherService';
+import { extractIdempotencyKey } from '../utils/idempotency';
 
 export async function createDraftVoucher(req: Request, res: Response): Promise<void> {
-  const voucher = await voucherService.createDraftVoucher(req.user!.id, req.body);
-  res.status(201).json({ success: true, data: voucher });
+  const idempotencyKey = extractIdempotencyKey(req);
+  const result = await voucherService.createDraftVoucherIdempotent(
+    req.user!.id,
+    req.body,
+    idempotencyKey,
+  );
+  if (result.replayed) {
+    res.setHeader('X-Idempotent-Replay', 'true');
+  }
+  res.status(result.statusCode).json({ success: true, data: result.data });
 }
 
 export async function updateDraftVoucher(req: Request, res: Response): Promise<void> {

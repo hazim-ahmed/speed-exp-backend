@@ -10,6 +10,7 @@ extension OrderApi on ApiService {
 
   Future<List<ContractorOrderModel>> listOrders({
     String? status,
+    String? procurementStatus,
     int? projectId,
     int? contractorId,
   }) async {
@@ -17,11 +18,18 @@ extension OrderApi on ApiService {
       '/orders',
       queryParameters: {
         if (status != null && status.isNotEmpty) 'status': status,
+        if (procurementStatus != null && procurementStatus.isNotEmpty)
+          'procurementStatus': procurementStatus,
         'projectId': ?projectId,
         'contractorId': ?contractorId,
       },
     );
     return asJsonList(res['data']).map(ContractorOrderModel.fromJson).toList();
+  }
+
+  Future<ContractorOrderModel> getOrder(int id) async {
+    final res = await client.get('/orders/$id');
+    return ContractorOrderModel.fromJson(asJsonMap(res['data']) ?? const {});
   }
 
   Future<ContractorOrderModel> createOrder({
@@ -30,9 +38,13 @@ extension OrderApi on ApiService {
     String? neededByDate,
     String? notes,
     required List<Map<String, dynamic>> items,
+    String? idempotencyKey,
   }) async {
     final res = await client.post(
       '/orders',
+      extraHeaders: idempotencyKey != null && idempotencyKey.trim().isNotEmpty
+          ? {'Idempotency-Key': idempotencyKey.trim()}
+          : null,
       body: {
         'projectId': projectId,
         'contractorId': ?contractorId,
@@ -113,8 +125,28 @@ extension OrderApi on ApiService {
     );
   }
 
-  Future<ContractorOrderModel> cancelOrder(int orderId) async {
-    final res = await client.post('/orders/$orderId/cancel', body: const {});
+  Future<ContractorOrderModel> updateOrderProcurement(
+    int orderId, {
+    required String procurementStatus,
+    String? procurementNote,
+  }) async {
+    final res = await client.post(
+      '/orders/$orderId/procurement',
+      body: {
+        'procurementStatus': procurementStatus,
+        if (procurementNote != null && procurementNote.trim().isNotEmpty)
+          'procurementNote': procurementNote.trim(),
+      },
+    );
+    return ContractorOrderModel.fromJson(
+      asJsonMap(res['data']) ?? const {},
+    );
+  }
+
+  Future<ContractorOrderModel> cancelOrder(int orderId, {String? reason}) async {
+    final res = await client.post('/orders/$orderId/cancel', body: {
+      if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+    });
     return ContractorOrderModel.fromJson(
       asJsonMap(res['data']) ?? const {},
     );

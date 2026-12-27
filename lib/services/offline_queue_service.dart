@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -35,13 +36,13 @@ class OfflineDraftItem {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'type': type,
-        'title': title,
-        'payload': payload,
-        'createdAtIso': createdAtIso,
-        if (lastError != null) 'lastError': lastError,
-      };
+    'id': id,
+    'type': type,
+    'title': title,
+    'payload': payload,
+    'createdAtIso': createdAtIso,
+    if (lastError != null) 'lastError': lastError,
+  };
 
   factory OfflineDraftItem.fromJson(Map<String, dynamic> json) {
     return OfflineDraftItem(
@@ -66,34 +67,57 @@ class OfflineSyncResult {
 }
 
 class OfflineQueueService extends ChangeNotifier {
-  OfflineQueueService._();
+  OfflineQueueService._(this._storageKey);
 
-  static final OfflineQueueService instance = OfflineQueueService._();
+  // v1 has no owner. Leave it untouched rather than guessing ownership.
+  final String? _storageKey;
+  static final _queues = Expando<Map<String?, OfflineQueueService>>();
 
-  static const String _storageKey = 'speed_exp_offline_draft_queue_v1';
+  static OfflineQueueService forApi(ApiService api) {
+    final client = api.client;
+    final queues = _queues[client] ??= {};
+    String? key;
+    final parts = client.token?.split('.');
+    if (parts != null && parts.length == 3) {
+      try {
+        final claims = jsonDecode(
+          utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
+        );
+        final id = claims is Map ? claims['sub'] : null;
+        if (id is int && id > 0) {
+          key =
+              'speed_exp_offline_draft_queue_v2_${Uri.encodeComponent(client.baseUrl)}_$id';
+        }
+      } on FormatException {
+        // No draft access without a usable session identity.
+      }
+    }
+    return queues.putIfAbsent(key, () => OfflineQueueService._(key));
+  }
 
   final List<OfflineDraftItem> _items = [];
-  bool _loaded = false;
+  Future<void>? _loading;
   bool _isSyncing = false;
 
   List<OfflineDraftItem> get items => List.unmodifiable(_items);
   int get pendingCount => _items.length;
   bool get isSyncing => _isSyncing;
 
-  Future<void> ensureLoaded() async {
-    if (_loaded) return;
-    _loaded = true;
+  Future<void> ensureLoaded() => _loading ??= _load();
+
+  Future<void> _load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      if (_storageKey == null) return;
       final raw = prefs.getString(_storageKey);
       if (raw != null && raw.isNotEmpty) {
         final list = jsonDecode(raw) as List<dynamic>;
         _items
           ..clear()
           ..addAll(
-            list
-                .whereType<Map>()
-                .map((m) => OfflineDraftItem.fromJson(m.cast<String, dynamic>())),
+            list.whereType<Map>().map(
+              (m) => OfflineDraftItem.fromJson(m.cast<String, dynamic>()),
+            ),
           );
       }
     } catch (_) {
@@ -102,32 +126,48 @@ class OfflineQueueService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _persist() async {
+  Future<bool> _persist() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
+      if (_storageKey == null) return false;
+      return await prefs.setString(
         _storageKey,
         jsonEncode(_items.map((e) => e.toJson()).toList()),
       );
-    } catch (_) {}
+    } catch (_) {
+      return false;
+    }
   }
 
-  Future<void> enqueue({
+  static String newId() {
+    final random = Random.secure();
+    return List.generate(
+      16,
+      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+  }
+
+  static String keyFor(String type, String id) => 'offline-$type-$id';
+
+  Future<bool> enqueue({
+    required String id,
     required String type,
     required String title,
     required Map<String, dynamic> payload,
   }) async {
     await ensureLoaded();
+    if (_storageKey == null) throw StateError('يلزم تسجيل الدخول لحفظ المسودة');
     final item = OfflineDraftItem(
-      id: '${DateTime.now().microsecondsSinceEpoch}',
+      id: id,
       type: type,
       title: title,
       payload: payload,
       createdAtIso: DateTime.now().toIso8601String(),
     );
     _items.add(item);
-    await _persist();
+    final persisted = await _persist();
     notifyListeners();
+    return persisted;
   }
 
   Future<void> removeById(String id) async {
@@ -146,6 +186,10 @@ class OfflineQueueService extends ChangeNotifier {
 
   Future<OfflineSyncResult> syncAll(ApiService apiService) async {
     await ensureLoaded();
+    if (!identical(this, forApi(apiService)) || _storageKey == null) {
+      return OfflineSyncResult(syncedCount: 0, failedCount: _items.length);
+    }
+    final token = apiService.client.token;
     if (_isSyncing || _items.isEmpty) {
       return const OfflineSyncResult(syncedCount: 0, failedCount: 0);
     }
@@ -155,39 +199,55 @@ class OfflineQueueService extends ChangeNotifier {
 
     var synced = 0;
     var failed = 0;
-    final remaining = <OfflineDraftItem>[];
 
     for (final item in List<OfflineDraftItem>.from(_items)) {
+      if (apiService.client.token != token) {
+        failed = _items.length;
+        break;
+      }
+      if (!_items.contains(item)) continue;
+      final idemKey = keyFor(item.type, item.id);
       try {
         if (item.type == 'voucher') {
-          await apiService.client.post('/vouchers', body: item.payload);
+          final response = await apiService.client.post(
+            '/vouchers',
+            body: item.payload,
+            extraHeaders: {'Idempotency-Key': idemKey},
+          );
+          final data = response['data'];
+          if (data is! Map || (int.tryParse(data['id'].toString()) ?? 0) <= 0) {
+            throw StateError('لم يؤكد الخادم رقم السند');
+          }
+          _items.remove(item);
           synced++;
         } else if (item.type == 'order') {
-          final rawItems = (item.payload['items'] as List?)
+          final rawItems =
+              (item.payload['items'] as List?)
                   ?.whereType<Map>()
                   .map((m) => m.cast<String, dynamic>())
                   .toList() ??
               const <Map<String, dynamic>>[];
-          await apiService.createOrder(
+          final order = await apiService.createOrder(
             projectId: (item.payload['projectId'] as num).toInt(),
             contractorId: (item.payload['contractorId'] as num?)?.toInt(),
             neededByDate: item.payload['neededByDate']?.toString(),
             notes: item.payload['notes']?.toString(),
             items: rawItems,
+            idempotencyKey: idemKey,
           );
+          if (order.id <= 0) throw StateError('لم يؤكد الخادم رقم الطلبية');
+          _items.remove(item);
           synced++;
         } else {
-          synced++;
+          throw StateError('نوع مسودة غير مدعوم للمزامنة: ${item.type}');
         }
       } catch (e) {
         failed++;
-        remaining.add(item.copyWith(lastError: e.toString()));
+        final index = _items.indexOf(item);
+        if (index >= 0) _items[index] = item.copyWith(lastError: e.toString());
       }
     }
 
-    _items
-      ..clear()
-      ..addAll(remaining);
     await _persist();
     _isSyncing = false;
     notifyListeners();

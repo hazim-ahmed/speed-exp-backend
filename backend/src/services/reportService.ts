@@ -1,8 +1,11 @@
 import Decimal from 'decimal.js';
-import { Op } from 'sequelize';
+import { Op, Transaction } from 'sequelize';
+import { sequelize } from '../config/database';
+import { redisCache } from '../config/redis';
 import { AppError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/errorCodes';
 import {
+  AuditEvent,
   CashCustody,
   CashMovement,
   Cheque,
@@ -36,37 +39,89 @@ export async function createProjectRevenue(
     relatedEntryId?: number | null;
   },
 ) {
-  const project = await Project.findByPk(projectId);
-  if (!project) {
-    throw AppError.notFound('المشروع غير موجود');
-  }
+  const created = await sequelize.transaction(async (transaction) => {
+    const project = await Project.findByPk(projectId, { transaction });
+    if (!project) {
+      throw AppError.notFound('المشروع غير موجود');
+    }
 
-  if (input.relatedEntryId) {
-    const related = await ProjectRevenue.findByPk(input.relatedEntryId);
-    if (!related || related.project_id !== projectId) {
+    const amountDec = toDecimal(input.amount);
+    if (input.relatedEntryId) {
+      const related = await ProjectRevenue.findByPk(input.relatedEntryId, {
+        transaction,
+        lock: Transaction.LOCK.UPDATE,
+      });
+      if (!related || related.project_id !== projectId || related.status !== 'active') {
+        throw AppError.badRequest(
+          ErrorCodes.INVALID_LINE_ASSOCIATION,
+          'سجل الإيراد المرتبط غير موجود أو غير نشط ضمن هذا المشروع',
+        );
+      }
+      if (related.related_entry_id !== null) {
+        throw AppError.badRequest(
+          ErrorCodes.INVALID_LINE_ASSOCIATION,
+          'لا يمكن ربط التصحيح بسجل تصحيح آخر؛ اربطه بسجل الإيراد الأصلي',
+        );
+      }
+      if (amountDec.isNegative()) {
+        const existingCorrections = await ProjectRevenue.findAll({
+          where: { related_entry_id: related.id, status: 'active' },
+          transaction,
+        });
+        let netRemaining = toDecimal(related.amount);
+        for (const corr of existingCorrections) {
+          netRemaining = netRemaining.plus(toDecimal(corr.amount));
+        }
+        if (netRemaining.plus(amountDec).isNegative()) {
+          throw AppError.unprocessable(
+            ErrorCodes.EXCEEDS_REVERSIBLE_AMOUNT,
+            `مبلغ التخفيض يتجاوز صافي الإيراد القابل للتصحيح (${formatMoney(netRemaining)})`,
+          );
+        }
+      }
+    } else if (amountDec.lessThanOrEqualTo(0)) {
       throw AppError.badRequest(
-        ErrorCodes.INVALID_LINE_ASSOCIATION,
-        'سجل الإيراد المرتبط غير موجود ضمن هذا المشروع',
+        ErrorCodes.VALIDATION_ERROR,
+        'الإيراد الجديد يجب أن يكون موجبًا؛ المبالغ السالبة تُسجل كتصحيح مرتبط بسجل إيراد قائم',
       );
     }
-  } else if (toDecimal(input.amount).lessThanOrEqualTo(0)) {
-    throw AppError.badRequest(
-      ErrorCodes.VALIDATION_ERROR,
-      'الإيراد الجديد يجب أن يكون موجبًا؛ المبالغ السالبة تُسجل كتصحيح مرتبط بسجل إيراد قائم',
-    );
-  }
 
-  return ProjectRevenue.create({
-    project_id: projectId,
-    client_name: input.clientName,
-    amount: input.amount,
-    effective_date: input.effectiveDate,
-    reference_no: input.referenceNo ?? null,
-    description: input.description ?? null,
-    status: 'active',
-    related_entry_id: input.relatedEntryId ?? null,
-    created_by: actorUserId,
+    const entry = await ProjectRevenue.create(
+      {
+        project_id: projectId,
+        client_name: input.clientName,
+        amount: input.amount,
+        effective_date: input.effectiveDate,
+        reference_no: input.referenceNo ?? null,
+        description: input.description ?? null,
+        status: 'active',
+        related_entry_id: input.relatedEntryId ?? null,
+        created_by: actorUserId,
+      },
+      { transaction },
+    );
+
+    await AuditEvent.create(
+      {
+        entity_type: 'project_revenue',
+        entity_id: entry.id,
+        action: input.relatedEntryId ? 'corrected' : 'created',
+        actor_user_id: actorUserId,
+        metadata: {
+          projectId,
+          amount: input.amount,
+          effectiveDate: input.effectiveDate,
+          relatedEntryId: input.relatedEntryId ?? null,
+        },
+      },
+      { transaction },
+    );
+
+    return entry;
   });
+
+  await redisCache.invalidateAllAccounting();
+  return created;
 }
 
 export async function listProjectRevenues(projectId: number) {
@@ -95,73 +150,146 @@ export async function createProjectCostEntry(
     relatedEntryId?: number | null;
   },
 ) {
-  const project = await Project.findByPk(projectId);
-  if (!project) {
-    throw AppError.notFound('المشروع غير موجود');
-  }
+  const created = await sequelize.transaction(async (transaction) => {
+    const project = await Project.findByPk(projectId, { transaction });
+    if (!project) {
+      throw AppError.notFound('المشروع غير موجود');
+    }
 
-  let resolvedCategoryId = input.expenseCategoryId ?? null;
-  if (input.costType === 'contractor_work') {
-    if (!input.contractorAccountId) {
-      throw AppError.badRequest(
-        ErrorCodes.INVALID_LINE_ASSOCIATION,
-        'قيمة العمل المنفذ للمقاول تتطلب تحديد حساب المقاول داخل المشروع',
-      );
-    }
-    const account = await ContractorProjectAccount.findByPk(input.contractorAccountId);
-    if (!account || account.project_id !== projectId) {
-      throw AppError.badRequest(
-        ErrorCodes.INVALID_LINE_ASSOCIATION,
-        'حساب المقاول المحدد لا ينتمي لهذا المشروع',
-      );
-    }
-    if (resolvedCategoryId) {
-      const cat = await ExpenseCategory.findByPk(resolvedCategoryId);
-      if (!cat) throw AppError.notFound('بند المصروف غير موجود');
+    let resolvedCategoryId = input.expenseCategoryId ?? null;
+    if (input.costType === 'contractor_work') {
+      if (!input.contractorAccountId) {
+        throw AppError.badRequest(
+          ErrorCodes.INVALID_LINE_ASSOCIATION,
+          'قيمة العمل المنفذ للمقاول تتطلب تحديد حساب المقاول داخل المشروع',
+        );
+      }
+      const account = await ContractorProjectAccount.findByPk(input.contractorAccountId, {
+        transaction,
+      });
+      if (!account || account.project_id !== projectId) {
+        throw AppError.badRequest(
+          ErrorCodes.INVALID_LINE_ASSOCIATION,
+          'حساب المقاول المحدد لا ينتمي لهذا المشروع',
+        );
+      }
+      if (resolvedCategoryId) {
+        const cat = await ExpenseCategory.findByPk(resolvedCategoryId, { transaction });
+        if (!cat) throw AppError.notFound('بند المصروف غير موجود');
+      } else {
+        resolvedCategoryId = account.expense_category_id ?? null;
+      }
     } else {
-      resolvedCategoryId = account.expense_category_id ?? null;
+      if (input.contractorAccountId) {
+        throw AppError.badRequest(
+          ErrorCodes.INVALID_LINE_ASSOCIATION,
+          'المصروف المباشر لا يرتبط بحساب مقاول',
+        );
+      }
+      if (resolvedCategoryId) {
+        const cat = await ExpenseCategory.findByPk(resolvedCategoryId, { transaction });
+        if (!cat) throw AppError.notFound('بند المصروف غير موجود');
+      }
     }
-  } else {
-    if (input.contractorAccountId) {
-      throw AppError.badRequest(
-        ErrorCodes.INVALID_LINE_ASSOCIATION,
-        'المصروف المباشر لا يرتبط بحساب مقاول',
-      );
-    }
-    if (resolvedCategoryId) {
-      const cat = await ExpenseCategory.findByPk(resolvedCategoryId);
-      if (!cat) throw AppError.notFound('بند المصروف غير موجود');
-    }
-  }
 
-  if (input.relatedEntryId) {
-    const related = await ProjectCostEntry.findByPk(input.relatedEntryId);
-    if (!related || related.project_id !== projectId) {
+    const amountDec = toDecimal(input.amount);
+    if (input.relatedEntryId) {
+      const related = await ProjectCostEntry.findByPk(input.relatedEntryId, {
+        transaction,
+        lock: Transaction.LOCK.UPDATE,
+      });
+      if (!related || related.project_id !== projectId || related.status !== 'active') {
+        throw AppError.badRequest(
+          ErrorCodes.INVALID_LINE_ASSOCIATION,
+          'سجل التكلفة المرتبط غير موجود أو غير نشط ضمن هذا المشروع',
+        );
+      }
+      if (related.related_entry_id !== null) {
+        throw AppError.badRequest(
+          ErrorCodes.INVALID_LINE_ASSOCIATION,
+          'لا يمكن ربط التصحيح بسجل تصحيح آخر؛ اربطه بسجل التكلفة الأصلي',
+        );
+      }
+      if (related.cost_type !== input.costType) {
+        throw AppError.badRequest(
+          ErrorCodes.INVALID_LINE_ASSOCIATION,
+          'نوع سجل التصحيح يجب أن يطابق نوع سجل التكلفة الأصلي',
+        );
+      }
+      if (
+        input.costType === 'contractor_work' &&
+        related.contractor_account_id !== input.contractorAccountId
+      ) {
+        throw AppError.badRequest(
+          ErrorCodes.INVALID_LINE_ASSOCIATION,
+          'حساب المقاول في التصحيح يجب أن يطابق حساب المقاول في السجل الأصلي',
+        );
+      }
+      if (amountDec.isNegative()) {
+        const existingCorrections = await ProjectCostEntry.findAll({
+          where: { related_entry_id: related.id, status: 'active' },
+          transaction,
+        });
+        let netRemaining = toDecimal(related.amount);
+        for (const corr of existingCorrections) {
+          netRemaining = netRemaining.plus(toDecimal(corr.amount));
+        }
+        if (netRemaining.plus(amountDec).isNegative()) {
+          throw AppError.unprocessable(
+            ErrorCodes.EXCEEDS_REVERSIBLE_AMOUNT,
+            `مبلغ التخفيض يتجاوز صافي التكلفة القابل للتصحيح (${formatMoney(netRemaining)})`,
+          );
+        }
+      }
+    } else if (amountDec.lessThanOrEqualTo(0)) {
       throw AppError.badRequest(
-        ErrorCodes.INVALID_LINE_ASSOCIATION,
-        'سجل التكلفة المرتبط غير موجود ضمن هذا المشروع',
+        ErrorCodes.VALIDATION_ERROR,
+        'سجل التكلفة الجديد يجب أن يكون موجبًا؛ التصحيح السالب يُربط بسجل تكلفة قائم',
       );
     }
-  } else if (toDecimal(input.amount).lessThanOrEqualTo(0)) {
-    throw AppError.badRequest(
-      ErrorCodes.VALIDATION_ERROR,
-      'سجل التكلفة الجديد يجب أن يكون موجبًا؛ التصحيح السالب يُربط بسجل تكلفة قائم',
+
+    const entry = await ProjectCostEntry.create(
+      {
+        project_id: projectId,
+        contractor_account_id:
+          input.costType === 'contractor_work' ? input.contractorAccountId! : null,
+        expense_category_id: resolvedCategoryId,
+        cost_type: input.costType,
+        amount: input.amount,
+        effective_date: input.effectiveDate,
+        reference_no: input.referenceNo ?? null,
+        description: input.description ?? null,
+        status: 'active',
+        related_entry_id: input.relatedEntryId ?? null,
+        created_by: actorUserId,
+      },
+      { transaction },
     );
-  }
 
-  return ProjectCostEntry.create({
-    project_id: projectId,
-    contractor_account_id: input.costType === 'contractor_work' ? input.contractorAccountId! : null,
-    expense_category_id: resolvedCategoryId,
-    cost_type: input.costType,
-    amount: input.amount,
-    effective_date: input.effectiveDate,
-    reference_no: input.referenceNo ?? null,
-    description: input.description ?? null,
-    status: 'active',
-    related_entry_id: input.relatedEntryId ?? null,
-    created_by: actorUserId,
+    await AuditEvent.create(
+      {
+        entity_type: 'project_cost_entry',
+        entity_id: entry.id,
+        action: input.relatedEntryId ? 'corrected' : 'created',
+        actor_user_id: actorUserId,
+        metadata: {
+          projectId,
+          costType: input.costType,
+          contractorAccountId:
+            input.costType === 'contractor_work' ? input.contractorAccountId! : null,
+          amount: input.amount,
+          effectiveDate: input.effectiveDate,
+          relatedEntryId: input.relatedEntryId ?? null,
+        },
+      },
+      { transaction },
+    );
+
+    return entry;
   });
+
+  await redisCache.invalidateAllAccounting();
+  return created;
 }
 
 export async function listProjectCostEntries(projectId: number) {

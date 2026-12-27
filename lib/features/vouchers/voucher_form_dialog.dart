@@ -797,6 +797,11 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
 
     setState(() => _isSaving = true);
 
+    final queue = OfflineQueueService.forApi(widget.apiService);
+    final draftId = OfflineQueueService.newId();
+    final draftTitle = _direction == 'receipt' ? 'سند قبض' : 'سند صرف';
+    final party = _partyNameController.text.trim();
+    final label = party.isEmpty ? _amountController.text.trim() : party;
     try {
       VoucherModel saved;
       if (_isEditing) {
@@ -808,37 +813,45 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       } else {
         saved = await widget.apiService.createDraftVoucher(
           input,
+          idempotencyKey: OfflineQueueService.keyFor('voucher', draftId),
           extractOverrideReason: overrideReason,
         );
       }
 
       // Upload transfer proof immediately if picked
       if (_paymentMethod == 'bank_transfer' && _pendingProof != null) {
-        await widget.apiService.uploadAttachment(
-          bytes: _pendingProof!.bytes,
-          filename: _pendingProof!.filename,
-          mimeType: _pendingProof!.mimeType,
-          attachmentType: 'transfer_proof',
-          voucherId: saved.id,
-        );
-        saved = await widget.apiService.getVoucher(saved.id);
+        try {
+          await widget.apiService.uploadAttachment(
+            bytes: _pendingProof!.bytes,
+            filename: _pendingProof!.filename,
+            mimeType: _pendingProof!.mimeType,
+            attachmentType: 'transfer_proof',
+            voucherId: saved.id,
+          );
+          saved = await widget.apiService.getVoucher(saved.id);
+        } catch (_) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('حُفظ السند. تحقق من إرفاق إثبات التحويل قبل التأكيد.'),
+          ));
+        }
       }
 
       if (!mounted) return;
       Navigator.of(context).pop(saved);
     } on ApiException catch (e) {
-      if (!_isEditing && e.statusCode == 0) {
-        await OfflineQueueService.instance.enqueue(
+      if (!_isEditing && e.code == 'NETWORK_ERROR') {
+        final persisted = await queue.enqueue(
+          id: draftId,
           type: 'voucher',
-          title:
-              '${_direction == 'receipt' ? 'سند قبض' : 'سند صرف'} — ${_partyNameController.text.trim().isEmpty ? _amountController.text.trim() : _partyNameController.text.trim()}',
+          title: '$draftTitle — $label',
           payload: input.toJson(),
         );
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             content: Text(
-              'لا يوجد اتصال بالإنترنت — تم حفظ مسودة السند محلياً للمزامنة لاحقاً.',
+              persisted ? 'لا يوجد اتصال بالإنترنت — تم حفظ مسودة السند محلياً للمزامنة لاحقاً.' : 'تعذر الحفظ الدائم. المسودة في الذاكرة فقط، زامنها قبل إغلاق التطبيق.',
             ),
           ),
         );
@@ -855,24 +868,6 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
         _isSaving = false;
       });
     } catch (_) {
-      if (!_isEditing) {
-        await OfflineQueueService.instance.enqueue(
-          type: 'voucher',
-          title:
-              '${_direction == 'receipt' ? 'سند قبض' : 'سند صرف'} — ${_partyNameController.text.trim().isEmpty ? _amountController.text.trim() : _partyNameController.text.trim()}',
-          payload: input.toJson(),
-        );
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'تعذر الاتصال بالخادم — تم حفظ مسودة السند محلياً للمزامنة لاحقاً.',
-            ),
-          ),
-        );
-        Navigator.of(context).pop();
-        return;
-      }
       if (!mounted) return;
       setState(() {
         _errorMessage = 'تعذر حفظ مسودة السند. يرجى المحاولة مرة أخرى.';

@@ -36,6 +36,10 @@ export const rejectOrderSchema = z.object({
   reason: z.string().trim().min(2, 'يرجى كتابة سبب الرفض').max(1000),
 });
 
+export const cancelOrderSchema = z.object({
+  reason: z.string().trim().max(1000).nullable().optional(),
+});
+
 export const deliverOrderItemSchema = z.object({
   id: z.number().int().positive(),
   receivedQuantity: z
@@ -49,8 +53,14 @@ export const deliverOrderSchema = z.object({
   items: z.array(deliverOrderItemSchema).optional(),
 });
 
+export const procurementOrderSchema = z.object({
+  procurementStatus: z.enum(['available', 'unavailable', 'provided']),
+  procurementNote: z.string().trim().max(1500).nullable().optional(),
+});
+
 export const listOrdersQuerySchema = z.object({
   status: z.enum(['pending', 'approved', 'delivered', 'rejected', 'cancelled']).optional(),
+  procurementStatus: z.enum(['pending', 'available', 'unavailable', 'provided']).optional(),
   projectId: z
     .string()
     .regex(/^\d+$/)

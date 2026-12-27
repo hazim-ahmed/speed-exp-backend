@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
-import { config } from '../config/env';
-import { AppError } from '../errors/AppError';
+import { logger } from '../config/logger';
 import * as alertService from '../services/alertService';
+import { assertCronAuthorized, withCronLock } from '../utils/cronAuth';
 
 export async function runManualAlerts(_req: Request, res: Response): Promise<void> {
   const data = await alertService.runDueAlertsCheck();
@@ -9,15 +9,8 @@ export async function runManualAlerts(_req: Request, res: Response): Promise<voi
 }
 
 export async function runCronAlerts(req: Request, res: Response): Promise<void> {
-  const secret = config.cronSecret;
-  if (secret) {
-    const authHeader = req.get('authorization') ?? '';
-    const xCronSecret = req.get('x-cron-secret') ?? '';
-    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    if (bearer !== secret && xCronSecret !== secret) {
-      throw AppError.unauthorized('غير مصرح بتشغيل فحص التنبيهات التلقائي');
-    }
-  }
-  const data = await alertService.runDueAlertsCheck();
+  assertCronAuthorized(req, 'alerts', 'غير مصرح بتشغيل فحص التنبيهات التلقائي');
+  logger.info({ jobName: 'alerts', ip: req.ip }, 'Running scheduled due alerts check');
+  const data = await withCronLock('alerts', () => alertService.runDueAlertsCheck());
   res.json({ success: true, data });
 }

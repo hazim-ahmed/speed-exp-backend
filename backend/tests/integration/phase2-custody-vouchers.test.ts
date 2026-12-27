@@ -58,6 +58,7 @@ describe('Phase 2: Auth, Contractors, Custody Locking & Vouchers', () => {
       .send({
         direction: 'disbursement',
         purpose: 'contractor_payment',
+        extractOverrideReason: 'دفعة اختبار معتمدة من المدير دون مستخلص',
         paymentMethod: 'cash',
         amount: '800.00',
         voucherDate: '2026-01-10',
@@ -110,6 +111,7 @@ describe('Phase 2: Auth, Contractors, Custody Locking & Vouchers', () => {
         .send({
           direction: 'disbursement',
           purpose: 'contractor_payment',
+          extractOverrideReason: 'دفعة اختبار معتمدة من المدير دون مستخلص',
           paymentMethod: 'cash',
           amount: '700.00',
           voucherDate: '2026-01-12',
@@ -172,6 +174,7 @@ describe('Phase 2: Auth, Contractors, Custody Locking & Vouchers', () => {
       .send({
         direction: 'disbursement',
         purpose: 'contractor_payment',
+        extractOverrideReason: 'دفعة اختبار معتمدة من المدير دون مستخلص',
         paymentMethod: 'cash',
         amount: '12000.00',
         voucherDate: '2026-01-15',

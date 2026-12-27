@@ -12,8 +12,10 @@ import {
   SupervisorProject,
   User,
 } from '../models';
+import { ProcurementStatus } from '../models/ContractorOrder';
 import { notifyRoles, notifyUsers } from './notificationService';
 import { assertSupervisorProjectAccess, getSupervisorProjectIds } from './supervisorScopeService';
+import { runIdempotentTransaction } from '../utils/idempotency';
 
 export interface OrderActor {
   id: number;
@@ -34,6 +36,7 @@ const ORDER_INCLUDES = [
   { model: User, as: 'creator', attributes: ['id', 'full_name', 'role'] },
   { model: User, as: 'reviewer', attributes: ['id', 'full_name', 'role'], required: false },
   { model: User, as: 'receiver', attributes: ['id', 'full_name', 'role'], required: false },
+  { model: User, as: 'procurementUser', attributes: ['id', 'full_name', 'role'], required: false },
   {
     model: ContractorOrderItem,
     as: 'items',
@@ -156,7 +159,12 @@ export async function getOrderById(
 }
 
 export async function listOrders(
-  filters: { status?: string; projectId?: number; contractorId?: number },
+  filters: {
+    status?: string;
+    procurementStatus?: string;
+    projectId?: number;
+    contractorId?: number;
+  },
   actor: OrderActor,
 ) {
   const where: Record<string, unknown> = {};
@@ -181,6 +189,13 @@ export async function listOrders(
   if (filters.status) {
     where.status = filters.status;
   }
+  if (filters.procurementStatus) {
+    if (filters.procurementStatus === 'pending') {
+      where.procurement_status = { [Op.is]: null };
+    } else {
+      where.procurement_status = filters.procurementStatus;
+    }
+  }
 
   return ContractorOrder.findAll({
     where,
@@ -193,7 +208,7 @@ export async function listOrders(
   });
 }
 
-export async function createOrder(
+async function createOrderInternal(
   actor: OrderActor,
   input: {
     projectId: number;
@@ -202,13 +217,13 @@ export async function createOrder(
     notes?: string | null;
     items: OrderItemInput[];
   },
+  transaction: Transaction,
 ) {
-  return sequelize.transaction(async (transaction) => {
-    const contractorId =
-      actor.role === 'contractor' ? actor.contractorId : input.contractorId;
-    if (!contractorId) {
-      throw AppError.badRequest(ErrorCodes.VALIDATION_ERROR, 'يجب تحديد المقاول');
-    }
+  const contractorId =
+    actor.role === 'contractor' ? actor.contractorId : input.contractorId;
+  if (!contractorId) {
+    throw AppError.badRequest(ErrorCodes.VALIDATION_ERROR, 'يجب تحديد المقاول');
+  }
 
     const [contractor, project] = await Promise.all([
       Contractor.findByPk(contractorId, { transaction }),
@@ -277,12 +292,45 @@ export async function createOrder(
     if (supervisorIds.length > 0) {
       await notifyUsers(supervisorIds, payload, transaction);
     }
-    await notifyRoles(['admin', 'treasury'], payload, {
+    await notifyRoles(['admin', 'treasury', 'procurement'], payload, {
       excludeUserId: actor.id,
       transaction,
     });
 
     return getOrderById(order.id, transaction);
+}
+
+export async function createOrder(
+  actor: OrderActor,
+  input: {
+    projectId: number;
+    contractorId?: number;
+    neededByDate?: string | null;
+    notes?: string | null;
+    items: OrderItemInput[];
+  },
+) {
+  return sequelize.transaction((transaction) => createOrderInternal(actor, input, transaction));
+}
+
+export async function createOrderIdempotent(
+  actor: OrderActor,
+  input: {
+    projectId: number;
+    contractorId?: number;
+    neededByDate?: string | null;
+    notes?: string | null;
+    items: OrderItemInput[];
+  },
+  idempotencyKey?: string | null,
+) {
+  return runIdempotentTransaction({
+    userId: actor.id,
+    scope: 'order_create',
+    idempotencyKey,
+    normalizedPayload: input,
+    statusCode: 201,
+    work: (transaction) => createOrderInternal(actor, input, transaction),
   });
 }
 
@@ -472,7 +520,7 @@ export async function approveOrder(
     }
 
     await notifyRoles(
-      ['admin', 'treasury'],
+      ['admin', 'treasury', 'procurement'],
       {
         type: 'order_approved',
         title: `موافقة على طلبية المقاول ${contractor?.name ?? ''}`.trim(),
@@ -517,13 +565,33 @@ export async function deliverOrder(
       transaction,
       lock: Transaction.LOCK.UPDATE,
     });
-    const receivedMap = new Map<number, string>(
-      (input.items ?? []).map((item) => [item.id, item.receivedQuantity]),
-    );
+    const orderItemIds = new Set(items.map((item) => item.id));
+    const receivedMap = new Map<number, string>();
+    for (const inputItem of input.items ?? []) {
+      if (!orderItemIds.has(inputItem.id)) {
+        throw AppError.badRequest(
+          ErrorCodes.VALIDATION_ERROR,
+          `الصنف رقم #${inputItem.id} لا ينتمي إلى هذه الطلبية`,
+        );
+      }
+      if (receivedMap.has(inputItem.id)) {
+        throw AppError.badRequest(
+          ErrorCodes.VALIDATION_ERROR,
+          `تكرار الصنف رقم #${inputItem.id} في بيانات الاستلام`,
+        );
+      }
+      receivedMap.set(inputItem.id, inputItem.receivedQuantity);
+    }
 
+    const receivedSummary: Array<{ id: number; requested: string; received: string }> = [];
     for (const item of items) {
       item.received_quantity = receivedMap.get(item.id) ?? item.quantity;
       await item.save({ transaction });
+      receivedSummary.push({
+        id: item.id,
+        requested: item.quantity,
+        received: item.received_quantity,
+      });
     }
 
     order.status = 'delivered';
@@ -538,7 +606,7 @@ export async function deliverOrder(
         entity_id: order.id,
         action: 'delivered',
         actor_user_id: actor.id,
-        metadata: { orderNo: order.order_no },
+        metadata: { orderNo: order.order_no, items: receivedSummary },
       },
       { transaction },
     );
@@ -670,7 +738,11 @@ export async function rejectOrder(
   });
 }
 
-export async function cancelOrder(orderId: number, actor: OrderActor) {
+export async function cancelOrder(
+  orderId: number,
+  actor: OrderActor,
+  reason?: string | null,
+) {
   return sequelize.transaction(async (transaction) => {
     const order = await ContractorOrder.findByPk(orderId, {
       transaction,
@@ -685,8 +757,143 @@ export async function cancelOrder(orderId: number, actor: OrderActor) {
       throw AppError.conflict(ErrorCodes.CONFLICT, 'لا يمكن إلغاء طلبية تمت مراجعتها مسبقًا');
     }
 
+    const previousStatus = order.status;
+    const trimmedReason = reason?.trim() || null;
     order.status = 'cancelled';
+    if (trimmedReason) {
+      order.reject_reason = trimmedReason;
+    }
     await order.save({ transaction });
+
+    await AuditEvent.create(
+      {
+        entity_type: 'contractor_order',
+        entity_id: order.id,
+        action: 'cancelled',
+        actor_user_id: actor.id,
+        reason: trimmedReason,
+        metadata: {
+          orderNo: order.order_no,
+          previousStatus,
+          nextStatus: 'cancelled',
+          contractorId: order.contractor_id,
+          createdByUserId: order.created_by_user_id,
+        },
+      },
+      { transaction },
+    );
+
+    return getOrderById(order.id, transaction);
+  });
+}
+
+const PROCUREMENT_LABELS: Record<ProcurementStatus, string> = {
+  available: 'متوفر',
+  unavailable: 'غير متوفر',
+  provided: 'تم التوفير',
+};
+
+export async function updateOrderProcurement(
+  orderId: number,
+  actor: OrderActor,
+  input: {
+    procurementStatus: ProcurementStatus;
+    procurementNote?: string | null;
+  },
+) {
+  return sequelize.transaction(async (transaction) => {
+    const order = await ContractorOrder.findByPk(orderId, {
+      transaction,
+      lock: Transaction.LOCK.UPDATE,
+    });
+    if (!order) throw AppError.notFound('الطلبية غير موجودة');
+
+    if (order.status === 'rejected' || order.status === 'cancelled') {
+      throw AppError.conflict(
+        ErrorCodes.CONFLICT,
+        'لا يمكن تحديث حالة التوفر لطلبية مرفوضة أو ملغاة',
+      );
+    }
+    if (order.status === 'delivered') {
+      throw AppError.conflict(
+        ErrorCodes.CONFLICT,
+        'الطلبية تم استلامها بالفعل في الموقع',
+      );
+    }
+
+    const trimmedNote = input.procurementNote?.trim() || null;
+    order.procurement_status = input.procurementStatus;
+    order.procurement_note = trimmedNote;
+    order.procurement_by_user_id = actor.id;
+    order.procurement_updated_at = new Date();
+    await order.save({ transaction });
+
+    await AuditEvent.create(
+      {
+        entity_type: 'contractor_order',
+        entity_id: order.id,
+        action: `procurement_${input.procurementStatus}`,
+        actor_user_id: actor.id,
+        reason: trimmedNote,
+        metadata: {
+          orderNo: order.order_no,
+          procurementStatus: input.procurementStatus,
+        },
+      },
+      { transaction },
+    );
+
+    const [contractor, project, actorUser, supervisorIds, guardIds] = await Promise.all([
+      Contractor.findByPk(order.contractor_id, { attributes: ['id', 'name'], transaction }),
+      Project.findByPk(order.project_id, { attributes: ['id', 'name'], transaction }),
+      User.findByPk(actor.id, { attributes: ['id', 'full_name'], transaction }),
+      getProjectSupervisorUserIds(order.project_id, transaction),
+      input.procurementStatus === 'provided'
+        ? getProjectGuardUserIds(order.project_id, transaction)
+        : Promise.resolve([] as number[]),
+    ]);
+
+    const contractorUserIds = await getContractorNotifyUserIds(
+      order.contractor_id,
+      order.created_by_user_id,
+      transaction,
+    );
+
+    const statusLabel = PROCUREMENT_LABELS[input.procurementStatus];
+    const actorName = actorUser?.full_name ?? 'مسؤول المشتريات';
+    const notePart = trimmedNote ? ` • ملاحظة: ${trimmedNote}` : '';
+    const title = `تحديث المشتريات للطلبية ${order.order_no}: ${statusLabel}`;
+    const body = `حدّد ${actorName} حالة طلبية المقاول ${contractor?.name ?? ''} لمشروع ${project?.name ?? ''} إلى "${statusLabel}"${notePart}`;
+
+    const directTargets = Array.from(
+      new Set([...supervisorIds, ...contractorUserIds, ...guardIds]),
+    ).filter((id) => id !== actor.id);
+
+    if (directTargets.length > 0) {
+      await notifyUsers(
+        directTargets,
+        {
+          type: `order_procurement_${input.procurementStatus}`,
+          title,
+          body,
+          entityType: 'order',
+          entityId: order.id,
+        },
+        transaction,
+      );
+    }
+
+    await notifyRoles(
+      ['admin', 'treasury'],
+      {
+        type: `order_procurement_${input.procurementStatus}`,
+        title,
+        body,
+        entityType: 'order',
+        entityId: order.id,
+      },
+      { excludeUserId: actor.id, transaction },
+    );
 
     return getOrderById(order.id, transaction);
   });

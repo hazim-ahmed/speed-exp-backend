@@ -5,9 +5,11 @@ import { validate } from '../middlewares/validateMiddleware';
 import { idParamSchema } from '../validators/common';
 import {
   approveOrderSchema,
+  cancelOrderSchema,
   createOrderSchema,
   deliverOrderSchema,
   listOrdersQuerySchema,
+  procurementOrderSchema,
   rejectOrderSchema,
   updateOrderSchema,
 } from '../validators/orderValidators';
@@ -23,14 +25,14 @@ router.get(
 
 router.get(
   '/',
-  requireRole('admin', 'treasury', 'supervisor', 'board_member', 'contractor', 'guard'),
+  requireRole('admin', 'treasury', 'supervisor', 'board_member', 'contractor', 'guard', 'procurement'),
   validate({ query: listOrdersQuerySchema }),
   orderController.listOrders,
 );
 
 router.get(
   '/:id',
-  requireRole('admin', 'treasury', 'supervisor', 'board_member', 'contractor', 'guard'),
+  requireRole('admin', 'treasury', 'supervisor', 'board_member', 'contractor', 'guard', 'procurement'),
   validate({ params: idParamSchema }),
   orderController.getOrder,
 );
@@ -71,9 +73,16 @@ router.post(
 );
 
 router.post(
+  '/:id/procurement',
+  requireRole('procurement', 'admin', 'treasury'),
+  validate({ params: idParamSchema, body: procurementOrderSchema }),
+  orderController.updateProcurement,
+);
+
+router.post(
   '/:id/cancel',
   requireRole('contractor', 'admin', 'treasury'),
-  validate({ params: idParamSchema }),
+  validate({ params: idParamSchema, body: cancelOrderSchema }),
   orderController.cancelOrder,
 );
 

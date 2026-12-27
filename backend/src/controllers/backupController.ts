@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
-import { config } from '../config/env';
+import { logger } from '../config/logger';
 import * as backupService from '../services/backupService';
-import { AppError } from '../errors/AppError';
+import { assertCronAuthorized, withCronLock } from '../utils/cronAuth';
 
 export async function listBackups(_req: Request, res: Response): Promise<void> {
   const data = await backupService.listDatabaseBackups();
@@ -18,26 +18,23 @@ export async function runManualBackup(req: Request, res: Response): Promise<void
 
 export async function downloadBackup(req: Request, res: Response): Promise<void> {
   const id = Number(req.params.id);
-  const { filename, payloadJson } = await backupService.getDatabaseBackupDownload(id);
+  const { filename, payloadJson, checksumSha256 } =
+    await backupService.getDatabaseBackupDownload(id, req.user?.id);
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.setHeader('X-Backup-Checksum-Sha256', checksumSha256);
   res.send(payloadJson);
 }
 
 export async function runCronBackup(req: Request, res: Response): Promise<void> {
-  const secret = config.cronSecret;
-  if (secret) {
-    const authHeader = req.get('authorization') ?? '';
-    const xCronSecret = req.get('x-cron-secret') ?? '';
-    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    if (bearer !== secret && xCronSecret !== secret) {
-      throw AppError.unauthorized('غير مصرح بتشغيل النسخ الاحتياطي التلقائي');
-    }
-  }
+  assertCronAuthorized(req, 'backup', 'غير مصرح بتشغيل النسخ الاحتياطي التلقائي');
+  logger.info({ jobName: 'backup', ip: req.ip }, 'Running scheduled database backup');
 
-  const data = await backupService.createDatabaseBackup({
-    backupType: 'scheduled',
-    createdByUserId: null,
-  });
+  const data = await withCronLock('backup', () =>
+    backupService.createDatabaseBackup({
+      backupType: 'scheduled',
+      createdByUserId: null,
+    }),
+  );
   res.status(201).json({ success: true, data });
 }

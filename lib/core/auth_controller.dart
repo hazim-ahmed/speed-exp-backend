@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/auth_models.dart';
 import '../services/api_service.dart';
+import '../services/biometric_auth_service.dart';
 import '../services/saved_accounts_service.dart';
 import 'api_exception.dart';
 import 'config.dart';
@@ -53,7 +54,10 @@ class AuthController extends ChangeNotifier {
       if (cachedRaw != null && cachedRaw.isNotEmpty) {
         try {
           final map = jsonDecode(cachedRaw) as Map<String, dynamic>;
-          return SavedSession(token: token, user: UserModel.fromJson(map));
+          final cached = UserModel.fromJson(map);
+          if (_decodeUserFromJwt(token)?.id == cached.id) {
+            return SavedSession(token: token, user: cached);
+          }
         } catch (_) {
           // Fall back to decoding the JWT payload locally.
         }
@@ -82,8 +86,8 @@ class AuthController extends ChangeNotifier {
       }
       final id = payload['sub'];
       final loginName = payload['loginName']?.toString() ?? '';
-      final role = payload['role']?.toString() ?? 'admin';
-      if (id is! num || loginName.isEmpty) return null;
+      final role = payload['role']?.toString() ?? '';
+      if (id is! int || id <= 0 || loginName.isEmpty || role.isEmpty) return null;
       return UserModel(
         id: id.toInt(),
         fullName: loginName,
@@ -115,7 +119,11 @@ class AuthController extends ChangeNotifier {
         if (cachedRaw != null && cachedRaw.isNotEmpty) {
           try {
             final map = jsonDecode(cachedRaw) as Map<String, dynamic>;
-            _currentUser = UserModel.fromJson(map);
+            final cached = UserModel.fromJson(map);
+            if (_decodeUserFromJwt(token)?.id != cached.id) {
+              throw const FormatException('Session changed');
+            }
+            _currentUser = cached;
             _isInitializing = false;
             notifyListeners();
             unawaited(_refreshUserSilently());
@@ -181,7 +189,9 @@ class AuthController extends ChangeNotifier {
         'loginName': user.loginName,
         'role': user.role,
         'supervisorCode': user.supervisorCode,
+        'contractorId': user.contractorId,
         'canCreateSupervisors': user.canCreateSupervisors,
+        'canCreateDisbursementOrders': user.canCreateDisbursementOrders,
         'assignedProjectIds': user.assignedProjectIds,
       }),
     );
@@ -210,11 +220,37 @@ class AuthController extends ChangeNotifier {
       await SavedAccountsService.instance.upsertAccount(
         SavedAccount(
           loginName: loginName.trim(),
-          password: password,
           fullName: result.user.fullName,
           role: result.user.role,
         ),
       );
+      await BiometricAuthService.updateTokenIfEnabled(
+        loginName: loginName.trim(),
+        token: result.token,
+      );
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> restoreSessionWithToken(String token) async {
+    _isLoading = true;
+    _sessionMessage = null;
+    notifyListeners();
+    try {
+      await apiService.client.setToken(token);
+      final profile = await apiService.getCurrentUser();
+      final user = profile.toUserModel();
+      _currentUser = user;
+      await _saveCachedUser(user);
+    } on ApiException catch (e) {
+      if (e.isUnauthorized || e.statusCode == 403) {
+        await apiService.client.clearToken();
+        await _clearCachedUser();
+        await BiometricAuthService.disable();
+      }
+      rethrow;
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -224,6 +260,7 @@ class AuthController extends ChangeNotifier {
   Future<void> logout({String? message}) async {
     await apiService.client.clearToken();
     await _clearCachedUser();
+    await BiometricAuthService.disable();
     _currentUser = null;
     _sessionMessage = message;
     notifyListeners();

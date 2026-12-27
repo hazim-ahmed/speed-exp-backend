@@ -36,6 +36,15 @@ class ApiClient {
   VoidCallback? onUnauthorized;
 
   String? _token;
+  final _revision = ValueNotifier<int>(0);
+  ValueListenable<int> get sessionChanges => _revision;
+  int get _session => _revision.value;
+
+  void _checkSession(int session) {
+    if (session != _session) {
+      throw const ApiException(code: 'SESSION_CHANGED', message: 'تغيرت جلسة المستخدم');
+    }
+  }
 
   String? get token => _token;
   bool get hasToken => _token != null && _token!.isNotEmpty;
@@ -44,11 +53,13 @@ class ApiClient {
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getString(AppConfig.tokenStorageKey);
     _token = (saved != null && saved.isNotEmpty) ? saved : null;
+    _revision.value++;
     return _token;
   }
 
   Future<void> setToken(String? token) async {
     _token = (token != null && token.isNotEmpty) ? token : null;
+    _revision.value++;
     final prefs = await SharedPreferences.getInstance();
     if (_token == null) {
       await prefs.remove(AppConfig.tokenStorageKey);
@@ -94,10 +105,12 @@ class ApiClient {
     bool handleUnauthorized = true,
   }) async {
     try {
+      final session = _session;
       final response = await _client.get(
         _buildUri(path, queryParameters),
         headers: _headers(includeJsonContentType: false),
       );
+      _checkSession(session);
       return await _handleJsonResponse(response, handleUnauthorized: handleUnauthorized);
     } on ApiException {
       rethrow;
@@ -110,14 +123,21 @@ class ApiClient {
     String path, {
     Map<String, dynamic>? body,
     Map<String, dynamic>? queryParameters,
+    Map<String, String>? extraHeaders,
     bool handleUnauthorized = true,
   }) async {
     try {
+      final headers = _headers();
+      if (extraHeaders != null && extraHeaders.isNotEmpty) {
+        headers.addAll(extraHeaders);
+      }
+      final session = _session;
       final response = await _client.post(
         _buildUri(path, queryParameters),
-        headers: _headers(),
+        headers: headers,
         body: body != null ? jsonEncode(body) : null,
       );
+      _checkSession(session);
       return await _handleJsonResponse(response, handleUnauthorized: handleUnauthorized);
     } on ApiException {
       rethrow;
@@ -132,11 +152,13 @@ class ApiClient {
     bool handleUnauthorized = true,
   }) async {
     try {
+      final session = _session;
       final response = await _client.put(
         _buildUri(path),
         headers: _headers(),
         body: body != null ? jsonEncode(body) : null,
       );
+      _checkSession(session);
       return await _handleJsonResponse(response, handleUnauthorized: handleUnauthorized);
     } on ApiException {
       rethrow;
@@ -151,11 +173,13 @@ class ApiClient {
     bool handleUnauthorized = true,
   }) async {
     try {
+      final session = _session;
       final response = await _client.patch(
         _buildUri(path),
         headers: _headers(),
         body: body != null ? jsonEncode(body) : null,
       );
+      _checkSession(session);
       return await _handleJsonResponse(response, handleUnauthorized: handleUnauthorized);
     } on ApiException {
       rethrow;
@@ -187,8 +211,10 @@ class ApiClient {
           contentType: MediaType.parse(mimeType),
         ),
       );
+      final session = _session;
       final streamed = await _client.send(request);
       final response = await http.Response.fromStream(streamed);
+      _checkSession(session);
       return await _handleJsonResponse(response, handleUnauthorized: true);
     } on ApiException {
       rethrow;
@@ -206,11 +232,13 @@ class ApiClient {
       if (_token != null && _token!.isNotEmpty) {
         headers['Authorization'] = 'Bearer $_token';
       }
+      final session = _session;
       final response = await _client.get(
         _buildUri(path, queryParameters),
         headers: headers,
       );
 
+      _checkSession(session);
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final contentType =
             response.headers['content-type'] ?? 'application/octet-stream';
@@ -233,7 +261,7 @@ class ApiClient {
 
       if (response.statusCode == 401) {
         await clearToken();
-        onUnauthorized?.call();
+        if (_token == null) onUnauthorized?.call();
       }
       throw ApiException.fromResponse(
         statusCode: response.statusCode,
@@ -274,7 +302,7 @@ class ApiClient {
 
     if (response.statusCode == 401 && handleUnauthorized) {
       await clearToken();
-      onUnauthorized?.call();
+      if (_token == null) onUnauthorized?.call();
     }
 
     throw ApiException.fromResponse(
@@ -296,6 +324,7 @@ class ApiClient {
   }
 
   void dispose() {
+    _revision.dispose();
     _client.close();
   }
 }

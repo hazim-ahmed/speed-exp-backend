@@ -30,6 +30,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
   bool _isLoading = true;
   String? _errorMessage;
   List<VoucherModel> _vouchers = const [];
+  int _vouchersRequestSeq = 0;
 
   // Reference lists for filters & dialogs
   List<ProjectModel> _projects = const [];
@@ -53,7 +54,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
   @override
   void initState() {
     super.initState();
-    OfflineQueueService.instance.ensureLoaded();
+    OfflineQueueService.forApi(widget.apiService).ensureLoaded();
     _loadInitial();
   }
 
@@ -104,6 +105,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
 
   Future<void> _loadVouchers({int? page}) async {
     final targetPage = page ?? _currentPage;
+    final requestSeq = ++_vouchersRequestSeq;
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -121,7 +123,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
         page: targetPage,
         limit: _pageSize,
       );
-      if (!mounted) return;
+      if (!mounted || requestSeq != _vouchersRequestSeq) return;
       setState(() {
         _vouchers = result.items;
         _currentPage = result.page;
@@ -130,13 +132,13 @@ class _VouchersScreenState extends State<VouchersScreen> {
         _isLoading = false;
       });
     } on ApiException catch (e) {
-      if (!mounted) return;
+      if (!mounted || requestSeq != _vouchersRequestSeq) return;
       setState(() {
         _errorMessage = e.message;
         _isLoading = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || requestSeq != _vouchersRequestSeq) return;
       setState(() {
         _errorMessage = 'تعذر تحميل قائمة السندات. يرجى المحاولة مرة أخرى.';
         _isLoading = false;
@@ -405,9 +407,9 @@ class _VouchersScreenState extends State<VouchersScreen> {
           runSpacing: 8,
           children: [
             ListenableBuilder(
-              listenable: OfflineQueueService.instance,
+              listenable: OfflineQueueService.forApi(widget.apiService),
               builder: (context, _) {
-                final count = OfflineQueueService.instance.pendingCount;
+                final count = OfflineQueueService.forApi(widget.apiService).pendingCount;
                 if (count == 0) return const SizedBox.shrink();
                 return OutlinedButton.icon(
                   onPressed: () => showDialog<void>(

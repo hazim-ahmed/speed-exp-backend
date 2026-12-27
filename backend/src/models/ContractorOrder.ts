@@ -8,6 +8,7 @@ import {
 } from 'sequelize';
 
 export type OrderStatus = 'pending' | 'approved' | 'delivered' | 'rejected' | 'cancelled';
+export type ProcurementStatus = 'available' | 'unavailable' | 'provided';
 
 export class ContractorOrder extends Model<
   InferAttributes<ContractorOrder>,
@@ -28,6 +29,10 @@ export class ContractorOrder extends Model<
   declare delivery_note: CreationOptional<string | null>;
   declare delivered_by_user_id: CreationOptional<number | null>;
   declare delivered_at: CreationOptional<Date | null>;
+  declare procurement_status: CreationOptional<ProcurementStatus | null>;
+  declare procurement_note: CreationOptional<string | null>;
+  declare procurement_by_user_id: CreationOptional<number | null>;
+  declare procurement_updated_at: CreationOptional<Date | null>;
   declare was_modified: CreationOptional<boolean>;
   declare created_at: CreationOptional<Date>;
   declare updated_at: CreationOptional<Date>;
@@ -51,6 +56,10 @@ export function initContractorOrderModel(sequelize: Sequelize): typeof Contracto
       delivery_note: { type: DataTypes.TEXT, allowNull: true },
       delivered_by_user_id: { type: DataTypes.INTEGER, allowNull: true },
       delivered_at: { type: DataTypes.DATE, allowNull: true },
+      procurement_status: { type: DataTypes.STRING(30), allowNull: true },
+      procurement_note: { type: DataTypes.TEXT, allowNull: true },
+      procurement_by_user_id: { type: DataTypes.INTEGER, allowNull: true },
+      procurement_updated_at: { type: DataTypes.DATE, allowNull: true },
       was_modified: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
       created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
       updated_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

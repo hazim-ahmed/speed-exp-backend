@@ -64,6 +64,10 @@ class ContractorOrderModel {
     this.deliveryNote,
     this.deliveredByUserId,
     this.deliveredAt,
+    this.procurementStatus,
+    this.procurementNote,
+    this.procurementByUserId,
+    this.procurementUpdatedAt,
     this.createdAt,
     this.contractorName,
     this.contractorPhone,
@@ -72,6 +76,7 @@ class ContractorOrderModel {
     this.creatorName,
     this.reviewerName,
     this.receiverName,
+    this.procurementUserName,
     this.items = const [],
   });
 
@@ -91,6 +96,10 @@ class ContractorOrderModel {
   final String? deliveryNote;
   final int? deliveredByUserId;
   final String? deliveredAt;
+  final String? procurementStatus;
+  final String? procurementNote;
+  final int? procurementByUserId;
+  final String? procurementUpdatedAt;
   final String? createdAt;
   final String? contractorName;
   final String? contractorPhone;
@@ -99,6 +108,7 @@ class ContractorOrderModel {
   final String? creatorName;
   final String? reviewerName;
   final String? receiverName;
+  final String? procurementUserName;
   final List<ContractorOrderItemModel> items;
 
   bool get isPending => status == 'pending';
@@ -106,6 +116,22 @@ class ContractorOrderModel {
   bool get isDelivered => status == 'delivered';
   bool get isRejected => status == 'rejected';
   bool get isCancelled => status == 'cancelled';
+  bool get isProcurementAvailable => procurementStatus == 'available';
+  bool get isProcurementUnavailable => procurementStatus == 'unavailable';
+  bool get isProcurementProvided => procurementStatus == 'provided';
+
+  String get procurementStatusLabel {
+    switch (procurementStatus) {
+      case 'available':
+        return 'متوفر';
+      case 'unavailable':
+        return 'غير متوفر';
+      case 'provided':
+        return 'تم التوفير';
+      default:
+        return 'بانتظار فحص المشتريات';
+    }
+  }
 
   String get projectDisplayName {
     if (projectCode != null &&
@@ -140,6 +166,7 @@ class ContractorOrderModel {
     final creatorMap = asJsonMap(json['creator']);
     final reviewerMap = asJsonMap(json['reviewer']);
     final receiverMap = asJsonMap(json['receiver']);
+    final procurementUserMap = asJsonMap(json['procurementUser']);
     final rawItems = asJsonList(json['items']);
 
     return ContractorOrderModel(
@@ -179,6 +206,18 @@ class ContractorOrderModel {
       deliveredAt: parseNullableString(
         json['deliveredAt'] ?? json['delivered_at'],
       ),
+      procurementStatus: parseNullableString(
+        json['procurementStatus'] ?? json['procurement_status'],
+      ),
+      procurementNote: parseNullableString(
+        json['procurementNote'] ?? json['procurement_note'],
+      ),
+      procurementByUserId: parseNullableInt(
+        json['procurementByUserId'] ?? json['procurement_by_user_id'],
+      ),
+      procurementUpdatedAt: parseNullableString(
+        json['procurementUpdatedAt'] ?? json['procurement_updated_at'],
+      ),
       createdAt: parseNullableString(
         json['createdAt'] ?? json['created_at'],
       ),
@@ -196,6 +235,9 @@ class ContractorOrderModel {
       ),
       receiverName: parseNullableString(
         receiverMap?['fullName'] ?? receiverMap?['full_name'],
+      ),
+      procurementUserName: parseNullableString(
+        procurementUserMap?['fullName'] ?? procurementUserMap?['full_name'],
       ),
       items: rawItems.map(ContractorOrderItemModel.fromJson).toList(),
     );

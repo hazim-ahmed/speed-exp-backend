@@ -13,6 +13,7 @@ export interface AuthUser {
   supervisorCode: string | null;
   contractorId: number | null;
   canCreateSupervisors: boolean;
+  canCreateDisbursementOrders: boolean;
 }
 
 declare global {
@@ -28,6 +29,7 @@ interface JwtPayload {
   sub: number;
   loginName: string;
   role: string;
+  tokenVersion?: number;
 }
 
 export async function authMiddleware(
@@ -59,6 +61,14 @@ export async function authMiddleware(
   if (!user.is_active) {
     throw new AppError(403, ErrorCodes.USER_INACTIVE, 'حساب المستخدم غير نشط');
   }
+  if (
+    typeof decoded.tokenVersion !== 'number' ||
+    decoded.tokenVersion !== (user.token_version ?? 1)
+  ) {
+    throw AppError.unauthorized(
+      'انتهت صلاحية الجلسة بسبب تغيير كلمة المرور أو الصلاحيات. يرجى تسجيل الدخول مرة أخرى.',
+    );
+  }
 
   req.user = {
     id: user.id,
@@ -68,6 +78,7 @@ export async function authMiddleware(
     supervisorCode: user.supervisor_code ?? null,
     contractorId: user.contractor_id ?? null,
     canCreateSupervisors: Boolean(user.can_create_supervisors),
+    canCreateDisbursementOrders: Boolean(user.can_create_disbursement_orders),
   };
 
   next();

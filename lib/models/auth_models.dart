@@ -15,6 +15,8 @@ String userRoleLabel(String role) {
       return 'مقاول';
     case 'guard':
       return 'حارس مشروع';
+    case 'procurement':
+      return 'مسؤول المشتريات';
     default:
       return role;
   }
@@ -52,6 +54,7 @@ class UserModel {
     this.contractorId,
     this.isActive = true,
     this.canCreateSupervisors = false,
+    this.canCreateDisbursementOrders = false,
     this.assignedProjectIds = const [],
   });
 
@@ -63,6 +66,7 @@ class UserModel {
   final int? contractorId;
   final bool isActive;
   final bool canCreateSupervisors;
+  final bool canCreateDisbursementOrders;
   final List<int> assignedProjectIds;
 
   bool get isAdmin => role == 'admin';
@@ -71,9 +75,14 @@ class UserModel {
   bool get isBoardMember => role == 'board_member';
   bool get isContractor => role == 'contractor';
   bool get isGuard => role == 'guard';
+  bool get isProcurement => role == 'procurement';
   bool get canWriteVouchers => isAdmin || isTreasury || isSupervisor;
   bool get canManageSupervisors =>
       isAdmin || (isTreasury && canCreateSupervisors);
+  bool get canAccessDisbursementOrders =>
+      isAdmin || isTreasury || isBoardMember || canCreateDisbursementOrders;
+  bool get canWriteDisbursementOrders =>
+      isAdmin || isTreasury || canCreateDisbursementOrders;
   bool get isReadOnlyBoard => isBoardMember;
   String get roleLabel => userRoleLabel(role);
 
@@ -92,6 +101,11 @@ class UserModel {
       isActive: parseBool(json['isActive'] ?? json['is_active'], true),
       canCreateSupervisors: parseBool(
         json['canCreateSupervisors'] ?? json['can_create_supervisors'],
+        false,
+      ),
+      canCreateDisbursementOrders: parseBool(
+        json['canCreateDisbursementOrders'] ??
+            json['can_create_disbursement_orders'],
         false,
       ),
       assignedProjectIds: (json['assignedProjectIds'] as List<dynamic>? ??
@@ -130,6 +144,7 @@ class UserProfileModel {
     this.contractorId,
     required this.isActive,
     this.canCreateSupervisors = false,
+    this.canCreateDisbursementOrders = false,
     this.assignedProjectIds = const [],
     this.assignedProjects = const [],
     this.pushEnabled = false,
@@ -147,6 +162,7 @@ class UserProfileModel {
   final int? contractorId;
   final bool isActive;
   final bool canCreateSupervisors;
+  final bool canCreateDisbursementOrders;
   final List<int> assignedProjectIds;
   final List<AssignedProjectSummary> assignedProjects;
   final bool pushEnabled;
@@ -188,6 +204,11 @@ class UserProfileModel {
         json['canCreateSupervisors'] ?? json['can_create_supervisors'],
         false,
       ),
+      canCreateDisbursementOrders: parseBool(
+        json['canCreateDisbursementOrders'] ??
+            json['can_create_disbursement_orders'],
+        false,
+      ),
       assignedProjectIds: parsedIds,
       assignedProjects: parsedProjects,
       pushEnabled: parseBool(json['pushEnabled'], false),
@@ -209,6 +230,7 @@ class UserProfileModel {
       contractorId: contractorId,
       isActive: isActive,
       canCreateSupervisors: canCreateSupervisors,
+      canCreateDisbursementOrders: canCreateDisbursementOrders,
       assignedProjectIds: assignedProjectIds,
     );
   }

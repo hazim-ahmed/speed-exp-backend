@@ -72,7 +72,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     widget.authController.addListener(_handleAuthChanged);
-    OfflineQueueService.instance.ensureLoaded();
+    OfflineQueueService.forApi(widget.apiService).ensureLoaded();
     SavedAccountsService.instance.ensureLoaded();
     if (widget.authController.currentUser?.canManageSupervisors ?? false) {
       _usersLoadedOnce = true;
@@ -202,50 +202,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
 
     final loginName = widget.authController.currentUser?.loginName;
-    if (loginName == null || loginName.isEmpty) return;
-
-    final passCtrl = TextEditingController();
-    final formKey = GlobalKey<FormState>();
-    final password = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('تفعيل الدخول بالبصمة / الوجه'),
-        content: Form(
-          key: formKey,
-          child: TextFormField(
-            controller: passCtrl,
-            obscureText: true,
-            decoration: const InputDecoration(
-              labelText: 'أدخل كلمة المرور الحالية للتأكيد *',
-              prefixIcon: Icon(Icons.fingerprint_rounded),
-            ),
-            validator: (v) =>
-                (v == null || v.isEmpty) ? 'كلمة المرور مطلوبة' : null,
-          ),
+    final token = widget.apiService.client.token;
+    if (loginName == null ||
+        loginName.isEmpty ||
+        token == null ||
+        token.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('يرجى تسجيل الدخول أولاً لتفعيل البصمة.'),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (formKey.currentState?.validate() ?? false) {
-                Navigator.of(ctx).pop(passCtrl.text);
-              }
-            },
-            child: const Text('تفعيل'),
-          ),
-        ],
-      ),
-    );
-    passCtrl.dispose();
-    if (password == null || !mounted) return;
+      );
+      return;
+    }
 
     setState(() => _biometricBusy = true);
     await BiometricAuthService.enable(
       loginName: loginName,
-      password: password,
+      token: token,
     );
     if (!mounted) return;
     setState(() {
@@ -253,7 +226,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _biometricBusy = false;
     });
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('تم تفعيل الدخول بالبصمة بنجاح.')),
+      const SnackBar(
+        content: Text(
+          'تم تفعيل الدخول بالبصمة باستخدام جلسة مشفّرة قابلة للإبطال.',
+        ),
+      ),
     );
   }
 
@@ -330,6 +307,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final nameCtrl = TextEditingController(text: target.fullName);
     final passCtrl = TextEditingController();
     String selectedRole = target.role;
+    int? selectedContractor = target.contractorId;
+    bool canCreateDisbursementOrders = target.canCreateDisbursementOrders;
     bool obscure = true;
     bool saving = false;
     String? dialogError;
@@ -408,6 +387,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           value: 'guard',
                           child: Text('حارس مشروع (guard)'),
                         ),
+                        DropdownMenuItem(
+                          value: 'procurement',
+                          child: Text('مسؤول المشتريات (procurement)'),
+                        ),
                       ],
                       onChanged: saving
                           ? null
@@ -417,7 +400,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               }
                             },
                     ),
+                    if (selectedRole == 'contractor')
+                      DropdownButtonFormField<int>(
+                        isExpanded: true,
+                        initialValue: selectedContractor,
+                        decoration: const InputDecoration(labelText: 'المقاول المرتبط'),
+                        items: [
+                          for (final c in _contractors)
+                            DropdownMenuItem(value: c.id, child: Text(c.name)),
+                          if (selectedContractor != null &&
+                              !_contractors.any((c) => c.id == selectedContractor))
+                            DropdownMenuItem(value: selectedContractor, child: Text('المقاول الحالي #$selectedContractor')),
+                        ],
+                        onChanged: saving ? null : (id) => setDialogState(() => selectedContractor = id),
+                        validator: (id) => id == null ? 'اختر المقاول المرتبط' : null,
+                      ),
                     const SizedBox(height: 12),
+                    SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('صلاحية إنشاء أوامر الصرف'),
+                      subtitle: const Text(
+                        'السماح لهذا المستخدم بإصدار أوامر صرف لأي مستفيد',
+                      ),
+                      value: canCreateDisbursementOrders,
+                      onChanged: saving
+                          ? null
+                          : (val) => setDialogState(
+                                () => canCreateDisbursementOrders = val,
+                              ),
+                    ),
+                    const SizedBox(height: 8),
                     TextFormField(
                       controller: passCtrl,
                       enabled: !saving,
@@ -467,6 +479,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           target.id,
                           fullName: nameCtrl.text.trim(),
                           role: selectedRole,
+                          contractorId: selectedRole == 'contractor' ? selectedContractor : null,
+                          canCreateDisbursementOrders:
+                              canCreateDisbursementOrders,
                           password: passCtrl.text.isNotEmpty
                               ? passCtrl.text
                               : null,
@@ -1178,9 +1193,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     : null,
               ),
             ListenableBuilder(
-              listenable: OfflineQueueService.instance,
+              listenable: OfflineQueueService.forApi(widget.apiService),
               builder: (context, _) {
-                final count = OfflineQueueService.instance.pendingCount;
+                final count = OfflineQueueService.forApi(widget.apiService).pendingCount;
                 return ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.cloud_off_rounded),
@@ -1234,11 +1249,77 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _switchToSavedAccount(SavedAccount account) async {
     if (_switchingAccount) return;
+    final passCtrl = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    bool obscure = true;
+    final password = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('التبديل إلى ${account.fullName}'),
+          content: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'اسم الدخول: ${account.loginName}',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: passCtrl,
+                  obscureText: obscure,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    labelText: 'كلمة المرور *',
+                    prefixIcon: const Icon(Icons.lock_outline),
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        obscure
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                      ),
+                      onPressed: () =>
+                          setDialogState(() => obscure = !obscure),
+                    ),
+                  ),
+                  validator: (v) =>
+                      (v == null || v.isEmpty) ? 'كلمة المرور مطلوبة' : null,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (formKey.currentState?.validate() ?? false) {
+                  Navigator.of(ctx).pop(passCtrl.text);
+                }
+              },
+              child: const Text('تأكيد التبديل'),
+            ),
+          ],
+        ),
+      ),
+    );
+    passCtrl.dispose();
+    if (password == null || !mounted) return;
+
     setState(() => _switchingAccount = true);
     try {
       await widget.authController.login(
         loginName: account.loginName,
-        password: account.password,
+        password: password,
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -2050,6 +2131,7 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
   String _role = 'supervisor';
   int? _contractorId;
   bool _canCreateSupervisors = false;
+  bool _canCreateDisbursementOrders = false;
   final Set<int> _selectedProjectIds = {};
   bool _submitting = false;
   String? _error;
@@ -2088,6 +2170,8 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
         canCreateSupervisors: (!widget.supervisorOnly && effectiveRole == 'treasury')
             ? _canCreateSupervisors
             : null,
+        canCreateDisbursementOrders:
+            !widget.supervisorOnly ? _canCreateDisbursementOrders : null,
         assignedProjectIds:
             (effectiveRole == 'supervisor' || effectiveRole == 'guard')
                 ? _selectedProjectIds.toList()
@@ -2221,6 +2305,10 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
                         value: 'guard',
                         child: Text('حارس مشروع (guard)'),
                       ),
+                      DropdownMenuItem(
+                        value: 'procurement',
+                        child: Text('مسؤول المشتريات (procurement)'),
+                      ),
                     ],
                     onChanged: _submitting
                         ? null
@@ -2328,6 +2416,22 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
                     ),
                   ),
                 const SizedBox(height: 12),
+                if (!widget.supervisorOnly) ...[
+                  const SizedBox(height: 6),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('صلاحية إنشاء أوامر الصرف'),
+                    subtitle: const Text(
+                      'السماح للمستخدم بإصدار أوامر صرف لأي مستفيد',
+                    ),
+                    value: _canCreateDisbursementOrders,
+                    onChanged: _submitting
+                        ? null
+                        : (val) => setState(
+                              () => _canCreateDisbursementOrders = val,
+                            ),
+                  ),
+                ],
                 if ((widget.supervisorOnly ||
                         _role == 'supervisor' ||
                         _role == 'guard') &&

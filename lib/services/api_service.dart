@@ -69,6 +69,7 @@ class ApiService {
     String? supervisorCode,
     int? contractorId,
     bool? canCreateSupervisors,
+    bool? canCreateDisbursementOrders,
     List<int>? assignedProjectIds,
     String? custodyName,
     String? openingAmount,
@@ -88,6 +89,7 @@ class ApiService {
           'supervisorCode': supervisorCode.trim(),
         'contractorId': ?contractorId,
         'canCreateSupervisors': ?canCreateSupervisors,
+        'canCreateDisbursementOrders': ?canCreateDisbursementOrders,
         'assignedProjectIds': ?assignedProjectIds,
         if (hasOpeningCustody)
           'openCustody': {
@@ -106,17 +108,20 @@ class ApiService {
 
   Future<UserProfileModel> updateUser(
     int userId, {
+    int? contractorId,
     String? fullName,
     String? role,
     String? supervisorCode,
     bool? isActive,
     bool? canCreateSupervisors,
+    bool? canCreateDisbursementOrders,
     List<int>? assignedProjectIds,
     String? password,
   }) async {
     final res = await client.patch(
       '/users/$userId',
       body: {
+        'contractorId': ?contractorId,
         if (fullName != null) 'fullName': fullName.trim(),
         'role': ?role,
         if (supervisorCode != null)
@@ -125,6 +130,7 @@ class ApiService {
               : supervisorCode.trim(),
         'isActive': ?isActive,
         'canCreateSupervisors': ?canCreateSupervisors,
+        'canCreateDisbursementOrders': ?canCreateDisbursementOrders,
         'assignedProjectIds': ?assignedProjectIds,
         if (password != null && password.isNotEmpty) 'password': password,
       },
@@ -613,6 +619,7 @@ class ApiService {
 
   Future<VoucherModel> createDraftVoucher(
     CreateVoucherInput input, {
+    String? idempotencyKey,
     String? extractOverrideReason,
   }) async {
     final body = input.toJson();
@@ -621,7 +628,9 @@ class ApiService {
     if (overrideReason != null && overrideReason.trim().isNotEmpty) {
       body['extractOverrideReason'] = overrideReason.trim();
     }
-    final res = await client.post('/vouchers', body: body);
+    final res = await client.post('/vouchers', body: body,
+      extraHeaders: {'Idempotency-Key': ?idempotencyKey},
+    );
     return VoucherModel.fromJson(asJsonMap(res['data']) ?? const {});
   }
 
@@ -860,6 +869,29 @@ class ApiService {
     );
   }
 
+  Future<Map<String, dynamic>> expensesSummary({
+    String? fromDate,
+    String? toDate,
+    int? projectId,
+    int? expenseCategoryId,
+    String? paymentMethod,
+    bool? generalOnly,
+  }) async {
+    final res = await client.get(
+      '/reports/expenses',
+      queryParameters: {
+        if (fromDate != null && fromDate.isNotEmpty) 'fromDate': fromDate,
+        if (toDate != null && toDate.isNotEmpty) 'toDate': toDate,
+        'projectId': ?projectId,
+        'expenseCategoryId': ?expenseCategoryId,
+        if (paymentMethod != null && paymentMethod.isNotEmpty)
+          'paymentMethod': paymentMethod,
+        if (generalOnly == true) 'generalOnly': 'true',
+      },
+    );
+    return asJsonMap(asJsonMap(res['data'])?['summary']) ?? const {};
+  }
+
   Future<DownloadedFile> downloadExpensesExcel({
     String? fromDate,
     String? toDate,
@@ -906,6 +938,11 @@ class ApiService {
     return asJsonList(res['data'])
         .map(ContractorExtractModel.fromJson)
         .toList();
+  }
+
+  Future<ContractorExtractModel> getExtract(int id) async {
+    final res = await client.get('/extracts/$id');
+    return ContractorExtractModel.fromJson(asJsonMap(res['data']) ?? const {});
   }
 
   Future<ContractorExtractModel> createExtract({

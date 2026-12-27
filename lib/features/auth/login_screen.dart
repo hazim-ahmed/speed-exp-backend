@@ -42,17 +42,21 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _loginWithBiometrics() async {
     if (widget.authController.isLoading) return;
-    final creds = await BiometricAuthService.authenticateAndGetCredentials();
-    if (creds == null || !mounted) return;
+    final session = await BiometricAuthService.authenticateAndGetSession();
+    if (session == null || !mounted) return;
     setState(() => _errorMessage = null);
     try {
-      await widget.authController.login(
-        loginName: creds.loginName,
-        password: creds.password,
-      );
+      await widget.authController.restoreSessionWithToken(session.token);
     } on ApiException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      final stillEnabled = await BiometricAuthService.isEnabled();
+      if (!mounted) return;
+      setState(() {
+        _biometricAvailable = stillEnabled;
+        _errorMessage = e.isUnauthorized
+            ? 'انتهت صلاحية الجلسة المحفوظة للبصمة. يرجى الدخول بكلمة المرور.'
+            : e.message;
+      });
     } catch (_) {
       if (!mounted) return;
       setState(() {

@@ -5,6 +5,7 @@ import { redisCache } from '../config/redis';
 import { AppError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/errorCodes';
 import {
+  AuditEvent,
   CashCustody,
   CashMovement,
   Contractor,
@@ -26,6 +27,7 @@ export interface CreateUserInput {
   contractorId?: number | null;
   isActive?: boolean;
   canCreateSupervisors?: boolean;
+  canCreateDisbursementOrders?: boolean;
   assignedProjectIds?: number[];
   openCustody?: {
     custodyName: string;
@@ -41,6 +43,7 @@ export interface UpdateUserInput {
   contractorId?: number | null;
   isActive?: boolean;
   canCreateSupervisors?: boolean;
+  canCreateDisbursementOrders?: boolean;
   assignedProjectIds?: number[];
   password?: string;
 }
@@ -54,6 +57,7 @@ export interface UserDto {
   contractorId: number | null;
   isActive: boolean;
   canCreateSupervisors: boolean;
+  canCreateDisbursementOrders: boolean;
   createdAt: Date;
   updatedAt: Date;
   cashCustody: {
@@ -108,6 +112,7 @@ function toUserDto(
     contractorId: user.contractor_id ?? null,
     isActive: user.is_active,
     canCreateSupervisors: Boolean(user.can_create_supervisors),
+    canCreateDisbursementOrders: Boolean(user.can_create_disbursement_orders),
     createdAt: user.created_at,
     updatedAt: user.updated_at,
     cashCustody: user.cashCustody
@@ -365,6 +370,7 @@ export async function createUser(input: CreateUserInput): Promise<UserDto> {
         is_active: input.isActive ?? true,
         can_create_supervisors:
           input.role === 'treasury' ? Boolean(input.canCreateSupervisors) : false,
+        can_create_disbursement_orders: Boolean(input.canCreateDisbursementOrders),
       },
       { transaction },
     );
@@ -422,12 +428,26 @@ export async function createUser(input: CreateUserInput): Promise<UserDto> {
   });
 }
 
-export async function updateUser(userId: number, input: UpdateUserInput): Promise<UserDto> {
+export async function updateUser(
+  userId: number,
+  input: UpdateUserInput,
+  actorUserId?: number,
+): Promise<UserDto> {
   return sequelize.transaction(async (transaction) => {
     const user = await User.findByPk(userId, { transaction });
     if (!user) {
       throw AppError.notFound('المستخدم غير موجود');
     }
+
+    const beforeSnapshot = {
+      role: user.role,
+      isActive: user.is_active,
+      contractorId: user.contractor_id ?? null,
+      canCreateSupervisors: Boolean(user.can_create_supervisors),
+      canCreateDisbursementOrders: Boolean(user.can_create_disbursement_orders),
+    };
+
+    let shouldBumpTokenVersion = false;
 
     if (input.supervisorCode !== undefined) {
       if (input.supervisorCode !== null) {
@@ -440,10 +460,14 @@ export async function updateUser(userId: number, input: UpdateUserInput): Promis
       user.full_name = input.fullName.trim();
     }
 
-    if (input.role !== undefined) {
+    if (input.role !== undefined && input.role !== user.role) {
+      shouldBumpTokenVersion = true;
       user.role = input.role;
       if (input.role !== 'treasury') {
         user.can_create_supervisors = false;
+      }
+      if (input.role !== 'contractor') {
+        user.contractor_id = null;
       }
       if (
         input.supervisorCode === undefined &&
@@ -454,20 +478,77 @@ export async function updateUser(userId: number, input: UpdateUserInput): Promis
       }
     }
 
-    if (input.isActive !== undefined) {
+    if (user.role === 'contractor') {
+      const nextContractorId =
+        input.contractorId !== undefined ? input.contractorId : user.contractor_id;
+      if (!nextContractorId) {
+        throw AppError.badRequest(
+          ErrorCodes.VALIDATION_ERROR,
+          'يجب اختيار المقاول المرتبط بهذا الحساب',
+        );
+      }
+      const contractor = await Contractor.findByPk(nextContractorId, { transaction });
+      if (!contractor) {
+        throw AppError.notFound('المقاول المحدد غير موجود');
+      }
+      user.contractor_id = contractor.id;
+    } else if (input.contractorId !== undefined) {
+      user.contractor_id = null;
+    }
+
+    if (input.isActive !== undefined && input.isActive !== user.is_active) {
       user.is_active = input.isActive;
+      shouldBumpTokenVersion = true;
     }
 
     if (input.canCreateSupervisors !== undefined) {
-      user.can_create_supervisors =
-        user.role === 'treasury' ? Boolean(input.canCreateSupervisors) : false;
+      const nextVal = user.role === 'treasury' ? Boolean(input.canCreateSupervisors) : false;
+      if (nextVal !== Boolean(user.can_create_supervisors)) {
+        shouldBumpTokenVersion = true;
+      }
+      user.can_create_supervisors = nextVal;
+    }
+
+    if (input.canCreateDisbursementOrders !== undefined) {
+      const nextVal = Boolean(input.canCreateDisbursementOrders);
+      if (nextVal !== Boolean(user.can_create_disbursement_orders)) {
+        shouldBumpTokenVersion = true;
+      }
+      user.can_create_disbursement_orders = nextVal;
     }
 
     if (input.password !== undefined) {
       user.password_hash = await bcrypt.hash(input.password, 12);
+      shouldBumpTokenVersion = true;
+    }
+
+    if (shouldBumpTokenVersion) {
+      user.token_version = (user.token_version ?? 1) + 1;
     }
 
     await user.save({ transaction });
+
+    await AuditEvent.create(
+      {
+        entity_type: 'user',
+        entity_id: user.id,
+        action: 'updated',
+        actor_user_id: actorUserId ?? user.id,
+        metadata: {
+          before: beforeSnapshot,
+          after: {
+            role: user.role,
+            isActive: user.is_active,
+            contractorId: user.contractor_id ?? null,
+            canCreateSupervisors: Boolean(user.can_create_supervisors),
+            canCreateDisbursementOrders: Boolean(user.can_create_disbursement_orders),
+          },
+          passwordChanged: input.password !== undefined,
+          sessionsInvalidated: shouldBumpTokenVersion,
+        },
+      },
+      { transaction },
+    );
 
     if (user.role !== 'supervisor' && user.role !== 'guard') {
       await SupervisorProject.destroy({

@@ -132,6 +132,7 @@ describe('Phase 7: Excel (.xlsx) Reports — Project P&L & Expenses', () => {
       .send({
         direction: 'disbursement',
         purpose: 'contractor_payment',
+        extractOverrideReason: 'دفعة اختبار معتمدة من المدير دون مستخلص',
         paymentMethod: 'cash',
         amount: '12000.00',
         voucherDate: '2026-01-16',
@@ -685,7 +686,12 @@ async function setupBaseline(adminId: number) {
       .post(`/api/v1/vouchers/${splitDraft.body.data.id}/confirm`)
       .set('Authorization', `Bearer ${token}`)
       .send();
-    const p111LineId = splitConfirm.body.data.lines[0].id;
+    expect(splitConfirm.status).toBe(200);
+    const p111Line = splitConfirm.body.data.lines.find(
+      (line: { project_id: number }) => line.project_id === p111.id,
+    );
+    expect(p111Line).toBeDefined();
+    const p111LineId = p111Line.id;
 
     // Refund 100 against p111's line
     const refConfirm = await agent

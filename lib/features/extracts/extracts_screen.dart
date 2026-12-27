@@ -169,7 +169,19 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
     }
   }
 
-  Future<void> _openPayVoucherDialog(ContractorExtractModel extract) async {
+  Future<void> _openPayVoucherDialog(ContractorExtractModel selected) async {
+    final ContractorExtractModel extract;
+    try {
+      extract = await widget.apiService.getExtract(selected.id);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر تحديث التفاصيل. أعد المحاولة.')),
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
     if (_projects.isEmpty ||
         _contractors.isEmpty ||
         _expenseCategories.isEmpty) {

@@ -17,6 +17,15 @@ export async function ensureTestDbReady(): Promise<void> {
 export async function resetTestData(): Promise<void> {
   await sequelize.query(`
     TRUNCATE TABLE
+      idempotency_keys,
+      database_backups,
+      notifications,
+      disbursement_order_payments,
+      disbursement_orders,
+      contractor_order_items,
+      contractor_orders,
+      contractor_extracts,
+      supervisor_projects,
       audit_events,
       attachments,
       bank_transactions,

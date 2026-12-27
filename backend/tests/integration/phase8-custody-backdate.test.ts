@@ -60,6 +60,7 @@ describe('Phase 8: Custody Backdated Disbursement Validation', () => {
       .send({
         direction: 'disbursement',
         purpose: 'contractor_payment',
+        extractOverrideReason: 'دفعة اختبار معتمدة من المدير دون مستخلص',
         paymentMethod: 'cash',
         voucherDate: '2026-01-05',
         amount: '2500.00',
@@ -89,6 +90,7 @@ describe('Phase 8: Custody Backdated Disbursement Validation', () => {
       .send({
         direction: 'disbursement',
         purpose: 'contractor_payment',
+        extractOverrideReason: 'دفعة اختبار معتمدة من المدير دون مستخلص',
         paymentMethod: 'cash',
         voucherDate: '2026-01-05',
         partyName: 'مورد',
@@ -126,6 +128,7 @@ describe('Phase 8: Custody Backdated Disbursement Validation', () => {
       .send({
         direction: 'disbursement',
         purpose: 'contractor_payment',
+        extractOverrideReason: 'دفعة اختبار معتمدة من المدير دون مستخلص',
         paymentMethod: 'cash',
         voucherDate: '2026-01-08',
         amount: '800.00',
@@ -156,6 +159,7 @@ describe('Phase 8: Custody Backdated Disbursement Validation', () => {
       .send({
         direction: 'disbursement',
         purpose: 'contractor_payment',
+        extractOverrideReason: 'دفعة اختبار معتمدة من المدير دون مستخلص',
         paymentMethod: 'cash',
         voucherDate: '2026-01-05',
         amount: '300.00',
@@ -179,6 +183,7 @@ describe('Phase 8: Custody Backdated Disbursement Validation', () => {
       .send({
         direction: 'disbursement',
         purpose: 'contractor_payment',
+        extractOverrideReason: 'دفعة اختبار معتمدة من المدير دون مستخلص',
         paymentMethod: 'cash',
         voucherDate: '2026-01-05',
         amount: '100.00',
@@ -231,6 +236,7 @@ describe('Phase 8: Custody Backdated Disbursement Validation', () => {
       .send({
         direction: 'disbursement',
         purpose: 'contractor_payment',
+        extractOverrideReason: 'دفعة اختبار معتمدة من المدير دون مستخلص',
         paymentMethod: 'cash',
         voucherDate: '2025-12-31',
         amount: '100.00',

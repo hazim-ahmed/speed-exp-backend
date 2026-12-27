@@ -16,7 +16,15 @@ class OfflineQueueDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final queue = OfflineQueueService.instance;
+    return ValueListenableBuilder<int>(
+      valueListenable: apiService.client.sessionChanges,
+      builder: (context, revision, child) => _buildQueue(context),
+    );
+  }
+
+  Widget _buildQueue(BuildContext context) {
+    final queue = OfflineQueueService.forApi(apiService);
+    queue.ensureLoaded();
     return ListenableBuilder(
       listenable: queue,
       builder: (context, _) {
@@ -26,7 +34,7 @@ class OfflineQueueDialog extends StatelessWidget {
             children: [
               Icon(Icons.cloud_off_rounded, color: AppTheme.warningColor),
               SizedBox(width: 8),
-              Text('المسودات المحفوظة بدون إنترنت'),
+              Expanded(child: Text('المسودات المحفوظة بدون إنترنت')),
             ],
           ),
           content: SizedBox(

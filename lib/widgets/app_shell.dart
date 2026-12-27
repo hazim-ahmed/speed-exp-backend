@@ -66,10 +66,18 @@ class AppShell extends StatelessWidget {
 
   List<int> _visibleDestinationIndices() {
     final Set<String>? allowed;
-    if (currentUser.isContractor || currentUser.isGuard) {
-      allowed = _contractorAllowedDestinationIds;
+    if (currentUser.isContractor ||
+        currentUser.isGuard ||
+        currentUser.isProcurement) {
+      allowed = {
+        ..._contractorAllowedDestinationIds,
+        if (currentUser.canAccessDisbursementOrders) 'disbursement_orders',
+      };
     } else if (currentUser.isSupervisor) {
-      allowed = _supervisorAllowedDestinationIds;
+      allowed = {
+        ..._supervisorAllowedDestinationIds,
+        if (currentUser.canAccessDisbursementOrders) 'disbursement_orders',
+      };
     } else {
       allowed = null;
     }
@@ -90,6 +98,7 @@ class AppShell extends StatelessWidget {
   static const Map<String, String> _secondarySubtitles = {
     'contractors': 'العقود وكشوف الحساب',
     'extracts': 'إصدار وصرف المستخلصات',
+    'disbursement_orders': 'إصدار وصرف لأي مستفيد',
     'orders': 'طلبيات المواد والمشاريع',
     'banks': 'الأرصدة والتحويلات',
     'cheques': 'المتابعة والتحصيل',
@@ -116,23 +125,17 @@ class AppShell extends StatelessWidget {
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (sheetCtx) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppTheme.borderColor,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
+        final maxSheetHeight = MediaQuery.sizeOf(sheetCtx).height * 0.85;
+        return SafeArea(
+          top: false,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxSheetHeight),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
               // User profile summary header
               Container(
                 padding: const EdgeInsets.all(14),
@@ -300,6 +303,8 @@ class AppShell extends StatelessWidget {
               ),
             ],
           ),
+            ),
+          ),
         );
       },
     );
@@ -405,6 +410,7 @@ class AppShell extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
+        titleSpacing: isDesktop ? 16 : 12,
         title: Row(
           children: [
             if (!isDesktop) ...[
@@ -566,7 +572,11 @@ class AppShell extends StatelessWidget {
             const VerticalDivider(width: 1),
           ],
           Expanded(
-            child: current.builder(context),
+            child: SafeArea(
+              top: false,
+              bottom: false,
+              child: current.builder(context),
+            ),
           ),
         ],
       ),

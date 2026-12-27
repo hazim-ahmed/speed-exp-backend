@@ -42,6 +42,6 @@ export async function createUser(req: Request, res: Response): Promise<void> {
 }
 
 export async function updateUser(req: Request, res: Response): Promise<void> {
-  const user = await userService.updateUser(Number(req.params.id), req.body);
+  const user = await userService.updateUser(Number(req.params.id), req.body, req.user?.id);
   res.json({ success: true, data: user });
 }

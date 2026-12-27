@@ -32,6 +32,12 @@ import { initContractorOrderModel, ContractorOrder } from './ContractorOrder';
 import { initContractorOrderItemModel, ContractorOrderItem } from './ContractorOrderItem';
 import { initWebPushSubscriptionModel, WebPushSubscription } from './WebPushSubscription';
 import { initDatabaseBackupModel, DatabaseBackup } from './DatabaseBackup';
+import { initDisbursementOrderModel, DisbursementOrder } from './DisbursementOrder';
+import {
+  initDisbursementOrderPaymentModel,
+  DisbursementOrderPayment,
+} from './DisbursementOrderPayment';
+import { initIdempotencyKeyModel, IdempotencyKey } from './IdempotencyKey';
 
 export function initModels(sequelize: Sequelize) {
   initUserModel(sequelize);
@@ -61,6 +67,9 @@ export function initModels(sequelize: Sequelize) {
   initContractorOrderItemModel(sequelize);
   initWebPushSubscriptionModel(sequelize);
   initDatabaseBackupModel(sequelize);
+  initDisbursementOrderModel(sequelize);
+  initDisbursementOrderPaymentModel(sequelize);
+  initIdempotencyKeyModel(sequelize);
 
   // Contractor <-> Project accounts
   Contractor.hasMany(ContractorProjectAccount, { foreignKey: 'contractor_id', as: 'accounts' });
@@ -228,8 +237,53 @@ export function initModels(sequelize: Sequelize) {
   User.hasMany(ContractorOrder, { foreignKey: 'delivered_by_user_id', as: 'deliveredOrders' });
   ContractorOrder.belongsTo(User, { foreignKey: 'delivered_by_user_id', as: 'receiver' });
 
+  User.hasMany(ContractorOrder, { foreignKey: 'procurement_by_user_id', as: 'procuredOrders' });
+  ContractorOrder.belongsTo(User, { foreignKey: 'procurement_by_user_id', as: 'procurementUser' });
+
   ContractorOrder.hasMany(ContractorOrderItem, { foreignKey: 'order_id', as: 'items' });
   ContractorOrderItem.belongsTo(ContractorOrder, { foreignKey: 'order_id', as: 'order' });
+
+  User.hasMany(DisbursementOrder, { foreignKey: 'created_by_user_id', as: 'createdDisbursementOrders' });
+  DisbursementOrder.belongsTo(User, { foreignKey: 'created_by_user_id', as: 'creator' });
+  User.hasMany(DisbursementOrder, { foreignKey: 'rejected_by', as: 'rejectedDisbursementOrders' });
+  DisbursementOrder.belongsTo(User, { foreignKey: 'rejected_by', as: 'rejector' });
+  Project.hasMany(DisbursementOrder, { foreignKey: 'project_id', as: 'disbursementOrders' });
+  DisbursementOrder.belongsTo(Project, { foreignKey: 'project_id', as: 'project' });
+  ExpenseCategory.hasMany(DisbursementOrder, {
+    foreignKey: 'expense_category_id',
+    as: 'disbursementOrders',
+  });
+  DisbursementOrder.belongsTo(ExpenseCategory, {
+    foreignKey: 'expense_category_id',
+    as: 'expenseCategory',
+  });
+  Voucher.hasMany(DisbursementOrder, { foreignKey: 'paid_voucher_id', as: 'disbursementOrders' });
+  DisbursementOrder.belongsTo(Voucher, { foreignKey: 'paid_voucher_id', as: 'paidVoucher' });
+
+  DisbursementOrder.hasMany(DisbursementOrderPayment, {
+    foreignKey: 'disbursement_order_id',
+    as: 'payments',
+  });
+  DisbursementOrderPayment.belongsTo(DisbursementOrder, {
+    foreignKey: 'disbursement_order_id',
+    as: 'disbursementOrder',
+  });
+  Voucher.hasOne(DisbursementOrderPayment, {
+    foreignKey: 'voucher_id',
+    as: 'disbursementOrderPayment',
+  });
+  DisbursementOrderPayment.belongsTo(Voucher, {
+    foreignKey: 'voucher_id',
+    as: 'voucher',
+  });
+  User.hasMany(DisbursementOrderPayment, {
+    foreignKey: 'created_by_user_id',
+    as: 'disbursementOrderPayments',
+  });
+  DisbursementOrderPayment.belongsTo(User, {
+    foreignKey: 'created_by_user_id',
+    as: 'creator',
+  });
 
   return {
     User,
@@ -259,6 +313,9 @@ export function initModels(sequelize: Sequelize) {
     ContractorOrderItem,
     WebPushSubscription,
     DatabaseBackup,
+    DisbursementOrder,
+    DisbursementOrderPayment,
+    IdempotencyKey,
   };
 }
 
@@ -290,6 +347,9 @@ export {
   ContractorOrderItem,
   WebPushSubscription,
   DatabaseBackup,
+  DisbursementOrder,
+  DisbursementOrderPayment,
+  IdempotencyKey,
 };
 
 export type { ProjectStatus } from './Project';

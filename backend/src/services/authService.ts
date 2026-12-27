@@ -3,7 +3,7 @@ import jwt, { SignOptions } from 'jsonwebtoken';
 import { config } from '../config/env';
 import { AppError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/errorCodes';
-import { CashCustody, Project, User } from '../models';
+import { AuditEvent, CashCustody, Project, User } from '../models';
 
 export async function login(loginName: string, password: string) {
   const user = await User.findOne({
@@ -47,6 +47,7 @@ export async function login(loginName: string, password: string) {
       sub: user.id,
       loginName: user.login_name,
       role: user.role,
+      tokenVersion: user.token_version ?? 1,
     },
     config.jwt.secret,
     signOptions,
@@ -69,6 +70,7 @@ export async function login(loginName: string, password: string) {
       supervisorCode: user.supervisor_code ?? null,
       contractorId: user.contractor_id ?? null,
       canCreateSupervisors: Boolean(user.can_create_supervisors),
+      canCreateDisbursementOrders: Boolean(user.can_create_disbursement_orders),
       assignedProjectIds: assignedProjects.map((p) => p.id),
       assignedProjects,
     },
@@ -85,6 +87,7 @@ export async function getCurrentUserProfile(userId: number) {
       'supervisor_code',
       'contractor_id',
       'can_create_supervisors',
+      'can_create_disbursement_orders',
       'is_active',
       'created_at',
     ],
@@ -113,6 +116,7 @@ export async function getCurrentUserProfile(userId: number) {
     supervisorCode: user.supervisor_code ?? null,
     contractorId: user.contractor_id ?? null,
     canCreateSupervisors: Boolean(user.can_create_supervisors),
+    canCreateDisbursementOrders: Boolean(user.can_create_disbursement_orders),
     assignedProjectIds: assignedProjects.map((p) => p.id),
     assignedProjects,
   };
@@ -138,5 +142,13 @@ export async function changePassword(
   }
 
   user.password_hash = await bcrypt.hash(newPassword, 12);
+  user.token_version = (user.token_version ?? 1) + 1;
   await user.save();
+
+  await AuditEvent.create({
+    entity_type: 'user',
+    entity_id: user.id,
+    action: 'password_changed',
+    actor_user_id: user.id,
+  });
 }

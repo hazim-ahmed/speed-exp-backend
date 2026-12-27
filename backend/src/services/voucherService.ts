@@ -28,6 +28,7 @@ import {
   VoucherStatus,
 } from '../models';
 import { formatMoney, sumMoney, toDecimal } from '../utils/decimal';
+import { runIdempotentTransaction } from '../utils/idempotency';
 import { computeContractorAccountStatement } from './contractorService';
 import { assertCustodyOutflowAllowed, lockUserCustodyAndGetBalance } from './custodyService';
 import { notifyRoles, notifyUsers } from './notificationService';
@@ -578,15 +579,18 @@ export async function resolveContractorExtractOverrideReason(
   return trimmedReason;
 }
 
-export async function createDraftVoucher(actorUserId: number, input: CreateVoucherInput) {
-  return sequelize.transaction(async (transaction) => {
-    await assertSupervisorVoucherRules(
-      actorUserId,
-      input.direction,
-      input.purpose,
-      input.paymentMethod,
-      transaction,
-    );
+export async function createDraftVoucherInternal(
+  actorUserId: number,
+  input: CreateVoucherInput,
+  transaction: Transaction,
+) {
+  await assertSupervisorVoucherRules(
+    actorUserId,
+    input.direction,
+    input.purpose,
+    input.paymentMethod,
+    transaction,
+  );
     const extractOverrideReason = await resolveContractorExtractOverrideReason(
       actorUserId,
       input.purpose,
@@ -667,6 +671,26 @@ export async function createDraftVoucher(actorUserId: number, input: CreateVouch
     );
 
     return getVoucherById(voucher.id, transaction);
+}
+
+export async function createDraftVoucher(actorUserId: number, input: CreateVoucherInput) {
+  return sequelize.transaction(async (transaction) => {
+    return createDraftVoucherInternal(actorUserId, input, transaction);
+  });
+}
+
+export async function createDraftVoucherIdempotent(
+  actorUserId: number,
+  input: CreateVoucherInput,
+  idempotencyKey?: string | null,
+) {
+  return runIdempotentTransaction({
+    userId: actorUserId,
+    scope: 'voucher_create',
+    idempotencyKey,
+    normalizedPayload: input,
+    statusCode: 201,
+    work: (transaction) => createDraftVoucherInternal(actorUserId, input, transaction),
   });
 }
 
@@ -820,7 +844,7 @@ export async function cancelDraftVoucher(
   });
 }
 
-async function confirmVoucherInternal(
+export async function confirmVoucherInternal(
   voucherId: number,
   actorUserId: number,
   confirmInput: ConfirmVoucherInput | undefined,

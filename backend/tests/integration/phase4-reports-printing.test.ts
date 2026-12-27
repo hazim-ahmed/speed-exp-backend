@@ -89,6 +89,7 @@ describe('Phase 4: Project P&L, Daily Journal & Chromium Arabic PDF Printing', (
       .send({
         direction: 'disbursement',
         purpose: 'contractor_payment',
+        extractOverrideReason: 'دفعة اختبار معتمدة من المدير دون مستخلص',
         paymentMethod: 'cash',
         amount: '12000.00',
         voucherDate: '2026-01-05',
@@ -258,6 +259,7 @@ describe('Phase 4: Project P&L, Daily Journal & Chromium Arabic PDF Printing', (
       .send({
         direction: 'disbursement',
         purpose: 'contractor_payment',
+        extractOverrideReason: 'دفعة اختبار معتمدة من المدير دون مستخلص',
         paymentMethod: 'cash',
         amount: '4500.50',
         voucherDate: '2026-02-01',
@@ -302,6 +304,7 @@ describe('Phase 4: Project P&L, Daily Journal & Chromium Arabic PDF Printing', (
       .send({
         direction: 'disbursement',
         purpose: 'contractor_payment',
+        extractOverrideReason: 'دفعة اختبار معتمدة من المدير دون مستخلص',
         paymentMethod: 'cheque',
         amount: '6000.00',
         voucherDate: '2026-02-01',

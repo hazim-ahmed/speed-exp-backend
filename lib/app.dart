@@ -15,6 +15,7 @@ import 'features/banks/banks_screen.dart';
 import 'features/cheques/cheques_screen.dart';
 import 'features/contractors/contractors_screen.dart';
 import 'features/custody/custody_screen.dart';
+import 'features/disbursement_orders/disbursement_orders_screen.dart';
 import 'features/extracts/extracts_screen.dart';
 import 'features/journal/daily_journal_screen.dart';
 import 'features/notifications/notifications_sheet.dart';
@@ -80,6 +81,7 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
       '/projects',
       '/contractors',
       '/extracts',
+      '/disbursement-orders',
       '/orders',
       '/banks',
       '/cheques',
@@ -143,6 +145,16 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
         icon: Icons.assignment_outlined,
         selectedIcon: Icons.assignment_rounded,
         builder: (_) => ExtractsScreen(
+          apiService: _apiService,
+          currentUser: _authController.currentUser,
+        ),
+      ),
+      AppDestination(
+        id: 'disbursement_orders',
+        label: 'أوامر الصرف',
+        icon: Icons.request_quote_outlined,
+        selectedIcon: Icons.request_quote_rounded,
+        builder: (_) => DisbursementOrdersScreen(
           apiService: _apiService,
           currentUser: _authController.currentUser,
         ),
@@ -228,8 +240,10 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
         if (user?.isSupervisor == true && _isSupervisorBlockedPath(path)) {
           return '/vouchers';
         }
-        if ((user?.isContractor == true || user?.isGuard == true) &&
-            !_isContractorAllowedPath(path)) {
+        if ((user?.isContractor == true ||
+                user?.isGuard == true ||
+                user?.isProcurement == true) &&
+            !_isLimitedRoleAllowedPath(path, user)) {
           return '/orders';
         }
         return null;
@@ -269,6 +283,7 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
               valueListenable: _unreadNotificationsCount,
               builder: (shellContext, unreadCount, _) {
                 return AppShell(
+                  key: ValueKey(user.id),
                   destinations: _destinations,
                   selectedIndex: selectedIndex,
                   unreadNotificationsCount: unreadCount,
@@ -314,6 +329,7 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
     final targetPath = switch (entityType) {
       'voucher' => '/vouchers',
       'extract' => '/extracts',
+      'disbursement_order' => '/disbursement-orders',
       'custody' => '/custody',
       'cheque' => '/cheques',
       'contractor_account' => '/contractors',
@@ -345,6 +361,7 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
     final currentUserId = _authController.currentUser?.id;
     if (currentUserId != null && _lastNotifsUserId != currentUserId) {
       _lastNotifsUserId = currentUserId;
+      _unreadNotificationsCount.value = 0;
       unawaited(_refreshUnreadNotifications());
       unawaited(
         PushNotificationService.instance.syncTokenWithBackend(_apiService),
@@ -393,10 +410,12 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
     final isSupervisor = _authController.currentUser?.isSupervisor == true;
     final isContractorOrGuard =
         _authController.currentUser?.isContractor == true ||
-        _authController.currentUser?.isGuard == true;
+        _authController.currentUser?.isGuard == true ||
+        _authController.currentUser?.isProcurement == true;
     final String? destinationId = switch (normalized) {
       'voucher' || 'vouchers' => 'vouchers',
       'extract' || 'extracts' => 'extracts',
+      'disbursement_order' || 'disbursement_orders' => 'disbursement_orders',
       'order' || 'orders' => 'orders',
       'custody' => 'custody',
       'project' || 'projects' => isSupervisor ? 'extracts' : 'projects',
@@ -411,7 +430,8 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
     if (isSupervisor && _isSupervisorBlockedPath(targetPath)) {
       return;
     }
-    if (isContractorOrGuard && !_isContractorAllowedPath(targetPath)) {
+    if (isContractorOrGuard &&
+        !_isLimitedRoleAllowedPath(targetPath, _authController.currentUser)) {
       return;
     }
     _router.go(targetPath);
@@ -430,7 +450,11 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
   ];
 
   String _defaultLandingPath(UserModel? user) {
-    if (user?.isContractor == true || user?.isGuard == true) return '/orders';
+    if (user?.isContractor == true ||
+        user?.isGuard == true ||
+        user?.isProcurement == true) {
+      return '/orders';
+    }
     if (user?.isSupervisor == true) return '/vouchers';
     if (user?.isBoardMember == true) return '/executive-overview';
     return '/journal';
@@ -442,7 +466,11 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
     );
   }
 
-  bool _isContractorAllowedPath(String path) {
+  bool _isLimitedRoleAllowedPath(String path, UserModel? user) {
+    if (path == '/disbursement-orders' ||
+        path.startsWith('/disbursement-orders/')) {
+      return user?.canAccessDisbursementOrders == true;
+    }
     return path == '/orders' ||
         path.startsWith('/orders/') ||
         path == '/settings' ||

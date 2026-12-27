@@ -132,6 +132,7 @@ describe('Phase 3: Banks, Transfers, Cheques & Attachments', () => {
       .send({
         direction: 'disbursement',
         purpose: 'contractor_payment',
+        extractOverrideReason: 'دفعة اختبار معتمدة من المدير دون مستخلص',
         paymentMethod: 'bank_transfer',
         amount: '15000.00',
         voucherDate: '2026-01-10',
@@ -236,6 +237,7 @@ describe('Phase 3: Banks, Transfers, Cheques & Attachments', () => {
       .send({
         direction: 'disbursement',
         purpose: 'contractor_payment',
+        extractOverrideReason: 'دفعة اختبار معتمدة من المدير دون مستخلص',
         paymentMethod: 'cheque',
         amount: '10000.00',
         voucherDate: '2026-01-10',
@@ -303,6 +305,7 @@ describe('Phase 3: Banks, Transfers, Cheques & Attachments', () => {
       .send({
         direction: 'disbursement',
         purpose: 'contractor_payment',
+        extractOverrideReason: 'دفعة اختبار معتمدة من المدير دون مستخلص',
         paymentMethod: 'cheque',
         amount: '8000.00',
         voucherDate: '2026-01-22',

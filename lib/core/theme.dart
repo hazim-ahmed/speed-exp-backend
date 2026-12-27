@@ -4,18 +4,26 @@ class AppTheme {
   const AppTheme._();
 
   static const Color primaryColor = Color(0xFF0F4C81); // Deep Executive Blue
+  static const Color primaryContainer = Color(0xFFEAF1FF);
   static const Color secondaryColor = Color(0xFF0D9488); // Accounting Teal
+  static const Color secondaryContainer = Color(0xFFF0FDFA);
   static const Color surfaceBg = Color(0xFFF8FAFC);
+  static const Color surfaceSubtle = Color(0xFFF1F5F9);
   static const Color cardColor = Colors.white;
   static const Color borderColor = Color(0xFFE2E8F0);
+  static const Color borderStrong = Color(0xFFCBD5E1);
   static const Color textPrimary = Color(0xFF0F172A);
   static const Color textSecondary = Color(0xFF475569);
 
   // Semantic accounting colors
   static const Color positiveColor = Color(0xFF15803D);
+  static const Color positiveContainer = Color(0xFFF0FDF4);
   static const Color negativeColor = Color(0xFFB91C1C);
+  static const Color negativeContainer = Color(0xFFFEF2F2);
   static const Color warningColor = Color(0xFFB45309);
+  static const Color warningContainer = Color(0xFFFFFBEB);
   static const Color infoColor = Color(0xFF0369A1);
+  static const Color infoContainer = Color(0xFFF0F9FF);
 
   static ThemeData light() {
     final colorScheme = ColorScheme.fromSeed(
@@ -30,6 +38,7 @@ class AppTheme {
       useMaterial3: true,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: surfaceBg,
+      fontFamily: 'IBM Plex Sans Arabic',
       fontFamilyFallback: const [
         'Segoe UI',
         'Tahoma',
@@ -77,11 +86,11 @@ class AppTheme {
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: borderColor),
+          borderSide: const BorderSide(color: borderStrong),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: borderColor),
+          borderSide: const BorderSide(color: borderStrong),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
@@ -152,6 +161,14 @@ class AppTheme {
           fontSize: 13,
         ),
         indicatorColor: primaryColor.withValues(alpha: 0.12),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: cardColor,
+        surfaceTintColor: Colors.transparent,
+        showDragHandle: true,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,

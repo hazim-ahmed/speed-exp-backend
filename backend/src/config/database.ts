@@ -22,7 +22,8 @@ export function createSequelizeInstance(overrideDb?: {
   };
 
   const isServerless = process.env.VERCEL === '1';
-  const databaseUrl = overrideDb ? undefined : process.env.DATABASE_URL?.trim();
+  // Integration tests truncate tables. Only use TEST_DB_* in test mode.
+  const databaseUrl = overrideDb || config.nodeEnv === 'test' ? undefined : process.env.DATABASE_URL?.trim();
 
   const commonOptions = {
     dialect: 'postgres' as const,

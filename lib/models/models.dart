@@ -5,6 +5,7 @@ export 'bank_models.dart';
 export 'cheque_models.dart';
 export 'contractor_models.dart';
 export 'custody_models.dart';
+export 'disbursement_order_models.dart';
 export 'extract_models.dart';
 export 'journal_models.dart';
 export 'order_models.dart';

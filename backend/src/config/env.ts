@@ -53,7 +53,7 @@ function parseTrustProxy(raw?: string): boolean | number | string {
 export function loadConfig(): AppConfig {
   const isTest = process.env.NODE_ENV === 'test';
   const host = (isTest ? process.env.TEST_DB_HOST : process.env.DB_HOST) || 'localhost';
-  const port = Number((isTest ? process.env.TEST_DB_PORT : process.env.DB_PORT) || 5432);
+  const port = Number(isTest ? process.env.TEST_DB_PORT || 5433 : process.env.DB_PORT || 5432);
   const name = (isTest ? process.env.TEST_DB_NAME : process.env.DB_NAME) || (isTest ? 'speed_exp_test' : 'speed_exp');
   const user = (isTest ? process.env.TEST_DB_USER : process.env.DB_USER) || 'postgres';
   const password = (isTest ? process.env.TEST_DB_PASSWORD : process.env.DB_PASSWORD) || 'postgres';

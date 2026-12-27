@@ -34,6 +34,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
   bool get _isContractor => widget.currentUser?.isContractor ?? false;
   bool get _isSupervisor => widget.currentUser?.isSupervisor ?? false;
   bool get _isGuard => widget.currentUser?.isGuard ?? false;
+  bool get _isProcurement => widget.currentUser?.isProcurement ?? false;
   bool get _isAdminOrTreasury =>
       (widget.currentUser?.isAdmin ?? false) ||
       (widget.currentUser?.isTreasury ?? false);
@@ -41,11 +42,13 @@ class _OrdersScreenState extends State<OrdersScreen> {
   bool get _canReviewOrder => _isSupervisor || _isAdminOrTreasury;
   bool get _canDeliverOrder =>
       _isGuard || _isSupervisor || _isAdminOrTreasury;
+  bool get _canManageProcurement => _isProcurement || _isAdminOrTreasury;
+  String? _procurementFilter;
 
   @override
   void initState() {
     super.initState();
-    OfflineQueueService.instance.ensureLoaded();
+    OfflineQueueService.forApi(widget.apiService).ensureLoaded();
     _loadInitial();
   }
 
@@ -90,7 +93,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
       _errorMessage = null;
     });
     try {
-      final list = await widget.apiService.listOrders(status: _statusFilter);
+      final list = await widget.apiService.listOrders(
+        status: _statusFilter,
+        procurementStatus: _procurementFilter,
+      );
       if (!mounted) return;
       setState(() {
         _orders = list;
@@ -277,11 +283,19 @@ class _OrdersScreenState extends State<OrdersScreen> {
   }
 
   Future<void> _confirmCancel(ContractorOrderModel order) async {
+    var reason = '';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('إلغاء الطلبية'),
-        content: Text('هل تريد إلغاء الطلبية ${order.orderNo}؟'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('هل تريد إلغاء الطلبية ${order.orderNo}؟'),
+          TextField(
+            maxLength: 1000,
+            decoration: const InputDecoration(labelText: 'سبب الإلغاء (اختياري)'),
+            onChanged: (value) => reason = value,
+          ),
+        ]),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -300,7 +314,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
     if (confirmed != true || !mounted) return;
 
     try {
-      await widget.apiService.cancelOrder(order.id);
+      await widget.apiService.cancelOrder(order.id, reason: reason);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('تم إلغاء الطلبية ${order.orderNo}')),
@@ -319,7 +333,19 @@ class _OrdersScreenState extends State<OrdersScreen> {
     }
   }
 
-  Future<void> _openDeliverDialog(ContractorOrderModel order) async {
+  Future<void> _openDeliverDialog(ContractorOrderModel selected) async {
+    final ContractorOrderModel order;
+    try {
+      order = await widget.apiService.getOrder(selected.id);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر تحديث التفاصيل. أعد المحاولة.')),
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
     final updated = await showDialog<ContractorOrderModel>(
       context: context,
       builder: (ctx) => _DeliverOrderDialog(
@@ -334,6 +360,91 @@ class _OrdersScreenState extends State<OrdersScreen> {
         ),
       );
       await _loadOrders();
+    }
+  }
+
+  Future<void> _openProcurementDialog(
+    ContractorOrderModel order,
+    String targetStatus,
+  ) async {
+    final noteCtrl = TextEditingController(text: order.procurementNote ?? '');
+    final statusLabel = switch (targetStatus) {
+      'available' => 'متوفر',
+      'unavailable' => 'غير متوفر',
+      'provided' => 'تم التوفير',
+      _ => targetStatus,
+    };
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('تحديث حالة المشتريات (${order.orderNo})'),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'سيتم تعيين حالة الطلبية إلى: $statusLabel',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: noteCtrl,
+                maxLines: 3,
+                decoration: InputDecoration(
+                  labelText: targetStatus == 'unavailable'
+                      ? 'سبب عدم التوفر / ملاحظة المشتريات'
+                      : 'ملاحظة المشتريات (اختياري)',
+                  hintText: targetStatus == 'provided'
+                      ? 'مثال: تم الشراء والتوجيه للموقع عبر المندوب'
+                      : 'أضف تفاصيل التوفر أو المورد...',
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text('تأكيد ($statusLabel)'),
+          ),
+        ],
+      ),
+    );
+    final noteText = noteCtrl.text.trim();
+    noteCtrl.dispose();
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await widget.apiService.updateOrderProcurement(
+        order.id,
+        procurementStatus: targetStatus,
+        procurementNote: noteText.isEmpty ? null : noteText,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('تم تحديث حالة المشتريات للطلبية ${order.orderNo} إلى "$statusLabel"'),
+        ),
+      );
+      await _loadOrders();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر تحديث حالة المشتريات.')),
+      );
     }
   }
 
@@ -376,7 +487,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
                           ? 'إرسال طلبات المواد والمستلزمات للمشاريع ومتابعة اعتماد المشرف'
                           : _isGuard
                               ? 'متابعة الطلبيات المعتمدة وتأكيد استلام المواد في الموقع'
-                              : 'استقبال طلبيات المقاولين ومراجعتها والموافقة عليها أو تعديلها أو رفضها',
+                              : _isProcurement
+                                  ? 'الاطلاع على جميع طلبيات المقاولين وتحديد توفر المواد والعمل على توفيرها'
+                                  : 'استقبال طلبيات المقاولين ومراجعتها والموافقة عليها أو تعديلها أو رفضها',
                       style: const TextStyle(
                         fontSize: 13.5,
                         color: AppTheme.textSecondary,
@@ -389,9 +502,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   runSpacing: 8,
                   children: [
                     ListenableBuilder(
-                      listenable: OfflineQueueService.instance,
+                      listenable: OfflineQueueService.forApi(widget.apiService),
                       builder: (context, _) {
-                        final count = OfflineQueueService.instance.pendingCount;
+                        final count = OfflineQueueService.forApi(widget.apiService).pendingCount;
                         if (count == 0) return const SizedBox.shrink();
                         return OutlinedButton.icon(
                           onPressed: () => showDialog<void>(
@@ -464,6 +577,30 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   ),
               ],
             ),
+            if (_canManageProcurement) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final entry in <String?, String>{
+                    null: 'كل حالات التوفر',
+                    'pending': 'بانتظار فحص المشتريات',
+                    'available': 'متوفر',
+                    'unavailable': 'غير متوفر',
+                    'provided': 'تم التوفير',
+                  }.entries)
+                    ChoiceChip(
+                      label: Text(entry.value),
+                      selected: _procurementFilter == entry.key,
+                      onSelected: (_) {
+                        setState(() => _procurementFilter = entry.key);
+                        _loadOrders();
+                      },
+                    ),
+                ],
+              ),
+            ],
             const SizedBox(height: 12),
             TextField(
               controller: _searchCtrl,
@@ -587,6 +724,38 @@ class _OrdersScreenState extends State<OrdersScreen> {
                         ),
                       ),
                     ),
+                    if (order.procurementStatus != null) ...[
+                      Builder(
+                        builder: (context) {
+                          final pColor = order.isProcurementProvided
+                              ? AppTheme.infoColor
+                              : order.isProcurementAvailable
+                                  ? AppTheme.positiveColor
+                                  : AppTheme.negativeColor;
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: pColor.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: pColor.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Text(
+                              'المشتريات: ${order.procurementStatusLabel}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: pColor,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
                   ],
                 ),
                 if (order.neededByDate != null)
@@ -831,6 +1000,60 @@ class _OrdersScreenState extends State<OrdersScreen> {
                 ),
               ),
             ],
+            if (order.procurementStatus != null) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: (order.isProcurementUnavailable
+                          ? AppTheme.negativeColor
+                          : order.isProcurementProvided
+                              ? AppTheme.infoColor
+                              : AppTheme.positiveColor)
+                      .withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: (order.isProcurementUnavailable
+                            ? AppTheme.negativeColor
+                            : order.isProcurementProvided
+                                ? AppTheme.infoColor
+                                : AppTheme.positiveColor)
+                        .withValues(alpha: 0.3),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'حالة المشتريات: ${order.procurementStatusLabel}${order.procurementUserName != null ? ' • بواسطة: ${order.procurementUserName}' : ''}',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: order.isProcurementUnavailable
+                            ? AppTheme.negativeColor
+                            : order.isProcurementProvided
+                                ? AppTheme.infoColor
+                                : AppTheme.positiveColor,
+                      ),
+                    ),
+                    if (order.procurementNote != null &&
+                        order.procurementNote!.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'ملاحظة المشتريات: ${order.procurementNote}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
             if (order.isApproved && _canDeliverOrder) ...[
               const SizedBox(height: 12),
               Align(
@@ -843,6 +1066,50 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   icon: const Icon(Icons.inventory_rounded, size: 18),
                   label: const Text('تأكيد استلام المواد'),
                 ),
+              ),
+            ],
+            if (_canManageProcurement &&
+                (order.isPending || order.isApproved)) ...[
+              const SizedBox(height: 12),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () =>
+                        _openProcurementDialog(order, 'unavailable'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.negativeColor,
+                      side: BorderSide(
+                        color: AppTheme.negativeColor.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    icon: const Icon(Icons.cancel_outlined, size: 17),
+                    label: const Text('غير متوفر'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () =>
+                        _openProcurementDialog(order, 'available'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.positiveColor,
+                      side: BorderSide(
+                        color: AppTheme.positiveColor.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    icon: const Icon(Icons.check_circle_outline, size: 17),
+                    label: const Text('متوفر'),
+                  ),
+                  FilledButton.icon(
+                    onPressed: () =>
+                        _openProcurementDialog(order, 'provided'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppTheme.infoColor,
+                    ),
+                    icon: const Icon(Icons.local_shipping_outlined, size: 17),
+                    label: const Text('تم التوفير'),
+                  ),
+                ],
               ),
             ],
             if (order.isPending && (_canReviewOrder || _canCreateOrder)) ...[
@@ -982,35 +1249,43 @@ class _CreateOrderDialogState extends State<_CreateOrderDialog> {
       _error = null;
     });
 
+    final queue = OfflineQueueService.forApi(widget.apiService);
+    final projectId = _projectId!;
+    final contractorId = widget.isContractor ? null : _contractorId;
+    final notes = _notesCtrl.text.trim();
+    final neededBy = _neededByDate;
+    final items = _items.map((i) => i.toJson()).toList();
+    final draftId = OfflineQueueService.newId();
     try {
       final created = await widget.apiService.createOrder(
-        projectId: _projectId!,
-        contractorId: widget.isContractor ? null : _contractorId,
-        neededByDate: _neededByDate,
-        notes: _notesCtrl.text.trim(),
-        items: _items.map((i) => i.toJson()).toList(),
+        idempotencyKey: OfflineQueueService.keyFor('order', draftId),
+        projectId: projectId,
+        contractorId: contractorId,
+        neededByDate: neededBy,
+        notes: notes,
+        items: items,
       );
       if (mounted) Navigator.of(context).pop(created);
     } on ApiException catch (e) {
-      if (e.statusCode == 0) {
-        await OfflineQueueService.instance.enqueue(
+      if (e.code == 'NETWORK_ERROR') {
+        final persisted = await queue.enqueue(
+          id: draftId,
           type: 'order',
-          title: 'طلبية مشروع #$_projectId (${_items.length} أصناف)',
+          title: 'طلبية مشروع #$projectId (${items.length} أصناف)',
           payload: {
-            'projectId': _projectId!,
-            if (!widget.isContractor && _contractorId != null)
-              'contractorId': _contractorId,
-            if (_neededByDate != null) 'neededByDate': _neededByDate,
-            if (_notesCtrl.text.trim().isNotEmpty)
-              'notes': _notesCtrl.text.trim(),
-            'items': _items.map((i) => i.toJson()).toList(),
+            'projectId': projectId,
+            'contractorId': ?contractorId,
+            'neededByDate': ?neededBy,
+            if (notes.isNotEmpty)
+              'notes': notes,
+            'items': items,
           },
         );
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             content: Text(
-              'لا يوجد اتصال بالإنترنت — تم حفظ الطلبية محلياً للمزامنة لاحقاً.',
+              persisted ? 'لا يوجد اتصال بالإنترنت — تم حفظ الطلبية محلياً للمزامنة لاحقاً.' : 'تعذر الحفظ الدائم. المسودة في الذاكرة فقط، زامنها قبل إغلاق التطبيق.',
             ),
           ),
         );
@@ -1023,27 +1298,11 @@ class _CreateOrderDialogState extends State<_CreateOrderDialog> {
         _submitting = false;
       });
     } catch (_) {
-      await OfflineQueueService.instance.enqueue(
-        type: 'order',
-        title: 'طلبية مشروع #$_projectId (${_items.length} أصناف)',
-        payload: {
-          'projectId': _projectId!,
-          if (!widget.isContractor && _contractorId != null)
-            'contractorId': _contractorId,
-          if (_neededByDate != null) 'neededByDate': _neededByDate,
-          if (_notesCtrl.text.trim().isNotEmpty) 'notes': _notesCtrl.text.trim(),
-          'items': _items.map((i) => i.toJson()).toList(),
-        },
-      );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'تعذر الاتصال بالخادم — تم حفظ الطلبية محلياً للمزامنة لاحقاً.',
-          ),
-        ),
-      );
-      Navigator.of(context).pop();
+      setState(() {
+        _error = 'تعذر التحقق من حفظ الطلبية. تحقق من القائمة قبل إعادة المحاولة.';
+        _submitting = false;
+      });
     }
   }
 
