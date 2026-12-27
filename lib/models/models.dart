@@ -1,6 +1,7 @@
 export 'attachment_models.dart';
 export 'audit_models.dart';
 export 'auth_models.dart';
+export 'company_models.dart';
 export 'bank_models.dart';
 export 'cheque_models.dart';
 export 'contractor_models.dart';

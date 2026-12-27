@@ -6,6 +6,7 @@ import { AppError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/errorCodes';
 import {
   AuditEvent,
+  Company,
   CashCustody,
   CashMovement,
   Contractor,
@@ -13,6 +14,7 @@ import {
   Project,
   SupervisorProject,
   User,
+  UserCompany,
   WebPushSubscription,
 } from '../models';
 import { UserRole } from '../models/User';
@@ -374,6 +376,14 @@ export async function createUser(input: CreateUserInput): Promise<UserDto> {
       },
       { transaction },
     );
+
+    const companies = await Company.findAll({ where: { is_active: true }, attributes: ['id', 'code'], transaction });
+    if (companies.length > 0) {
+      await UserCompany.bulkCreate(
+        companies.map((company) => ({ user_id: user.id, company_id: company.id, is_default: company.code === 'holding' })),
+        { transaction, ignoreDuplicates: true },
+      );
+    }
 
     const shouldAutoOpenCustody =
       !input.openCustody && (input.role === 'supervisor' || input.role === 'treasury');

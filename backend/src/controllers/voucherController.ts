@@ -7,7 +7,7 @@ export async function createDraftVoucher(req: Request, res: Response): Promise<v
   const idempotencyKey = extractIdempotencyKey(req);
   const result = await voucherService.createDraftVoucherIdempotent(
     req.user!.id,
-    req.body,
+    { ...req.body, companyId: req.user!.companyId },
     idempotencyKey,
   );
   if (result.replayed) {
@@ -20,7 +20,7 @@ export async function updateDraftVoucher(req: Request, res: Response): Promise<v
   const voucher = await voucherService.updateDraftVoucher(
     Number(req.params.id),
     req.user!.id,
-    req.body,
+    { ...req.body, companyId: req.user!.companyId },
     req.user!.role,
   );
   res.json({ success: true, data: voucher });
@@ -42,6 +42,7 @@ export async function confirmVoucher(req: Request, res: Response): Promise<void>
     req.user!.id,
     req.body,
     req.user!.role,
+    req.user!.companyId,
   );
   res.json({ success: true, data: result.voucher, idempotent: result.idempotent });
 }
@@ -59,6 +60,7 @@ export async function getVoucher(req: Request, res: Response): Promise<void> {
   const voucher = await voucherService.getVoucherById(Number(req.params.id), undefined, {
     id: req.user!.id,
     role: req.user!.role,
+    companyId: req.user!.companyId,
   });
   res.json({ success: true, data: voucher });
 }
@@ -69,6 +71,7 @@ export async function listVouchers(req: Request, res: Response): Promise<void> {
   const actor = {
     id: req.user!.id,
     role: req.user!.role,
+    companyId: req.user!.companyId,
   };
   if (q.page !== undefined) {
     const result = await voucherService.listVouchersPaginated(q, actor);

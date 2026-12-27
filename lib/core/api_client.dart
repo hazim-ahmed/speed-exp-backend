@@ -36,6 +36,7 @@ class ApiClient {
   VoidCallback? onUnauthorized;
 
   String? _token;
+  int? _companyId;
   final _revision = ValueNotifier<int>(0);
   ValueListenable<int> get sessionChanges => _revision;
   int get _session => _revision.value;
@@ -48,13 +49,26 @@ class ApiClient {
 
   String? get token => _token;
   bool get hasToken => _token != null && _token!.isNotEmpty;
+  int? get companyId => _companyId;
 
   Future<String?> loadSavedToken() async {
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getString(AppConfig.tokenStorageKey);
     _token = (saved != null && saved.isNotEmpty) ? saved : null;
+    _companyId = prefs.getInt('speed_exp_company_id');
     _revision.value++;
     return _token;
+  }
+
+  Future<void> setCompanyId(int? companyId) async {
+    _companyId = companyId;
+    final prefs = await SharedPreferences.getInstance();
+    if (companyId == null) {
+      await prefs.remove('speed_exp_company_id');
+    } else {
+      await prefs.setInt('speed_exp_company_id', companyId);
+    }
+    _revision.value++;
   }
 
   Future<void> setToken(String? token) async {
@@ -96,6 +110,7 @@ class ApiClient {
     if (_token != null && _token!.isNotEmpty) {
       headers['Authorization'] = 'Bearer $_token';
     }
+    if (_companyId != null) headers['X-Company-Id'] = _companyId.toString();
     return headers;
   }
 
@@ -201,6 +216,7 @@ class ApiClient {
       if (_token != null && _token!.isNotEmpty) {
         request.headers['Authorization'] = 'Bearer $_token';
       }
+      if (_companyId != null) request.headers['X-Company-Id'] = _companyId.toString();
       request.headers['Accept'] = 'application/json';
       request.fields.addAll(fields);
       request.files.add(
@@ -232,6 +248,7 @@ class ApiClient {
       if (_token != null && _token!.isNotEmpty) {
         headers['Authorization'] = 'Bearer $_token';
       }
+      if (_companyId != null) headers['X-Company-Id'] = _companyId.toString();
       final session = _session;
       final response = await _client.get(
         _buildUri(path, queryParameters),

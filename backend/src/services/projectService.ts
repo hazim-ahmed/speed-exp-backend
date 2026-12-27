@@ -13,6 +13,7 @@ export async function createProject(input: {
   costCenterCode: string;
   name: string;
   status?: ProjectStatus;
+  companyId?: number;
 }) {
   const existing = await Project.findOne({
     where: { cost_center_code: input.costCenterCode },
@@ -28,6 +29,7 @@ export async function createProject(input: {
     cost_center_code: input.costCenterCode,
     name: input.name,
     status: input.status ?? 'active',
+    company_id: input.companyId ?? 1,
   });
   await redisCache.invalidatePrefix('projects:');
   return project;
@@ -39,12 +41,15 @@ export async function listProjects(
 ) {
   const isSupervisor = actor?.role === 'supervisor';
   const cacheKey = isSupervisor
-    ? `projects:list:sup:${actor.id}:${filters.status ?? 'all'}:${filters.search ?? ''}`
-    : `projects:list:${filters.status ?? 'all'}:${filters.search ?? ''}`;
+    ? `projects:list:sup:${actor.id}:${'companyId' in (actor ?? {}) ? (actor as ScopeActor & { companyId?: number }).companyId ?? 1 : 1}:${filters.status ?? 'all'}:${filters.search ?? ''}`
+    : `projects:list:${'companyId' in (actor ?? {}) ? (actor as ScopeActor & { companyId?: number }).companyId ?? 1 : 1}:${filters.status ?? 'all'}:${filters.search ?? ''}`;
   const cached = await redisCache.getJson<Project[]>(cacheKey);
   if (cached) return cached;
 
   const where: Record<string, unknown> = {};
+  if (actor && 'companyId' in actor && typeof actor.companyId === 'number') {
+    where.company_id = actor.companyId;
+  }
   if (isSupervisor) {
     const assignedIds = await getSupervisorProjectIds(actor.id);
     if (assignedIds.length === 0) {
@@ -73,6 +78,9 @@ export async function listProjects(
 export async function getProjectById(projectId: number, actor?: ScopeActor) {
   await assertSupervisorProjectAccess(actor, projectId);
   const project = await Project.findByPk(projectId);
+  if (project && actor && 'companyId' in actor && project.company_id !== actor.companyId) {
+    throw AppError.notFound('المشروع غير موجود في الشركة الحالية');
+  }
   if (!project) {
     throw AppError.notFound('المشروع غير موجود');
   }
@@ -105,38 +113,39 @@ export const DEFAULT_EXPENSE_CATEGORY_NAMES = [
 
 export const DEFAULT_FALLBACK_EXPENSE_CATEGORY_NAME = 'مصاريف موقع نثرية';
 
-export async function ensureDefaultExpenseCategories(): Promise<ExpenseCategory[]> {
-  const existingCount = await ExpenseCategory.count();
+export async function ensureDefaultExpenseCategories(companyId = 1): Promise<ExpenseCategory[]> {
+  const existingCount = await ExpenseCategory.count({ where: { company_id: companyId } });
   if (existingCount === 0) {
     await ExpenseCategory.bulkCreate(
       DEFAULT_EXPENSE_CATEGORY_NAMES.map((name) => ({
         name,
         is_active: true,
+        company_id: companyId,
       })),
       { ignoreDuplicates: true },
     );
     await redisCache.invalidatePrefix('expense_categories:');
   }
-  return ExpenseCategory.findAll({ order: [['name', 'ASC']] });
+  return ExpenseCategory.findAll({ where: { company_id: companyId }, order: [['name', 'ASC']] });
 }
 
-export async function createExpenseCategory(name: string) {
-  const existing = await ExpenseCategory.findOne({ where: { name } });
+export async function createExpenseCategory(name: string, companyId = 1) {
+  const existing = await ExpenseCategory.findOne({ where: { name, company_id: companyId } });
   if (existing) {
     throw AppError.conflict(ErrorCodes.DUPLICATE_RECORD, `بند المصروف "${name}" مسجل مسبقًا`);
   }
-  const cat = await ExpenseCategory.create({ name, is_active: true });
+  const cat = await ExpenseCategory.create({ name, is_active: true, company_id: companyId });
   await redisCache.invalidatePrefix('expense_categories:');
   return cat;
 }
 
-export async function listExpenseCategories() {
-  const cacheKey = 'expense_categories:list';
+export async function listExpenseCategories(companyId = 1) {
+  const cacheKey = `expense_categories:list:${companyId}`;
   const cached = await redisCache.getJson<ExpenseCategory[]>(cacheKey);
   if (cached && cached.length > 0) return cached;
-  let rows = await ExpenseCategory.findAll({ order: [['name', 'ASC']] });
+  let rows = await ExpenseCategory.findAll({ where: { company_id: companyId }, order: [['name', 'ASC']] });
   if (rows.length === 0) {
-    rows = await ensureDefaultExpenseCategories();
+    rows = await ensureDefaultExpenseCategories(companyId);
   } else if (!rows.some((r) => r.is_active)) {
     const [fallback, created] = await ExpenseCategory.findOrCreate({
       where: { name: DEFAULT_FALLBACK_EXPENSE_CATEGORY_NAME },
@@ -146,7 +155,7 @@ export async function listExpenseCategories() {
       fallback.is_active = true;
       await fallback.save();
     }
-    rows = await ExpenseCategory.findAll({ order: [['name', 'ASC']] });
+    rows = await ExpenseCategory.findAll({ where: { company_id: companyId }, order: [['name', 'ASC']] });
   }
   await redisCache.setJson(cacheKey, rows, 120);
   return rows;

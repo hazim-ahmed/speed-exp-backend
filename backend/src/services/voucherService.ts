@@ -52,6 +52,7 @@ export interface VoucherLineInput {
 }
 
 export interface CreateVoucherInput {
+  companyId?: number;
   direction: VoucherDirection;
   purpose: VoucherPurpose;
   paymentMethod: PaymentMethod;
@@ -190,9 +191,9 @@ async function assertCorrectionLinesWithinReversibleLimit(
   }
 }
 
-async function resolveFallbackExpenseCategoryId(transaction: Transaction): Promise<number> {
+async function resolveFallbackExpenseCategoryId(transaction: Transaction, companyId = 1): Promise<number> {
   const existingFallback = await ExpenseCategory.findOne({
-    where: { name: DEFAULT_FALLBACK_EXPENSE_CATEGORY_NAME, is_active: true },
+    where: { name: DEFAULT_FALLBACK_EXPENSE_CATEGORY_NAME, is_active: true, company_id: companyId },
     transaction,
   });
   if (existingFallback) {
@@ -200,7 +201,7 @@ async function resolveFallbackExpenseCategoryId(transaction: Transaction): Promi
   }
 
   const anyActive = await ExpenseCategory.findOne({
-    where: { is_active: true },
+    where: { is_active: true, company_id: companyId },
     order: [['id', 'ASC']],
     transaction,
   });
@@ -212,13 +213,14 @@ async function resolveFallbackExpenseCategoryId(transaction: Transaction): Promi
     DEFAULT_EXPENSE_CATEGORY_NAMES.map((name) => ({
       name,
       is_active: true,
+      company_id: companyId,
     })),
     { ignoreDuplicates: true, transaction },
   );
 
   const [fallback, created] = await ExpenseCategory.findOrCreate({
-    where: { name: DEFAULT_FALLBACK_EXPENSE_CATEGORY_NAME },
-    defaults: { name: DEFAULT_FALLBACK_EXPENSE_CATEGORY_NAME, is_active: true },
+    where: { name: DEFAULT_FALLBACK_EXPENSE_CATEGORY_NAME, company_id: companyId },
+    defaults: { name: DEFAULT_FALLBACK_EXPENSE_CATEGORY_NAME, is_active: true, company_id: companyId },
     transaction,
   });
   if (!created && !fallback.is_active) {
@@ -231,6 +233,7 @@ async function resolveFallbackExpenseCategoryId(transaction: Transaction): Promi
 
 async function validateAndNormalizeLines(
   input: {
+    companyId?: number;
     direction: VoucherDirection;
     purpose: VoucherPurpose;
     paymentMethod: PaymentMethod;
@@ -362,7 +365,7 @@ async function validateAndNormalizeLines(
         );
       }
       if (!expenseCategoryId && !costEntryId) {
-        expenseCategoryId = await resolveFallbackExpenseCategoryId(transaction);
+        expenseCategoryId = await resolveFallbackExpenseCategoryId(transaction, input.companyId ?? 1);
       } else if (expenseCategoryId) {
         const cat = await ExpenseCategory.findByPk(expenseCategoryId, { transaction });
         if (!cat) {
@@ -420,14 +423,14 @@ async function validateAndNormalizeLines(
 
     if (projectId) {
       const project = await Project.findByPk(projectId, { transaction });
-      if (!project) {
+      if (!project || (input.companyId && project.company_id !== input.companyId)) {
         throw AppError.notFound('المشروع المحدد في السطر غير موجود');
       }
     }
 
     if (input.purpose === 'other' && expenseCategoryId) {
       const cat = await ExpenseCategory.findByPk(expenseCategoryId, { transaction });
-      if (!cat) {
+      if (!cat || (input.companyId && cat.company_id !== input.companyId)) {
         throw AppError.notFound('بند المصروف غير موجود');
       }
     }
@@ -451,6 +454,7 @@ async function validateAndNormalizeLines(
 export interface VoucherActorContext {
   id: number;
   role: string;
+  companyId?: number;
 }
 
 export async function getVoucherById(
@@ -484,6 +488,9 @@ export async function getVoucherById(
     ],
     transaction,
   });
+  if (voucher && actor?.companyId && voucher.company_id !== actor.companyId) {
+    throw AppError.notFound('السند غير موجود في الشركة الحالية');
+  }
 
   if (!voucher) {
     throw AppError.notFound('السند غير موجود');
@@ -601,13 +608,14 @@ export async function createDraftVoucherInternal(
     const bankAccountId = input.cheque?.bankAccountId ?? input.bankAccountId ?? null;
     if (bankAccountId) {
       const bank = await BankAccount.findByPk(bankAccountId, { transaction });
-      if (!bank) {
+      if (!bank || (input.companyId && bank.company_id !== input.companyId)) {
         throw AppError.notFound('الحساب البنكي غير موجود');
       }
     }
 
     const lines = await validateAndNormalizeLines(
       {
+        companyId: input.companyId,
         direction: input.direction,
         purpose: input.purpose,
         paymentMethod: input.paymentMethod,
@@ -623,6 +631,7 @@ export async function createDraftVoucherInternal(
     const voucher = await Voucher.create(
       {
         voucher_no: null,
+        company_id: input.companyId ?? 1,
         direction: input.direction,
         purpose: input.purpose,
         payment_method: input.paymentMethod,
@@ -736,7 +745,7 @@ export async function updateDraftVoucher(
     const bankAccountId = input.cheque?.bankAccountId ?? input.bankAccountId ?? null;
     if (bankAccountId) {
       const bank = await BankAccount.findByPk(bankAccountId, { transaction });
-      if (!bank) {
+      if (!bank || (input.companyId && bank.company_id !== input.companyId)) {
         throw AppError.notFound('الحساب البنكي غير موجود');
       }
     }
@@ -850,6 +859,7 @@ export async function confirmVoucherInternal(
   confirmInput: ConfirmVoucherInput | undefined,
   transaction: Transaction,
   actorRole?: string,
+  companyId?: number,
 ): Promise<{ voucher: Voucher; idempotent: boolean }> {
   const voucher = await Voucher.findByPk(voucherId, {
     transaction,
@@ -857,6 +867,9 @@ export async function confirmVoucherInternal(
   });
   if (!voucher) {
     throw AppError.notFound('السند غير موجود');
+  }
+  if (companyId && voucher.company_id !== companyId) {
+    throw AppError.notFound('السند غير موجود في الشركة الحالية');
   }
   if (actorRole === 'supervisor' && voucher.created_by !== actorUserId) {
     throw AppError.forbidden('لا يمكنك الوصول إلى سندات مستخدم آخر');
@@ -1237,7 +1250,7 @@ export async function confirmVoucherInternal(
   const voucherAmt = toDecimal(voucher.amount);
 
   if (voucher.purpose === 'custody_funding' && voucher.payment_method === 'cash') {
-    const { custody } = await lockUserCustodyAndGetBalance(actorUserId, transaction);
+    const { custody } = await lockUserCustodyAndGetBalance(actorUserId, transaction, voucher.company_id);
 
     await CashMovement.create(
       {
@@ -1252,7 +1265,7 @@ export async function confirmVoucherInternal(
     );
   } else if (voucher.purpose === 'custody_funding' && !voucher.bank_account_id) {
     const effectiveDate = voucher.bank_execution_date || voucher.voucher_date;
-    const { custody } = await lockUserCustodyAndGetBalance(actorUserId, transaction);
+    const { custody } = await lockUserCustodyAndGetBalance(actorUserId, transaction, voucher.company_id);
     const refPart = voucher.bank_reference ? ` - مرجع: ${voucher.bank_reference}` : '';
 
     await CashMovement.create(
@@ -1279,7 +1292,7 @@ export async function confirmVoucherInternal(
     }
 
     const effectiveDate = voucher.bank_execution_date || voucher.voucher_date;
-    const { custody, balance } = await lockUserCustodyAndGetBalance(actorUserId, transaction);
+    const { custody, balance } = await lockUserCustodyAndGetBalance(actorUserId, transaction, voucher.company_id);
 
     if (voucher.purpose === 'custody_funding') {
       // Bank outflow + Custody inflow
@@ -1341,7 +1354,7 @@ export async function confirmVoucherInternal(
       );
     }
   } else if (voucher.payment_method === 'cash') {
-    const { custody } = await lockUserCustodyAndGetBalance(actorUserId, transaction);
+    const { custody } = await lockUserCustodyAndGetBalance(actorUserId, transaction, voucher.company_id);
 
     if (voucher.direction === 'disbursement') {
       // Same-date ordering rule: effective_date ASC, id ASC (new outflow placed after existing movements on voucher_date)
@@ -1525,9 +1538,10 @@ export async function confirmVoucher(
   actorUserId: number,
   confirmInput?: ConfirmVoucherInput,
   actorRole?: string,
+  companyId?: number,
 ) {
   const result = await sequelize.transaction(async (transaction) => {
-    return confirmVoucherInternal(voucherId, actorUserId, confirmInput, transaction, actorRole);
+    return confirmVoucherInternal(voucherId, actorUserId, confirmInput, transaction, actorRole, companyId);
   });
   await redisCache.invalidateAllAccounting();
   return result;
@@ -1712,6 +1726,7 @@ export async function listVouchers(
   actor?: VoucherActorContext,
 ) {
   const where: Record<string | symbol, unknown> = {};
+  if (actor?.companyId) where.company_id = actor.companyId;
   if (actor?.role === 'supervisor') {
     where.created_by = actor.id;
   }
@@ -1817,6 +1832,7 @@ async function countVouchers(
   actor?: VoucherActorContext,
 ): Promise<number> {
   const where: Record<string | symbol, unknown> = {};
+  if (actor?.companyId) where.company_id = actor.companyId;
   if (actor?.role === 'supervisor') {
     where.created_by = actor.id;
   }

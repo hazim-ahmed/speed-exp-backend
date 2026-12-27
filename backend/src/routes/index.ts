@@ -20,11 +20,13 @@ import projectRoutes from './projectRoutes';
 import reportRoutes from './reportRoutes';
 import userRoutes from './userRoutes';
 import voucherRoutes from './voucherRoutes';
+import companyRoutes from './companyRoutes';
 
 const router = Router();
 
 router.use('/health', healthRoutes);
 router.use('/auth', authRoutes);
+router.use('/companies', companyRoutes);
 router.use('/projects', projectRoutes);
 router.use('/expense-categories', expenseCategoryRoutes);
 router.use('/contractors', contractorRoutes);

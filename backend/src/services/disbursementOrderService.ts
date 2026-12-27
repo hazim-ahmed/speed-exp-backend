@@ -24,6 +24,7 @@ export interface DisbursementOrderActor {
   id: number;
   role: string;
   canCreateDisbursementOrders: boolean;
+  companyId?: number;
 }
 
 export interface CreateDisbursementOrderInput {
@@ -127,6 +128,9 @@ export async function getDisbursementOrderById(
   if (!order) {
     throw AppError.notFound('أمر الصرف غير موجود');
   }
+  if (actor?.companyId && order.company_id !== actor.companyId) {
+    throw AppError.notFound('أمر الصرف غير موجود في الشركة الحالية');
+  }
   if (
     actor &&
     actor.role !== 'admin' &&
@@ -148,7 +152,7 @@ export async function listDisbursementOrders(
   actor: DisbursementOrderActor,
 ) {
   assertCanAccessOrderModule(actor);
-  const where: Record<string, unknown> = {};
+  const where: Record<string, unknown> = { company_id: actor.companyId ?? 1 };
 
   if (actor.role !== 'admin' && actor.role !== 'treasury' && actor.role !== 'board_member') {
     where.created_by_user_id = actor.id;
@@ -187,17 +191,18 @@ export async function createDisbursementOrder(
   return sequelize.transaction(async (transaction) => {
     if (input.projectId) {
       const project = await Project.findByPk(input.projectId, { transaction });
-      if (!project) throw AppError.notFound('المشروع غير موجود');
+      if (!project || (actor.companyId && project.company_id !== actor.companyId)) throw AppError.notFound('المشروع غير موجود في الشركة الحالية');
     }
     if (input.expenseCategoryId) {
       const cat = await ExpenseCategory.findByPk(input.expenseCategoryId, { transaction });
-      if (!cat) throw AppError.notFound('بند المصروف غير موجود');
+      if (!cat || (actor.companyId && cat.company_id !== actor.companyId)) throw AppError.notFound('بند المصروف غير موجود في الشركة الحالية');
     }
 
     const orderNo = await generateDisbursementOrderNo(transaction);
     const order = await DisbursementOrder.create(
       {
         order_no: orderNo,
+        company_id: actor.companyId ?? 1,
         created_by_user_id: actor.id,
         beneficiary_name: input.beneficiaryName.trim(),
         beneficiary_phone: input.beneficiaryPhone?.trim() || null,
@@ -349,6 +354,7 @@ export async function payDisbursementOrder(
             description: input.notes?.trim() || order.purpose_summary,
           },
         ],
+        companyId: order.company_id,
       },
       transaction,
     );

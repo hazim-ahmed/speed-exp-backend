@@ -7,6 +7,7 @@ function actorFromReq(req: Request): disbursementOrderService.DisbursementOrderA
     id: req.user!.id,
     role: req.user!.role,
     canCreateDisbursementOrders: Boolean(req.user!.canCreateDisbursementOrders),
+    companyId: req.user!.companyId,
   };
 }
 

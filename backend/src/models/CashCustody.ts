@@ -12,6 +12,7 @@ export class CashCustody extends Model<
   InferCreationAttributes<CashCustody>
 > {
   declare id: CreationOptional<number>;
+  declare company_id: CreationOptional<number>;
   declare holder_user_id: number;
   declare name: string;
   declare opened_on: string;
@@ -23,7 +24,8 @@ export function initCashCustodyModel(sequelize: Sequelize): typeof CashCustody {
   CashCustody.init(
     {
       id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
-      holder_user_id: { type: DataTypes.INTEGER, allowNull: false, unique: true },
+      company_id: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
+      holder_user_id: { type: DataTypes.INTEGER, allowNull: false },
       name: { type: DataTypes.STRING(150), allowNull: false },
       opened_on: { type: DataTypes.DATEONLY, allowNull: false },
       created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

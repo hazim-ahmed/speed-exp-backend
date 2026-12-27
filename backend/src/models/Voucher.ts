@@ -21,6 +21,7 @@ export type VoucherStatus = 'draft' | 'confirmed' | 'cancelled';
 
 export class Voucher extends Model<InferAttributes<Voucher>, InferCreationAttributes<Voucher>> {
   declare id: CreationOptional<number>;
+  declare company_id: CreationOptional<number>;
   declare voucher_no: string | null;
   declare direction: VoucherDirection;
   declare purpose: VoucherPurpose;
@@ -49,6 +50,7 @@ export function initVoucherModel(sequelize: Sequelize): typeof Voucher {
   Voucher.init(
     {
       id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
+      company_id: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
       voucher_no: { type: DataTypes.STRING(50), allowNull: true, unique: true },
       direction: { type: DataTypes.STRING(20), allowNull: false },
       purpose: { type: DataTypes.STRING(40), allowNull: false },

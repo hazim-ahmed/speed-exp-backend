@@ -663,7 +663,7 @@ describe('Backend Hardening & Report Priorities Unit Tests', () => {
     const result = await listExpenseCategories();
     expect(findAllSpy).toHaveBeenCalledTimes(2);
     expect(bulkSpy).toHaveBeenCalledWith(
-      DEFAULT_EXPENSE_CATEGORY_NAMES.map((name) => ({ name, is_active: true })),
+      DEFAULT_EXPENSE_CATEGORY_NAMES.map((name) => ({ name, is_active: true, company_id: 1 })),
       { ignoreDuplicates: true },
     );
     expect(result).toHaveLength(DEFAULT_EXPENSE_CATEGORY_NAMES.length);

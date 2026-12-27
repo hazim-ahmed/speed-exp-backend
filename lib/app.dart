@@ -26,6 +26,7 @@ import 'features/reports/project_pnl_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'features/vouchers/vouchers_screen.dart';
 import 'models/auth_models.dart';
+import 'models/company_models.dart';
 import 'services/api_service.dart';
 import 'services/notification_api.dart';
 import 'services/push_notification_service.dart';
@@ -58,6 +59,7 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
   Timer? _notificationsPollTimer;
   int? _lastNotifsUserId;
   bool _isRefreshingNotifications = false;
+  List<CompanySummary> _companies = const [];
 
   bool get _canFetchNotifications =>
       _authController.isAuthenticated && _apiClient.hasToken;
@@ -283,7 +285,7 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
               valueListenable: _unreadNotificationsCount,
               builder: (shellContext, unreadCount, _) {
                 return AppShell(
-                  key: ValueKey(user.id),
+                  key: ValueKey('${user.id}:${_apiClient.companyId}'),
                   destinations: _destinations,
                   selectedIndex: selectedIndex,
                   unreadNotificationsCount: unreadCount,
@@ -295,6 +297,12 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
                     unawaited(_refreshUnreadNotifications());
                   },
                   currentUser: user,
+                  companies: _companies,
+                  selectedCompanyId: _apiClient.companyId,
+                  onCompanyChanged: (company) async {
+                    await _apiClient.setCompanyId(company.id);
+                    if (mounted) setState(() {});
+                  },
                   onLogout: () async {
                     await PushNotificationService.instance
                         .unregisterFromBackend(_apiService);
@@ -344,6 +352,7 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
 
   void _handleAuthChanged() {
     if (!_canFetchNotifications) {
+      if (_companies.isNotEmpty) setState(() => _companies = const []);
       _notificationsPollTimer?.cancel();
       _notificationsPollTimer = null;
       _lastNotifsUserId = null;
@@ -351,6 +360,10 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
         _unreadNotificationsCount.value = 0;
       }
       return;
+    }
+
+    if (_companies.isEmpty) {
+      unawaited(_loadCompanies());
     }
 
     _notificationsPollTimer ??= Timer.periodic(
@@ -366,6 +379,23 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
       unawaited(
         PushNotificationService.instance.syncTokenWithBackend(_apiService),
       );
+    }
+  }
+
+  Future<void> _loadCompanies() async {
+    try {
+      final companies = await _apiService.listCompanies();
+      if (!mounted || !_canFetchNotifications) return;
+      if (_apiClient.companyId == null && companies.isNotEmpty) {
+        final preferred = companies.firstWhere(
+          (company) => company.isDefault,
+          orElse: () => companies.first,
+        );
+        await _apiClient.setCompanyId(preferred.id);
+      }
+      if (mounted) setState(() => _companies = companies);
+    } catch (_) {
+      // Company selection is non-blocking for existing sessions.
     }
   }
 

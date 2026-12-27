@@ -19,6 +19,7 @@ export class DisbursementOrder extends Model<
   InferCreationAttributes<DisbursementOrder>
 > {
   declare id: CreationOptional<number>;
+  declare company_id: CreationOptional<number>;
   declare order_no: string;
   declare created_by_user_id: number;
   declare beneficiary_name: string;
@@ -45,6 +46,7 @@ export function initDisbursementOrderModel(
   DisbursementOrder.init(
     {
       id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
+      company_id: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
       order_no: { type: DataTypes.STRING(30), allowNull: false, unique: true },
       created_by_user_id: { type: DataTypes.INTEGER, allowNull: false },
       beneficiary_name: { type: DataTypes.STRING(200), allowNull: false },

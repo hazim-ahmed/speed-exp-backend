@@ -4,6 +4,7 @@ import { config } from '../config/env';
 import { AppError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/errorCodes';
 import { User } from '../models';
+import { resolveForUser } from '../services/companyService';
 
 export interface AuthUser {
   id: number;
@@ -14,6 +15,7 @@ export interface AuthUser {
   contractorId: number | null;
   canCreateSupervisors: boolean;
   canCreateDisbursementOrders: boolean;
+  companyId: number;
 }
 
 declare global {
@@ -79,6 +81,7 @@ export async function authMiddleware(
     contractorId: user.contractor_id ?? null,
     canCreateSupervisors: Boolean(user.can_create_supervisors),
     canCreateDisbursementOrders: Boolean(user.can_create_disbursement_orders),
+    companyId: await resolveForUser(user.id, req.headers['x-company-id']),
   };
 
   next();

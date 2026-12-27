@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import * as projectService from '../services/projectService';
 
 export async function createProject(req: Request, res: Response): Promise<void> {
-  const project = await projectService.createProject(req.body);
+  const project = await projectService.createProject({ ...req.body, companyId: req.user!.companyId });
   res.status(201).json({ success: true, data: project });
 }
 
@@ -24,12 +24,12 @@ export async function updateProject(req: Request, res: Response): Promise<void> 
 }
 
 export async function createExpenseCategory(req: Request, res: Response): Promise<void> {
-  const cat = await projectService.createExpenseCategory(req.body.name);
+  const cat = await projectService.createExpenseCategory(req.body.name, req.user!.companyId);
   res.status(201).json({ success: true, data: cat });
 }
 
-export async function listExpenseCategories(_req: Request, res: Response): Promise<void> {
-  const cats = await projectService.listExpenseCategories();
+export async function listExpenseCategories(req: Request, res: Response): Promise<void> {
+  const cats = await projectService.listExpenseCategories(req.user!.companyId);
   res.json({ success: true, data: cats });
 }
 

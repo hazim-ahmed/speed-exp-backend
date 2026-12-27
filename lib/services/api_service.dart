@@ -39,6 +39,11 @@ class ApiService {
     return UserProfileModel.fromJson(asJsonMap(res['data']) ?? const {});
   }
 
+  Future<List<CompanySummary>> listCompanies() async {
+    final res = await client.get('/companies');
+    return asJsonList(res['data']).map(CompanySummary.fromJson).toList();
+  }
+
   Future<void> changePassword({
     required String currentPassword,
     required String newPassword,

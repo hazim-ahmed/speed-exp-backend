@@ -38,6 +38,8 @@ import {
   DisbursementOrderPayment,
 } from './DisbursementOrderPayment';
 import { initIdempotencyKeyModel, IdempotencyKey } from './IdempotencyKey';
+import { initCompanyModel, Company } from './Company';
+import { initUserCompanyModel, UserCompany } from './UserCompany';
 
 export function initModels(sequelize: Sequelize) {
   initUserModel(sequelize);
@@ -70,6 +72,8 @@ export function initModels(sequelize: Sequelize) {
   initDisbursementOrderModel(sequelize);
   initDisbursementOrderPaymentModel(sequelize);
   initIdempotencyKeyModel(sequelize);
+  initCompanyModel(sequelize);
+  initUserCompanyModel(sequelize);
 
   // Contractor <-> Project accounts
   Contractor.hasMany(ContractorProjectAccount, { foreignKey: 'contractor_id', as: 'accounts' });
@@ -104,6 +108,14 @@ export function initModels(sequelize: Sequelize) {
   CashCustody.hasMany(CashMovement, { foreignKey: 'custody_id', as: 'movements' });
   CashMovement.belongsTo(CashCustody, { foreignKey: 'custody_id', as: 'custody' });
   CashMovement.belongsTo(Voucher, { foreignKey: 'voucher_id', as: 'voucher' });
+  Company.hasMany(UserCompany, { foreignKey: 'company_id', as: 'memberships' });
+  UserCompany.belongsTo(Company, { foreignKey: 'company_id', as: 'company' });
+  User.hasMany(UserCompany, { foreignKey: 'user_id', as: 'companyMemberships' });
+  UserCompany.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
+  Company.hasMany(Project, { foreignKey: 'company_id', as: 'projects' });
+  Project.belongsTo(Company, { foreignKey: 'company_id', as: 'company' });
+  Company.hasMany(CashCustody, { foreignKey: 'company_id', as: 'custodies' });
+  CashCustody.belongsTo(Company, { foreignKey: 'company_id', as: 'company' });
 
   // Bank accounts & transactions
   BankAccount.hasMany(BankTransaction, { foreignKey: 'bank_account_id', as: 'transactions' });
@@ -316,6 +328,8 @@ export function initModels(sequelize: Sequelize) {
     DisbursementOrder,
     DisbursementOrderPayment,
     IdempotencyKey,
+    Company,
+    UserCompany,
   };
 }
 
@@ -350,6 +364,8 @@ export {
   DisbursementOrder,
   DisbursementOrderPayment,
   IdempotencyKey,
+  Company,
+  UserCompany,
 };
 
 export type { ProjectStatus } from './Project';

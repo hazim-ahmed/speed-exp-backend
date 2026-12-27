@@ -53,9 +53,10 @@ export async function lockAndGetCustodyBalance(
 export async function lockUserCustodyAndGetBalance(
   userId: number,
   transaction: Transaction,
+  companyId = 1,
 ): Promise<{ custody: CashCustody; balance: Decimal }> {
   let custody = await CashCustody.findOne({
-    where: { holder_user_id: userId },
+    where: { holder_user_id: userId, company_id: companyId },
     transaction,
     lock: Transaction.LOCK.UPDATE,
   });
@@ -75,6 +76,7 @@ export async function lockUserCustodyAndGetBalance(
       custody = await CashCustody.create(
         {
           holder_user_id: user.id,
+          company_id: companyId,
           name,
           opened_on: todayIso,
         },
@@ -190,6 +192,7 @@ export async function assertCustodyOutflowAllowed(
 
 export async function createCustody(input: {
   holderUserId: number;
+  companyId?: number;
   name: string;
   openedOn: string;
   openingBalance: string;
@@ -201,7 +204,7 @@ export async function createCustody(input: {
     }
 
     const existing = await CashCustody.findOne({
-      where: { holder_user_id: input.holderUserId },
+      where: { holder_user_id: input.holderUserId, company_id: input.companyId ?? 1 },
       transaction,
     });
     if (existing) {
@@ -214,6 +217,7 @@ export async function createCustody(input: {
     const custody = await CashCustody.create(
       {
         holder_user_id: input.holderUserId,
+        company_id: input.companyId ?? 1,
         name: input.name,
         opened_on: input.openedOn,
       },
@@ -246,19 +250,21 @@ export async function transferBetweenCustodies(
     amount: string;
     effectiveDate: string;
     note?: string | null;
+    companyId?: number;
   },
 ) {
   return sequelize.transaction(async (transaction) => {
     const { custody: sourceCustody } = await lockUserCustodyAndGetBalance(
       sourceUserId,
       transaction,
+      input.companyId ?? 1,
     );
 
     const targetCustody = await CashCustody.findByPk(input.targetCustodyId, {
       transaction,
       lock: Transaction.LOCK.UPDATE,
     });
-    if (!targetCustody) {
+    if (!targetCustody || targetCustody.company_id !== (input.companyId ?? 1)) {
       throw AppError.notFound('العهدة المستلمة غير موجودة');
     }
     if (targetCustody.id === sourceCustody.id) {
@@ -386,7 +392,7 @@ async function ensureSupervisorCustodies(): Promise<void> {
   }
 }
 
-export async function listCustodies() {
+export async function listCustodies(companyId = 1) {
   await ensureSupervisorCustodies();
   const custodies = await CashCustody.findAll({
     include: [
@@ -396,6 +402,7 @@ export async function listCustodies() {
         attributes: ['id', 'full_name', 'login_name', 'role', 'supervisor_code'],
       },
     ],
+    where: { company_id: companyId },
     order: [['id', 'ASC']],
   });
 
@@ -427,9 +434,9 @@ export async function listCustodies() {
   return results;
 }
 
-export async function getMyCustody(userId: number) {
+export async function getMyCustody(userId: number, companyId = 1) {
   let custody = await CashCustody.findOne({
-    where: { holder_user_id: userId },
+    where: { holder_user_id: userId, company_id: companyId },
     include: [{ model: User, as: 'holder', attributes: ['id', 'full_name', 'login_name'] }],
   });
   if (!custody) {

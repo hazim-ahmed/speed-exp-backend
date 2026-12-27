@@ -12,6 +12,7 @@ export class BankAccount extends Model<
   InferCreationAttributes<BankAccount>
 > {
   declare id: CreationOptional<number>;
+  declare company_id: CreationOptional<number>;
   declare bank_name: string;
   declare account_label: string;
   declare account_last4: string;
@@ -25,6 +26,7 @@ export function initBankAccountModel(sequelize: Sequelize): typeof BankAccount {
   BankAccount.init(
     {
       id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
+      company_id: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
       bank_name: { type: DataTypes.STRING(150), allowNull: false },
       account_label: { type: DataTypes.STRING(150), allowNull: false },
       account_last4: { type: DataTypes.STRING(4), allowNull: false },

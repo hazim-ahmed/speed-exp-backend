@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/config.dart';
 import '../core/theme.dart';
 import '../models/auth_models.dart';
+import '../models/company_models.dart';
 import 'animated_notched_nav_bar.dart';
 import 'brand_logo.dart';
 
@@ -36,6 +37,9 @@ class AppShell extends StatelessWidget {
     required this.onLogout,
     this.unreadNotificationsCount = 0,
     this.onOpenNotifications,
+    this.companies = const [],
+    this.selectedCompanyId,
+    this.onCompanyChanged,
   });
 
   final List<AppDestination> destinations;
@@ -45,6 +49,9 @@ class AppShell extends StatelessWidget {
   final VoidCallback onLogout;
   final int unreadNotificationsCount;
   final VoidCallback? onOpenNotifications;
+  final List<CompanySummary> companies;
+  final int? selectedCompanyId;
+  final ValueChanged<CompanySummary>? onCompanyChanged;
 
   static const double desktopBreakpoint = 960;
   static const double extendedRailBreakpoint = 1240;
@@ -444,6 +451,29 @@ class AppShell extends StatelessWidget {
           child: Divider(height: 1),
         ),
         actions: [
+          if (companies.length > 1)
+            PopupMenuButton<CompanySummary>(
+              tooltip: 'الشركة الحالية',
+              icon: const Icon(Icons.business_center_outlined),
+              onSelected: onCompanyChanged,
+              itemBuilder: (context) => companies
+                  .map((company) => PopupMenuItem<CompanySummary>(
+                        value: company,
+                        child: Row(
+                          children: [
+                            Icon(
+                              company.id == selectedCompanyId
+                                  ? Icons.radio_button_checked
+                                  : Icons.radio_button_unchecked,
+                              size: 18,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(company.name),
+                          ],
+                        ),
+                      ))
+                  .toList(),
+            ),
           if (isDesktop)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
