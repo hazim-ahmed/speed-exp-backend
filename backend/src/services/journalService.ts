@@ -27,13 +27,22 @@ export interface DailyJournalFilters {
   direction?: VoucherDirection;
 }
 
-export async function getDailyJournal(userId: number, filters: DailyJournalFilters) {
+export async function getDailyJournal(
+  userId: number,
+  filters: DailyJournalFilters,
+  companyId?: number,
+) {
   const fromDate = filters.date || filters.fromDate || new Date().toISOString().slice(0, 10);
   const toDate = filters.date || filters.toDate || fromDate;
 
   // Cash custody summary for the date window
-  const personalCustody = await CashCustody.findOne({ where: { holder_user_id: userId } });
-  const custodies = personalCustody ? [personalCustody] : await CashCustody.findAll();
+  const custodyScope: Record<string, unknown> = companyId ? { company_id: companyId } : {};
+  const personalCustody = await CashCustody.findOne({
+    where: { ...custodyScope, holder_user_id: userId },
+  });
+  const custodies = personalCustody
+    ? [personalCustody]
+    : await CashCustody.findAll({ where: custodyScope });
 
   let openingCashBalance = new Decimal(0);
   let cashReceiptsTotal = new Decimal(0);
@@ -73,6 +82,7 @@ export async function getDailyJournal(userId: number, filters: DailyJournalFilte
     status: 'confirmed',
     voucher_date: { [Op.between]: [fromDate, toDate] },
   };
+  if (companyId) voucherWhere.company_id = companyId;
   if (filters.bankAccountId) voucherWhere.bank_account_id = filters.bankAccountId;
   if (filters.paymentMethod) voucherWhere.payment_method = filters.paymentMethod;
   if (filters.direction) voucherWhere.direction = filters.direction;

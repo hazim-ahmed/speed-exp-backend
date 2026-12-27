@@ -41,6 +41,7 @@ export interface ListExtractsFilters {
 export interface ActorContext {
   id: number;
   role: string;
+  companyId?: number;
 }
 
 async function generateExtractNumber(
@@ -288,11 +289,16 @@ export async function listExtracts(filters: ListExtractsFilters, actor: ActorCon
       {
         model: ContractorProjectAccount,
         as: 'contractorAccount',
-        required: Boolean(filters.projectId),
+        required: Boolean(filters.projectId || actor.companyId),
         where: filters.projectId ? { project_id: filters.projectId } : undefined,
         include: [
           { model: Contractor, as: 'contractor' },
-          { model: Project, as: 'project' },
+          {
+            model: Project,
+            as: 'project',
+            required: Boolean(actor.companyId),
+            where: actor.companyId ? { company_id: actor.companyId } : undefined,
+          },
           { model: ExpenseCategory, as: 'expenseCategory', required: false },
         ],
       },

@@ -4,12 +4,12 @@ import * as pdfService from '../services/pdfService';
 import { assertSupervisorProjectAccess } from '../services/supervisorScopeService';
 
 export async function createContractor(req: Request, res: Response): Promise<void> {
-  const contractor = await contractorService.createContractor(req.body);
+  const contractor = await contractorService.createContractor(req.body, req.user!.companyId);
   res.status(201).json({ success: true, data: contractor });
 }
 
 export async function listContractors(req: Request, res: Response): Promise<void> {
-  const list = await contractorService.listContractors(req.user);
+  const list = await contractorService.listContractors(req.user, req.user!.companyId);
   res.json({ success: true, data: list });
 }
 
@@ -17,17 +17,25 @@ export async function getContractor(req: Request, res: Response): Promise<void> 
   const result = await contractorService.getContractorWithSummary(
     Number(req.params.id),
     req.user,
+    req.user!.companyId,
   );
   res.json({ success: true, data: result });
 }
 
 export async function updateContractor(req: Request, res: Response): Promise<void> {
-  const contractor = await contractorService.updateContractor(Number(req.params.id), req.body);
+  const contractor = await contractorService.updateContractor(
+    Number(req.params.id),
+    req.body,
+    req.user!.companyId,
+  );
   res.json({ success: true, data: contractor });
 }
 
 export async function createContractorAccount(req: Request, res: Response): Promise<void> {
-  const account = await contractorService.createContractorProjectAccount(req.body);
+  const account = await contractorService.createContractorProjectAccount(
+    req.body,
+    req.user!.companyId,
+  );
   res.status(201).json({ success: true, data: account });
 }
 

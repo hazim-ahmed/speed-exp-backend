@@ -17,6 +17,7 @@ export async function listExtracts(req: Request, res: Response): Promise<void> {
   const extracts = await extractService.listExtracts(q, {
     id: req.user!.id,
     role: req.user!.role,
+    companyId: req.user!.companyId,
   });
   res.json({ success: true, data: extracts });
 }
@@ -25,6 +26,7 @@ export async function getExtract(req: Request, res: Response): Promise<void> {
   const extract = await extractService.getExtractById(Number(req.params.id), undefined, {
     id: req.user!.id,
     role: req.user!.role,
+    companyId: req.user!.companyId,
   });
   res.json({ success: true, data: extract });
 }

@@ -10,12 +10,16 @@ export async function createProjectRevenue(req: Request, res: Response): Promise
     Number(req.params.id),
     req.user!.id,
     req.body,
+    req.user!.companyId,
   );
   res.status(201).json({ success: true, data: rev });
 }
 
 export async function listProjectRevenues(req: Request, res: Response): Promise<void> {
-  const list = await reportService.listProjectRevenues(Number(req.params.id));
+  const list = await reportService.listProjectRevenues(
+    Number(req.params.id),
+    req.user!.companyId,
+  );
   res.json({ success: true, data: list });
 }
 
@@ -24,19 +28,27 @@ export async function createProjectCostEntry(req: Request, res: Response): Promi
     Number(req.params.id),
     req.user!.id,
     req.body,
+    req.user!.companyId,
   );
   res.status(201).json({ success: true, data: entry });
 }
 
 export async function listProjectCostEntries(req: Request, res: Response): Promise<void> {
-  const list = await reportService.listProjectCostEntries(Number(req.params.id));
+  const list = await reportService.listProjectCostEntries(
+    Number(req.params.id),
+    req.user!.companyId,
+  );
   res.json({ success: true, data: list });
 }
 
 export async function getProjectPnl(req: Request, res: Response): Promise<void> {
   const q = ((req as Request & { validatedQuery?: Record<string, unknown> }).validatedQuery ??
     req.query) as { asOfDate?: string };
-  const report = await reportService.getProjectPnlReport(Number(req.params.id), q.asOfDate);
+  const report = await reportService.getProjectPnlReport(
+    Number(req.params.id),
+    q.asOfDate,
+    req.user!.companyId,
+  );
   res.json({ success: true, data: report });
 }
 
@@ -46,6 +58,7 @@ export async function downloadProjectPnlExcel(req: Request, res: Response): Prom
   const { buffer, filename } = await excelReportService.buildProjectPnlWorkbook(
     Number(req.params.id),
     q.asOfDate,
+    req.user!.companyId,
   );
   res.setHeader('Content-Type', XLSX_MIME);
   res.setHeader(
@@ -58,14 +71,20 @@ export async function downloadProjectPnlExcel(req: Request, res: Response): Prom
 export async function getExpensesReport(req: Request, res: Response): Promise<void> {
   const q = ((req as Request & { validatedQuery?: Record<string, unknown> }).validatedQuery ??
     req.query) as excelReportService.ExpensesReportFilters;
-  const data = await excelReportService.getExpensesReportData(q);
+  const data = await excelReportService.getExpensesReportData({
+    ...q,
+    companyId: req.user!.companyId,
+  });
   res.json({ success: true, data });
 }
 
 export async function downloadExpensesExcel(req: Request, res: Response): Promise<void> {
   const q = ((req as Request & { validatedQuery?: Record<string, unknown> }).validatedQuery ??
     req.query) as excelReportService.ExpensesReportFilters;
-  const { buffer, filename } = await excelReportService.buildExpensesWorkbook(q);
+  const { buffer, filename } = await excelReportService.buildExpensesWorkbook({
+    ...q,
+    companyId: req.user!.companyId,
+  });
   res.setHeader('Content-Type', XLSX_MIME);
   res.setHeader(
     'Content-Disposition',
@@ -77,6 +96,6 @@ export async function downloadExpensesExcel(req: Request, res: Response): Promis
 export async function getExecutiveOverview(req: Request, res: Response): Promise<void> {
   const q = ((req as Request & { validatedQuery?: Record<string, unknown> }).validatedQuery ??
     req.query) as { asOfDate?: string };
-  const data = await reportService.getExecutiveOverview(q.asOfDate);
+  const data = await reportService.getExecutiveOverview(q.asOfDate, req.user!.companyId);
   res.json({ success: true, data });
 }

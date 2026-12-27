@@ -85,8 +85,9 @@ class OfflineQueueService extends ChangeNotifier {
         );
         final id = claims is Map ? claims['sub'] : null;
         if (id is int && id > 0) {
+          final companyPart = client.companyId ?? 0;
           key =
-              'speed_exp_offline_draft_queue_v2_${Uri.encodeComponent(client.baseUrl)}_$id';
+              'speed_exp_offline_draft_queue_v2_${Uri.encodeComponent(client.baseUrl)}_${id}_c$companyPart';
         }
       } on FormatException {
         // No draft access without a usable session identity.

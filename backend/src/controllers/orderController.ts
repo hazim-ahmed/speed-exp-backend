@@ -7,11 +7,15 @@ function actorFromReq(req: Request): orderService.OrderActor {
     id: req.user!.id,
     role: req.user!.role,
     contractorId: req.user!.contractorId ?? null,
+    companyId: req.user!.companyId,
   };
 }
 
 export async function listMyProjects(req: Request, res: Response): Promise<void> {
-  const projects = await orderService.listMyContractorProjects(req.user!.contractorId ?? null);
+  const projects = await orderService.listMyContractorProjects(
+    req.user!.contractorId ?? null,
+    req.user!.companyId,
+  );
   res.json({ success: true, data: projects });
 }
 

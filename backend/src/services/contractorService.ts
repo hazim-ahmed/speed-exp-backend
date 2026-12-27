@@ -262,11 +262,14 @@ export async function computeContractorAccountStatement(
   };
 }
 
-export async function createContractor(input: {
-  name: string;
-  phone?: string | null;
-  referenceNo?: string | null;
-}) {
+export async function createContractor(
+  input: {
+    name: string;
+    phone?: string | null;
+    referenceNo?: string | null;
+  },
+  companyId = 1,
+) {
   if (input.referenceNo) {
     const existing = await Contractor.findOne({ where: { reference_no: input.referenceNo } });
     if (existing) {
@@ -281,10 +284,12 @@ export async function createContractor(input: {
     phone: input.phone ?? null,
     reference_no: input.referenceNo ?? null,
     is_active: true,
+    company_id: companyId,
   });
 }
 
-export async function listContractors(actor?: ScopeActor) {
+export async function listContractors(actor?: ScopeActor, companyId?: number) {
+  const baseWhere: Record<string, unknown> = companyId ? { company_id: companyId } : {};
   if (actor?.role === 'supervisor') {
     const assignedProjectIds = await getSupervisorProjectIds(actor.id);
     if (assignedProjectIds.length === 0) {
@@ -302,16 +307,20 @@ export async function listContractors(actor?: ScopeActor) {
       return [];
     }
     return Contractor.findAll({
-      where: { id: { [Op.in]: contractorIds } },
+      where: { ...baseWhere, id: { [Op.in]: contractorIds } },
       order: [['name', 'ASC']],
     });
   }
-  return Contractor.findAll({ order: [['name', 'ASC']] });
+  return Contractor.findAll({ where: baseWhere, order: [['name', 'ASC']] });
 }
 
-export async function getContractorWithSummary(contractorId: number, actor?: ScopeActor) {
+export async function getContractorWithSummary(
+  contractorId: number,
+  actor?: ScopeActor,
+  companyId?: number,
+) {
   const contractor = await Contractor.findByPk(contractorId);
-  if (!contractor) {
+  if (!contractor || (companyId && contractor.company_id !== companyId)) {
     throw AppError.notFound('المقاول غير موجود');
   }
 
@@ -374,9 +383,10 @@ export async function getContractorWithSummary(contractorId: number, actor?: Sco
 export async function updateContractor(
   contractorId: number,
   input: { name?: string; phone?: string | null; referenceNo?: string | null; isActive?: boolean },
+  companyId?: number,
 ) {
   const contractor = await Contractor.findByPk(contractorId);
-  if (!contractor) {
+  if (!contractor || (companyId && contractor.company_id !== companyId)) {
     throw AppError.notFound('المقاول غير موجود');
   }
   if (input.name !== undefined) contractor.name = input.name;
@@ -387,19 +397,22 @@ export async function updateContractor(
   return contractor;
 }
 
-export async function createContractorProjectAccount(input: {
-  contractorId: number;
-  projectId: number;
-  expenseCategoryId?: number | null;
-  agreementMode?: AgreementMode;
-  originalAgreedAmount?: string;
-  openingPaidAmount?: string;
-  openingPaidNote?: string | null;
-  openingPaidAsOf?: string | null;
-  agreedOn: string;
-  workDescription: string;
-  agreementReference?: string | null;
-}) {
+export async function createContractorProjectAccount(
+  input: {
+    contractorId: number;
+    projectId: number;
+    expenseCategoryId?: number | null;
+    agreementMode?: AgreementMode;
+    originalAgreedAmount?: string;
+    openingPaidAmount?: string;
+    openingPaidNote?: string | null;
+    openingPaidAsOf?: string | null;
+    agreedOn: string;
+    workDescription: string;
+    agreementReference?: string | null;
+  },
+  companyId?: number,
+) {
   const agreementMode: AgreementMode = input.agreementMode ?? 'fixed';
   const openingPaid = toDecimal(input.openingPaidAmount || '0.00');
   const originalAgreed = toDecimal(input.originalAgreedAmount ?? '0.00');
@@ -416,13 +429,16 @@ export async function createContractorProjectAccount(input: {
     Project.findByPk(input.projectId),
     categoryId ? ExpenseCategory.findByPk(categoryId) : Promise.resolve(null),
   ]);
-  if (!contractor) {
+  if (!contractor || (companyId && contractor.company_id !== companyId)) {
     throw AppError.notFound('المقاول غير موجود');
   }
-  if (!project) {
+  if (!project || (companyId && project.company_id !== companyId)) {
     throw AppError.notFound('المشروع غير موجود');
   }
-  if (categoryId && !category) {
+  if (contractor.company_id !== project.company_id) {
+    throw AppError.forbidden('لا يمكن ربط مقاول بمشروع من شركة أخرى');
+  }
+  if (categoryId && (!category || (companyId && category.company_id !== companyId))) {
     throw AppError.notFound('بند المصروف المحدد غير موجود');
   }
 

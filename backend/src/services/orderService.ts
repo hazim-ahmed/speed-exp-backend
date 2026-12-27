@@ -21,6 +21,7 @@ export interface OrderActor {
   id: number;
   role: string;
   contractorId: number | null;
+  companyId?: number;
 }
 
 export interface OrderItemInput {
@@ -32,7 +33,7 @@ export interface OrderItemInput {
 
 const ORDER_INCLUDES = [
   { model: Contractor, as: 'contractor', attributes: ['id', 'name', 'phone'] },
-  { model: Project, as: 'project', attributes: ['id', 'cost_center_code', 'name'] },
+  { model: Project, as: 'project', attributes: ['id', 'cost_center_code', 'name', 'company_id'] },
   { model: User, as: 'creator', attributes: ['id', 'full_name', 'role'] },
   { model: User, as: 'reviewer', attributes: ['id', 'full_name', 'role'], required: false },
   { model: User, as: 'receiver', attributes: ['id', 'full_name', 'role'], required: false },
@@ -107,7 +108,10 @@ async function getProjectGuardUserIds(
   return getProjectRoleUserIds(projectId, 'guard', transaction);
 }
 
-export async function listMyContractorProjects(contractorId: number | null) {
+export async function listMyContractorProjects(
+  contractorId: number | null,
+  companyId?: number,
+) {
   if (!contractorId) {
     return [];
   }
@@ -117,7 +121,7 @@ export async function listMyContractorProjects(contractorId: number | null) {
       {
         model: Project,
         as: 'project',
-        where: { status: 'active' },
+        where: companyId ? { status: 'active', company_id: companyId } : { status: 'active' },
         required: true,
       },
     ],
@@ -147,6 +151,10 @@ export async function getOrderById(
     transaction,
   });
   if (!order) {
+    throw AppError.notFound('الطلبية غير موجودة');
+  }
+  const hydrated = order as ContractorOrder & { project?: Project };
+  if (actor?.companyId && hydrated.project && hydrated.project.company_id !== actor.companyId) {
     throw AppError.notFound('الطلبية غير موجودة');
   }
   if (actor?.role === 'contractor' && order.contractor_id !== actor.contractorId) {
@@ -197,9 +205,17 @@ export async function listOrders(
     }
   }
 
+  const includes = actor.companyId
+    ? ORDER_INCLUDES.map((inc) =>
+        inc.as === 'project'
+          ? { ...inc, where: { company_id: actor.companyId }, required: true }
+          : inc,
+      )
+    : ORDER_INCLUDES;
+
   return ContractorOrder.findAll({
     where,
-    include: ORDER_INCLUDES,
+    include: includes,
     order: [
       ['created_at', 'DESC'],
       ['id', 'DESC'],
@@ -229,8 +245,12 @@ async function createOrderInternal(
       Contractor.findByPk(contractorId, { transaction }),
       Project.findByPk(input.projectId, { transaction }),
     ]);
-    if (!contractor) throw AppError.notFound('المقاول غير موجود');
-    if (!project) throw AppError.notFound('المشروع غير موجود');
+    if (!contractor || (actor.companyId && contractor.company_id !== actor.companyId)) {
+      throw AppError.notFound('المقاول غير موجود');
+    }
+    if (!project || (actor.companyId && project.company_id !== actor.companyId)) {
+      throw AppError.notFound('المشروع غير موجود');
+    }
 
     if (actor.role === 'contractor') {
       const account = await ContractorProjectAccount.findOne({

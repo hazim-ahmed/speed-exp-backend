@@ -25,6 +25,7 @@ export interface ExpensesReportFilters {
   expenseCategoryId?: number;
   paymentMethod?: PaymentMethod;
   generalOnly?: boolean;
+  companyId?: number;
 }
 
 export interface ExpensesReportItem {
@@ -168,8 +169,9 @@ function styleTotalRow(row: ExcelJS.Row, colCount: number): void {
 export async function buildProjectPnlWorkbook(
   projectId: number,
   asOfDate?: string,
+  companyId?: number,
 ): Promise<{ buffer: Buffer; filename: string }> {
-  const report = await getProjectPnlReport(projectId, asOfDate);
+  const report = await getProjectPnlReport(projectId, asOfDate, companyId);
 
   const revenueWhere: WhereOptions = {
     project_id: projectId,
@@ -485,7 +487,9 @@ export async function getExpensesReportData(
   let resolvedProjectId = filters.projectId;
   if (!filters.generalOnly && !resolvedProjectId && filters.costCenterCode) {
     const project = await Project.findOne({
-      where: { cost_center_code: filters.costCenterCode.trim() },
+      where: filters.companyId
+        ? { cost_center_code: filters.costCenterCode.trim(), company_id: filters.companyId }
+        : { cost_center_code: filters.costCenterCode.trim() },
     });
     if (!project) {
       return {
@@ -512,6 +516,9 @@ export async function getExpensesReportData(
     direction: 'disbursement',
     purpose: { [Op.in]: ['direct_expense', 'contractor_payment', 'other'] },
   };
+  if (filters.companyId) {
+    Object.assign(voucherWhere, { company_id: filters.companyId });
+  }
 
   if (filters.paymentMethod) {
     Object.assign(voucherWhere, { payment_method: filters.paymentMethod });

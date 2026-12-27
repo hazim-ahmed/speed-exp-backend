@@ -33,13 +33,16 @@ export async function computeBankBalance(
   return balance;
 }
 
-export async function createBankAccount(input: {
-  bankName: string;
-  accountLabel: string;
-  accountLast4: string;
-  openedOn: string;
-  openingBalance: string;
-}) {
+export async function createBankAccount(
+  input: {
+    bankName: string;
+    accountLabel: string;
+    accountLast4: string;
+    openedOn: string;
+    openingBalance: string;
+  },
+  companyId = 1,
+) {
   return sequelize.transaction(async (transaction) => {
     const account = await BankAccount.create(
       {
@@ -48,6 +51,7 @@ export async function createBankAccount(input: {
         account_last4: input.accountLast4,
         opened_on: input.openedOn,
         is_active: true,
+        company_id: companyId,
       },
       { transaction },
     );
@@ -74,8 +78,9 @@ export async function createBankAccount(input: {
   });
 }
 
-export async function listBankAccounts() {
+export async function listBankAccounts(companyId?: number) {
   const accounts = await BankAccount.findAll({
+    where: companyId ? { company_id: companyId } : undefined,
     order: [['id', 'ASC']],
   });
   const result = [];
@@ -92,9 +97,10 @@ export async function listBankAccounts() {
 export async function getBankStatement(
   bankAccountId: number,
   filters: { fromDate?: string; toDate?: string },
+  companyId?: number,
 ) {
   const account = await BankAccount.findByPk(bankAccountId);
-  if (!account) {
+  if (!account || (companyId && account.company_id !== companyId)) {
     throw AppError.notFound('الحساب البنكي غير موجود');
   }
 

@@ -4,12 +4,16 @@ import * as chequeService from '../services/chequeService';
 export async function listCheques(req: Request, res: Response): Promise<void> {
   const q = ((req as Request & { validatedQuery?: Record<string, unknown> }).validatedQuery ??
     req.query) as Parameters<typeof chequeService.listCheques>[0];
-  const cheques = await chequeService.listCheques(q);
+  const cheques = await chequeService.listCheques({ ...q, companyId: req.user!.companyId });
   res.json({ success: true, data: cheques });
 }
 
 export async function getCheque(req: Request, res: Response): Promise<void> {
-  const cheque = await chequeService.getChequeById(Number(req.params.id));
+  const cheque = await chequeService.getChequeById(
+    Number(req.params.id),
+    undefined,
+    req.user!.companyId,
+  );
   res.json({ success: true, data: cheque });
 }
 

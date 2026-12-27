@@ -19,7 +19,11 @@ import {
 import { formatMoney, toDecimal } from '../utils/decimal';
 import { computeContractorAccountStatement } from './contractorService';
 
-export async function getChequeById(chequeId: number, transaction?: Transaction) {
+export async function getChequeById(
+  chequeId: number,
+  transaction?: Transaction,
+  companyId?: number,
+) {
   const cheque = await Cheque.findByPk(chequeId, {
     include: [
       { model: BankAccount, as: 'bankAccount' },
@@ -42,10 +46,16 @@ export async function getChequeById(chequeId: number, transaction?: Transaction)
     transaction,
   });
 
-  if (!cheque) {
+  const hydrated = cheque as (Cheque & { bankAccount?: BankAccount; voucher?: Voucher }) | null;
+  if (
+    !hydrated ||
+    (companyId &&
+      hydrated.bankAccount?.company_id !== companyId &&
+      hydrated.voucher?.company_id !== companyId)
+  ) {
     throw AppError.notFound('الشيك غير موجود');
   }
-  return cheque;
+  return hydrated;
 }
 
 export async function listCheques(filters: {
@@ -53,6 +63,7 @@ export async function listCheques(filters: {
   bankAccountId?: number;
   fromDueDate?: string;
   toDueDate?: string;
+  companyId?: number;
 }) {
   const where: Record<string, unknown> = {};
   if (filters.status) where.current_status = filters.status;
@@ -67,7 +78,12 @@ export async function listCheques(filters: {
   return Cheque.findAll({
     where,
     include: [
-      { model: BankAccount, as: 'bankAccount' },
+      {
+        model: BankAccount,
+        as: 'bankAccount',
+        where: filters.companyId ? { company_id: filters.companyId } : undefined,
+        required: Boolean(filters.companyId),
+      },
       { model: Voucher, as: 'voucher' },
       { model: ChequeEvent, as: 'events' },
     ],

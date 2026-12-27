@@ -38,10 +38,11 @@ export async function createProjectRevenue(
     description?: string | null;
     relatedEntryId?: number | null;
   },
+  companyId?: number,
 ) {
   const created = await sequelize.transaction(async (transaction) => {
     const project = await Project.findByPk(projectId, { transaction });
-    if (!project) {
+    if (!project || (companyId && project.company_id !== companyId)) {
       throw AppError.notFound('المشروع غير موجود');
     }
 
@@ -124,9 +125,11 @@ export async function createProjectRevenue(
   return created;
 }
 
-export async function listProjectRevenues(projectId: number) {
+export async function listProjectRevenues(projectId: number, companyId?: number) {
   const project = await Project.findByPk(projectId);
-  if (!project) throw AppError.notFound('المشروع غير موجود');
+  if (!project || (companyId && project.company_id !== companyId)) {
+    throw AppError.notFound('المشروع غير موجود');
+  }
   return ProjectRevenue.findAll({
     where: { project_id: projectId },
     order: [
@@ -149,10 +152,11 @@ export async function createProjectCostEntry(
     description?: string | null;
     relatedEntryId?: number | null;
   },
+  companyId?: number,
 ) {
   const created = await sequelize.transaction(async (transaction) => {
     const project = await Project.findByPk(projectId, { transaction });
-    if (!project) {
+    if (!project || (companyId && project.company_id !== companyId)) {
       throw AppError.notFound('المشروع غير موجود');
     }
 
@@ -292,9 +296,11 @@ export async function createProjectCostEntry(
   return created;
 }
 
-export async function listProjectCostEntries(projectId: number) {
+export async function listProjectCostEntries(projectId: number, companyId?: number) {
   const project = await Project.findByPk(projectId);
-  if (!project) throw AppError.notFound('المشروع غير موجود');
+  if (!project || (companyId && project.company_id !== companyId)) {
+    throw AppError.notFound('المشروع غير موجود');
+  }
   return ProjectCostEntry.findAll({
     where: { project_id: projectId },
     include: [
@@ -308,9 +314,13 @@ export async function listProjectCostEntries(projectId: number) {
   });
 }
 
-export async function getProjectPnlReport(projectId: number, asOfDate?: string) {
+export async function getProjectPnlReport(
+  projectId: number,
+  asOfDate?: string,
+  companyId?: number,
+) {
   const project = await Project.findByPk(projectId);
-  if (!project) {
+  if (!project || (companyId && project.company_id !== companyId)) {
     throw AppError.notFound('المشروع غير موجود');
   }
 
@@ -611,8 +621,9 @@ async function sumCustodyMovements(custodyId: number, asOfDate?: string) {
   };
 }
 
-export async function getExecutiveOverview(asOfDate?: string) {
+export async function getExecutiveOverview(asOfDate?: string, companyId?: number) {
   const custodies = await CashCustody.findAll({
+    where: companyId ? { company_id: companyId } : undefined,
     include: [
       {
         model: User,
@@ -669,7 +680,10 @@ export async function getExecutiveOverview(asOfDate?: string) {
     });
   }
 
-  const projects = await Project.findAll({ order: [['id', 'ASC']] });
+  const projects = await Project.findAll({
+    where: companyId ? { company_id: companyId } : undefined,
+    order: [['id', 'ASC']],
+  });
   let totalNetRevenue = new Decimal(0);
   let totalRecognizedCosts = new Decimal(0);
   let totalPaid = new Decimal(0);
