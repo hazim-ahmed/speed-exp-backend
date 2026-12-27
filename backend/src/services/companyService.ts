@@ -24,8 +24,11 @@ export async function resolveForUser(userId: number, requested?: string | string
   const raw = Array.isArray(requested) ? requested[0] : requested;
   if (raw && /^\d+$/.test(raw)) {
     const id = Number(raw);
-    await assertMembership(userId, id);
+    if (!companies.some((company) => company.id === id)) {
+      throw AppError.forbidden('لا تملك صلاحية الوصول إلى هذا الفرع أو أنه غير نشط');
+    }
     return id;
   }
+  if (raw !== undefined) throw AppError.forbidden('معرف الفرع غير صالح');
   return companies.find((c) => c.isDefault)?.id ?? companies[0].id;
 }

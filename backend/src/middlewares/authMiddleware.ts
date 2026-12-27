@@ -4,6 +4,7 @@ import { config } from '../config/env';
 import { AppError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/errorCodes';
 import { User } from '../models';
+import { assertBranchRecord } from '../services/branchAccessService';
 import { resolveForUser } from '../services/companyService';
 
 export interface AuthUser {
@@ -84,6 +85,9 @@ export async function authMiddleware(
     companyId: await resolveForUser(user.id, req.headers['x-company-id']),
   };
 
+  const path = req.originalUrl.split('?')[0];
+  const match = path.match(/\/(projects|contractors|contractor-accounts|expense-categories|custody|bank-accounts|vouchers|disbursement-orders|extracts|orders|cheques|attachments|users)\/(\d+)(?:\/|$)/);
+  if (match) await assertBranchRecord(match[1], Number(match[2]), req.user.companyId);
   next();
 }
 

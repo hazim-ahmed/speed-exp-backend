@@ -303,6 +303,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _openEditUserDialog(UserProfileModel target) async {
+    final branches = await widget.apiService.listCompanies();
+    if (!mounted) return;
+    final selectedBranches = target.companyIds.toSet();
     final formKey = GlobalKey<FormState>();
     final nameCtrl = TextEditingController(text: target.fullName);
     final passCtrl = TextEditingController();
@@ -328,6 +331,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    const Text('صلاحيات الفروع'),
+                    for (final branch in branches)
+                      CheckboxListTile(
+                        title: Text(branch.name),
+                        value: selectedBranches.contains(branch.id),
+                        onChanged: saving ? null : (enabled) => setDialogState(() {
+                          if (enabled == true) {
+                            selectedBranches.add(branch.id);
+                          } else {
+                            selectedBranches.remove(branch.id);
+                          }
+                        }),
+                      ),
                     if (dialogError != null) ...[
                       Container(
                         padding: const EdgeInsets.all(10),
@@ -470,6 +486,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ? null
                   : () async {
                       if (!(formKey.currentState?.validate() ?? false)) return;
+                      if (selectedBranches.isEmpty) {
+                        setDialogState(() {
+                          dialogError = 'يجب اختيار فرع واحد على الأقل للمستخدم.';
+                        });
+                        return;
+                      }
                       setDialogState(() {
                         saving = true;
                         dialogError = null;
@@ -477,6 +499,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       try {
                         final res = await widget.apiService.updateUser(
                           target.id,
+                          companyIds: selectedBranches.toList(),
                           fullName: nameCtrl.text.trim(),
                           role: selectedRole,
                           contractorId: selectedRole == 'contractor' ? selectedContractor : null,

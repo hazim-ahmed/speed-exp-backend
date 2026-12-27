@@ -136,6 +136,7 @@ class LoginResult {
 
 class UserProfileModel {
   const UserProfileModel({
+    this.companyIds = const [],
     required this.id,
     required this.fullName,
     required this.loginName,
@@ -153,6 +154,8 @@ class UserProfileModel {
     this.createdAt,
     this.cashCustody,
   });
+
+  final List<int> companyIds;
 
   final int id;
   final String fullName;
@@ -189,6 +192,7 @@ class UserProfileModel {
             .toList() ??
         parsedProjects.map((p) => p.id).toList();
     return UserProfileModel(
+      companyIds: (json['companyIds'] as List<dynamic>? ?? const []).map(parseInt).toList(),
       id: parseInt(json['id']),
       fullName: parseString(json['full_name'] ?? json['fullName']),
       loginName: parseString(json['login_name'] ?? json['loginName']),

@@ -113,6 +113,7 @@ class ApiService {
 
   Future<UserProfileModel> updateUser(
     int userId, {
+    List<int>? companyIds,
     int? contractorId,
     String? fullName,
     String? role,
@@ -126,6 +127,7 @@ class ApiService {
     final res = await client.patch(
       '/users/$userId',
       body: {
+        'companyIds': ?companyIds,
         'contractorId': ?contractorId,
         if (fullName != null) 'fullName': fullName.trim(),
         'role': ?role,

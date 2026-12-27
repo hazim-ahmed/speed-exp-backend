@@ -16,6 +16,7 @@ export const openCustodySchema = z.object({
 });
 
 export const createUserSchema = z.object({
+  companyIds: z.array(z.number().int().positive()).min(1).optional(),
   fullName: z.string().trim().min(1, 'الاسم الكامل مطلوب').max(200),
   loginName: z.string().trim().min(2, 'اسم الدخول يجب أن يكون حرفين على الأقل').max(100),
   password: z.string().min(6, 'كلمة المرور يجب أن تكون 6 أحرف على الأقل').max(128),
@@ -31,6 +32,7 @@ export const createUserSchema = z.object({
 
 export const updateUserSchema = z
   .object({
+    companyIds: z.array(z.number().int().positive()).min(1).optional(),
     fullName: z.string().trim().min(1, 'الاسم الكامل مطلوب').max(200).optional(),
     role: userRoleSchema.optional(),
     supervisorCode: supervisorCodeSchema.nullable().optional(),

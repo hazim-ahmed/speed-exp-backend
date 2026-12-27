@@ -451,6 +451,16 @@ class AppShell extends StatelessWidget {
           child: Divider(height: 1),
         ),
         actions: [
+          for (final company in companies.where((c) => c.id == selectedCompanyId))
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Chip(
+                label: Text(company.name),
+                backgroundColor: company.code == 'advanced'
+                    ? const Color(0xFFCCFBF1)
+                    : const Color(0xFFEAF1FF),
+              ),
+            ),
           if (companies.length > 1)
             PopupMenuButton<CompanySummary>(
               tooltip: 'الشركة الحالية',

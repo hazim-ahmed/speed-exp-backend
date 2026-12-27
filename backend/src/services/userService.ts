@@ -21,6 +21,8 @@ import { UserRole } from '../models/User';
 import { notifyUsers } from './notificationService';
 
 export interface CreateUserInput {
+  companyIds?: number[];
+  companyId?: number;
   fullName: string;
   loginName: string;
   password: string;
@@ -39,6 +41,7 @@ export interface CreateUserInput {
 }
 
 export interface UpdateUserInput {
+  companyIds?: number[];
   fullName?: string;
   role?: UserRole;
   supervisorCode?: string | null;
@@ -51,6 +54,7 @@ export interface UpdateUserInput {
 }
 
 export interface UserDto {
+  companyIds: number[];
   id: number;
   fullName: string;
   loginName: string;
@@ -79,11 +83,13 @@ export interface UserDto {
 }
 
 type HydratedUser = User & {
+  companyMemberships?: UserCompany[];
   cashCustody?: CashCustody | null;
   assignedProjects?: Project[];
 };
 
 const USER_INCLUDES = [
+  { model: UserCompany, as: 'companyMemberships' },
   { model: CashCustody, as: 'cashCustody', attributes: ['id', 'name', 'opened_on'] },
   {
     model: Project,
@@ -106,6 +112,7 @@ function toUserDto(
   const fcmTokenCount = pushStats?.fcm ?? 0;
   const webPushCount = pushStats?.web ?? 0;
   return {
+    companyIds: (user.companyMemberships ?? []).map((membership) => membership.company_id),
     id: user.id,
     fullName: user.full_name,
     loginName: user.login_name,
@@ -276,10 +283,15 @@ async function ensureSupervisorCodeAvailable(
 }
 
 export async function listUsers(filters?: {
+  companyId?: number;
   role?: UserRole;
   isActive?: boolean;
 }): Promise<UserDto[]> {
   const where: Record<string, unknown> = {};
+  if (filters?.companyId) {
+    const memberships = await UserCompany.findAll({ where: { company_id: filters.companyId }, attributes: ['user_id'] });
+    where.id = { [Op.in]: memberships.map((membership) => membership.user_id) };
+  }
   if (filters?.role) {
     where.role = filters.role;
   }
@@ -377,10 +389,12 @@ export async function createUser(input: CreateUserInput): Promise<UserDto> {
       { transaction },
     );
 
-    const companies = await Company.findAll({ where: { is_active: true }, attributes: ['id', 'code'], transaction });
+    const requestedCompanies = [...new Set(input.companyIds ?? [input.companyId ?? 1])];
+    const companies = await Company.findAll({ where: { is_active: true, id: requestedCompanies }, attributes: ['id', 'code'], transaction });
+    if (!companies.length || companies.length !== requestedCompanies.length) throw AppError.forbidden('الفروع المحددة غير صالحة');
     if (companies.length > 0) {
       await UserCompany.bulkCreate(
-        companies.map((company) => ({ user_id: user.id, company_id: company.id, is_default: company.code === 'holding' })),
+        companies.map((company) => ({ user_id: user.id, company_id: company.id, is_default: company.id === requestedCompanies[0] })),
         { transaction, ignoreDuplicates: true },
       );
     }
@@ -401,6 +415,7 @@ export async function createUser(input: CreateUserInput): Promise<UserDto> {
       const custody = await CashCustody.create(
         {
           holder_user_id: user.id,
+          company_id: input.companyId ?? 1,
           name: custodyName,
           opened_on: openedOn,
         },
@@ -458,6 +473,14 @@ export async function updateUser(
     };
 
     let shouldBumpTokenVersion = false;
+    if (input.companyIds !== undefined) {
+      const ids = [...new Set(input.companyIds)];
+      const count = await Company.count({ where: { id: ids, is_active: true }, transaction });
+      if (!ids.length || count !== ids.length) throw AppError.forbidden('الفروع المحددة غير صالحة');
+      await UserCompany.destroy({ where: { user_id: user.id }, transaction });
+      await UserCompany.bulkCreate(ids.map((companyId, index) => ({ user_id: user.id, company_id: companyId, is_default: index === 0 })), { transaction });
+      shouldBumpTokenVersion = true;
+    }
 
     if (input.supervisorCode !== undefined) {
       if (input.supervisorCode !== null) {

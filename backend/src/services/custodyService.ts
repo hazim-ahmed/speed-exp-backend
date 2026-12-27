@@ -454,6 +454,7 @@ export async function getMyCustody(userId: number, companyId = 1) {
       try {
         await createCustody({
           holderUserId: user.id,
+          companyId,
           name,
           openedOn: todayIso,
           openingBalance: '0.00',
@@ -462,7 +463,7 @@ export async function getMyCustody(userId: number, companyId = 1) {
         // Ignore race condition if created concurrently.
       }
       custody = await CashCustody.findOne({
-        where: { holder_user_id: userId },
+        where: { holder_user_id: userId, company_id: companyId },
         include: [{ model: User, as: 'holder', attributes: ['id', 'full_name', 'login_name'] }],
       });
     }

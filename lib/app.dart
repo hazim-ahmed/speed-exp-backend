@@ -526,7 +526,7 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
     return MaterialApp.router(
       title: AppConfig.appTitle,
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(),
+      theme: AppTheme.light(advanced: _companies.any((c) => c.id == _apiClient.companyId && c.code == 'advanced')),
       locale: const Locale('ar'),
       supportedLocales: const [Locale('ar')],
       localizationsDelegates: const [

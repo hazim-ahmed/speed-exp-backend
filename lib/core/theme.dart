@@ -25,10 +25,11 @@ class AppTheme {
   static const Color infoColor = Color(0xFF0369A1);
   static const Color infoContainer = Color(0xFFF0F9FF);
 
-  static ThemeData light() {
+  static ThemeData light({bool advanced = false}) {
+    final branchColor = advanced ? const Color(0xFF0F766E) : primaryColor;
     final colorScheme = ColorScheme.fromSeed(
-      seedColor: primaryColor,
-      primary: primaryColor,
+      seedColor: branchColor,
+      primary: branchColor,
       secondary: secondaryColor,
       surface: cardColor,
       brightness: Brightness.light,
