@@ -163,6 +163,7 @@ class AuthController extends ChangeNotifier {
   }
 
   Future<void> _refreshUserSilently() async {
+    final token = apiService.client.token;
     try {
       final profile = await apiService
           .getCurrentUser()
@@ -171,7 +172,9 @@ class AuthController extends ChangeNotifier {
       await _saveCachedUser(_currentUser!);
       notifyListeners();
     } on ApiException catch (e) {
-      if (e.isUnauthorized) {
+      if (e.code == 'SESSION_CHANGED' && token == apiService.client.token && isAuthenticated) {
+        unawaited(_refreshUserSilently());
+      } else if (e.isUnauthorized && !apiService.client.hasToken) {
         await logout(message: 'انتهت صلاحية الجلسة، يرجى تسجيل الدخول مجددًا.');
       }
     } catch (_) {

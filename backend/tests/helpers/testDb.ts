@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { sequelize } from '../../src/config/database';
 import { runMigrations } from '../../src/db/migrator';
-import { CashCustody, CashMovement, initModels, User } from '../../src/models';
+import { CashCustody, CashMovement, Company, initModels, User, UserCompany } from '../../src/models';
 
 let initialized = false;
 
@@ -55,13 +55,17 @@ export async function seedTestAdmin(
   fullName = 'المدير المسؤول',
 ): Promise<User> {
   const passwordHash = await bcrypt.hash(password, 6);
-  return User.create({
+  const user = await User.create({
     full_name: fullName,
     login_name: loginName,
     password_hash: passwordHash,
     role: 'admin',
     is_active: true,
   });
+  const defaultCompany = await Company.findOne({ where: { code: 'holding' } });
+  if (!defaultCompany) throw new Error('Default test company is missing. Run migrations first.');
+  await UserCompany.create({ user_id: user.id, company_id: defaultCompany.id, is_default: true });
+  return user;
 }
 
 export async function seedCustodyWithOpening(

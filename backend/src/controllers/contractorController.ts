@@ -4,7 +4,7 @@ import * as pdfService from '../services/pdfService';
 import { assertSupervisorProjectAccess } from '../services/supervisorScopeService';
 
 export async function createContractor(req: Request, res: Response): Promise<void> {
-  const contractor = await contractorService.createContractor(req.body, req.user!.companyId);
+  const contractor = await contractorService.createContractor(req.body);
   res.status(201).json({ success: true, data: contractor });
 }
 
@@ -23,11 +23,7 @@ export async function getContractor(req: Request, res: Response): Promise<void> 
 }
 
 export async function updateContractor(req: Request, res: Response): Promise<void> {
-  const contractor = await contractorService.updateContractor(
-    Number(req.params.id),
-    req.body,
-    req.user!.companyId,
-  );
+  const contractor = await contractorService.updateContractor(Number(req.params.id), req.body);
   res.json({ success: true, data: contractor });
 }
 

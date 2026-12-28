@@ -6,6 +6,7 @@ import '../../services/services.dart';
 import '../../widgets/widgets.dart';
 import '../contractors/contractor_dialogs.dart';
 import '../projects/project_dialogs.dart';
+import 'category_breakdown_dialog.dart';
 
 class ProjectPnlScreen extends StatefulWidget {
   const ProjectPnlScreen({
@@ -553,94 +554,95 @@ class _ProjectPnlScreenState extends State<ProjectPnlScreen> {
 
   Widget _buildCategoryBreakdownSection(ProjectPnlReport report) {
     return SectionCard(
-      title: 'ملخص الصرف والتكاليف حسب البند (${report.categoryBreakdown.length})',
-      subtitle: 'يجمع المصروفات المباشرة ودفعات المقاولين لكل بند داخل المشروع',
-      child: report.categoryBreakdown.isEmpty
-          ? const EmptyState(
-              title: 'لا توجد مصروفات أو تكاليف مصنفة حتى الآن',
-              subtitle: 'عند تسجيل مصروفات أو دفعات مقاولين ستظهر مجمعة حسب البند هنا.',
-              icon: Icons.category_outlined,
-            )
-          : Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: report.categoryBreakdown.map((cat) {
-                return Container(
-                  width: 260,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppTheme.surfaceBg,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppTheme.borderColor),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        cat.expenseCategoryName,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 14,
-                          color: AppTheme.primaryColor,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'المدفوع فعليًا:',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppTheme.textSecondary,
-                            ),
-                          ),
-                          MoneyText(cat.paidAmount, fontSize: 13),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'التكلفة المثبتة:',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppTheme.textSecondary,
-                            ),
-                          ),
-                          MoneyText(cat.recognizedCost, fontSize: 13),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'شيكات معلقة:',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppTheme.textSecondary,
-                            ),
-                          ),
-                          MoneyText(
-                            cat.pendingCheques,
-                            fontSize: 13,
-                            color: AppTheme.warningColor,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                );
-              }).toList(),
+      title:
+          '3) حسبة الصرف والتكلفة حسب البند (${report.categoryBreakdown.length})',
+      subtitle:
+          'مقارنة شاملة لكل بند: كم صرفنا فعليًا، كم كلفنا فعليًا، عقود المقاولين، والالتزامات قيد الصرف — اضغط على أي بند لعرض كشف حركاته التفصيلي',
+      trailing: Wrap(
+        spacing: 10,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: AppTheme.negativeContainer,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: AppTheme.negativeColor.withValues(alpha: 0.25),
+              ),
             ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'إجمالي الصرف: ',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+                MoneyText(
+                  report.cashFlowSummary.totalPaid,
+                  color: AppTheme.negativeColor,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ],
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: AppTheme.primaryContainer,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: AppTheme.primaryColor.withValues(alpha: 0.25),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'إجمالي التكلفة: ',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+                MoneyText(
+                  report.profitAndLoss.totalRecognizedCosts,
+                  color: AppTheme.primaryColor,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      child: ProjectCategoryBreakdownView(
+        key: ValueKey('pnl-cat-${report.project.id}'),
+        categories: report.categoryBreakdown,
+        initialViewMode: 'both',
+        onSelectCategory: (cat) => showProjectCategoryDetailDialog(
+          context,
+          apiService: widget.apiService,
+          projectId: report.project.id,
+          initialCategory: cat,
+          asOfDate: _asOfDate,
+          initialProjectCode: report.project.costCenterCode,
+          initialProjectName: report.project.name,
+        ),
+      ),
     );
   }
 
   Widget _buildContractorsTableSection(ProjectPnlReport report) {
     return SectionCard(
-      title: '3) جدول المقاولين داخل المشروع (${report.contractors.length})',
+      title: '4) جدول المقاولين داخل المشروع (${report.contractors.length})',
       subtitle:
           'تفاصيل الاتفاق الحالي، العمل المنفذ، المدفوع، الشيكات المعلقة، المتبقي من الاتفاق، والمستحق عن العمل المنفذ',
       child: report.contractors.isEmpty

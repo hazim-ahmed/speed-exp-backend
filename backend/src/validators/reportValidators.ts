@@ -25,6 +25,13 @@ export const projectPnlQuerySchema = z.object({
   asOfDate: dateOnlySchema.optional(),
 });
 
+export const projectCategoryParamsSchema = z.object({
+  id: z.coerce.number().int().positive('المعرف يجب أن يكون رقمًا صحيحًا موجبًا'),
+  categoryId: z
+    .string()
+    .regex(/^([1-9]\d{0,8}|uncategorized)$/, 'معرف البند غير صالح'),
+});
+
 const booleanQuerySchema = z.preprocess((val) => {
   if (typeof val === 'boolean') return val;
   if (typeof val === 'string') {

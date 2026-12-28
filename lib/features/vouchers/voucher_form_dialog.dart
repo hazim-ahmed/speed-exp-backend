@@ -714,9 +714,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
         _scrollToTop();
         return;
       }
-      if (_purpose == 'direct_expense' &&
-          l.expenseCategoryId == null &&
-          (widget.isSupervisor || l.costEntryId == null)) {
+      if (_purpose == 'direct_expense' && l.expenseCategoryId == null) {
         setState(() {
           _errorMessage =
               'البند #${i + 1}: يرجى اختيار بند / تصنيف المصروف للمصروف المباشر.';
@@ -813,7 +811,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       } else {
         saved = await widget.apiService.createDraftVoucher(
           input,
-          idempotencyKey: OfflineQueueService.keyFor('voucher', draftId),
+          idempotencyKey: OfflineQueueService.keyFor('voucher', draftId, companyId: widget.apiService.client.companyId),
           extractOverrideReason: overrideReason,
         );
       }
@@ -2110,32 +2108,19 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                               final hasValidCategory = categories.any(
                                 (c) => c.id == line.expenseCategoryId,
                               );
-                              final canLeaveCategoryEmpty =
-                                  !widget.isSupervisor &&
-                                  line.costEntryId != null;
                               final categoryValue = hasValidCategory
                                   ? line.expenseCategoryId
                                   : null;
                               return DropdownButtonFormField<int?>(
                                 key: ValueKey(
-                                  'direct_cat_${index}_${categoryValue ?? 'null'}_${canLeaveCategoryEmpty ? 'opt' : 'req'}_${categories.length}',
+                                  'direct_cat_${index}_${categoryValue ?? 'null'}_${categories.length}',
                                 ),
                                 initialValue: categoryValue,
                                 isExpanded: true,
-                                decoration: InputDecoration(
-                                  labelText: canLeaveCategoryEmpty
-                                      ? 'بند / تصنيف المصروف'
-                                      : 'بند / تصنيف المصروف *',
+                                decoration: const InputDecoration(
+                                  labelText: 'بند / تصنيف المصروف *',
                                 ),
                                 items: [
-                                  if (canLeaveCategoryEmpty)
-                                    const DropdownMenuItem<int?>(
-                                      value: null,
-                                      child: Text(
-                                        'حسب قيد المصروف المرتبط',
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
                                   ...categories.map(
                                     (cat) => DropdownMenuItem<int?>(
                                       value: cat.id,
@@ -2152,7 +2137,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                                           () => line.expenseCategoryId = v,
                                         ),
                                 validator: (v) =>
-                                    (v == null && !canLeaveCategoryEmpty)
+                                    v == null
                                         ? 'يرجى اختيار بند / تصنيف المصروف'
                                         : null,
                               );
@@ -2199,11 +2184,11 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                                   ? null
                                   : (v) => setState(() {
                                         line.costEntryId = v;
-                                        if (v == null &&
-                                            line.expenseCategoryId == null) {
-                                          line.expenseCategoryId =
-                                              _defaultDirectExpenseCategoryId;
-                                        }
+                                        final linkedCategory = _projectCostsCache[line.projectId]
+                                            ?.where((cost) => cost.id == v)
+                                            .firstOrNull?.expenseCategoryId;
+                                        line.expenseCategoryId = linkedCategory ??
+                                            line.expenseCategoryId ?? _defaultDirectExpenseCategoryId;
                                       }),
                             ),
                     ),

@@ -2,7 +2,9 @@ import 'contractor_models.dart';
 import 'json_helpers.dart';
 
 class ProjectModel {
+  final int? companyId;
   const ProjectModel({
+    this.companyId,
     required this.id,
     required this.costCenterCode,
     required this.name,
@@ -22,6 +24,7 @@ class ProjectModel {
 
   factory ProjectModel.fromJson(Map<String, dynamic> json) {
     return ProjectModel(
+      companyId: parseNullableInt(json['companyId'] ?? json['company_id']),
       id: parseInt(json['id']),
       costCenterCode:
           parseString(json['cost_center_code'] ?? json['costCenterCode']),

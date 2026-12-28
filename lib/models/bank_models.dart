@@ -3,7 +3,9 @@ import 'custody_models.dart';
 import 'json_helpers.dart';
 
 class BankAccountModel {
+  final int? companyId;
   const BankAccountModel({
+    this.companyId,
     required this.id,
     required this.bankName,
     required this.accountLabel,
@@ -29,6 +31,7 @@ class BankAccountModel {
 
   factory BankAccountModel.fromJson(Map<String, dynamic> json) {
     return BankAccountModel(
+      companyId: parseNullableInt(json['companyId'] ?? json['company_id']),
       id: parseInt(json['id']),
       bankName: parseString(json['bank_name'] ?? json['bankName']),
       accountLabel: parseString(json['account_label'] ?? json['accountLabel']),

@@ -18,6 +18,7 @@ export class ProjectCostEntry extends Model<
   declare project_id: number;
   declare contractor_account_id: number | null;
   declare expense_category_id: number | null;
+  declare extract_id: CreationOptional<number | null>;
   declare cost_type: ProjectCostType;
   declare amount: string;
   declare effective_date: string;
@@ -36,6 +37,7 @@ export function initProjectCostEntryModel(sequelize: Sequelize): typeof ProjectC
       project_id: { type: DataTypes.INTEGER, allowNull: false },
       contractor_account_id: { type: DataTypes.INTEGER, allowNull: true },
       expense_category_id: { type: DataTypes.INTEGER, allowNull: true },
+      extract_id: { type: DataTypes.INTEGER, allowNull: true },
       cost_type: { type: DataTypes.STRING(30), allowNull: false },
       amount: { type: DataTypes.DECIMAL(14, 2), allowNull: false },
       effective_date: { type: DataTypes.DATEONLY, allowNull: false },

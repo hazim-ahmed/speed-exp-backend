@@ -248,6 +248,7 @@ class _CreateContractorAccountDialogState
   void initState() {
     super.initState();
     _categories = List<ExpenseCategoryModel>.from(widget.initialCategories);
+    _selectedCategoryId = _categories.where((c) => c.isActive).firstOrNull?.id;
     if (widget.projects.isNotEmpty) {
       _selectedProjectId = widget.projects.first.id;
     }
@@ -260,7 +261,10 @@ class _CreateContractorAccountDialogState
     try {
       final list = await widget.apiService.listExpenseCategories();
       if (!mounted) return;
-      setState(() => _categories = list);
+      setState(() {
+        _categories = list;
+        _selectedCategoryId ??= list.where((c) => c.isActive).firstOrNull?.id;
+      });
     } catch (_) {}
   }
 
@@ -400,15 +404,11 @@ class _CreateContractorAccountDialogState
                             : null,
                         isExpanded: true,
                         decoration: const InputDecoration(
-                          labelText: 'البند / تصنيف الأعمال',
+                          labelText: 'بند المصروف / تصنيف الأعمال *',
                           helperText:
                               'اختر البند لفتح أكثر من عقد منفصل لنفس المقاول في المشروع',
                         ),
                         items: [
-                          const DropdownMenuItem<int?>(
-                            value: null,
-                            child: Text('بدون بند محدد (عقد عام)'),
-                          ),
                           ..._categories
                               .where((c) => c.isActive)
                               .map(
@@ -424,6 +424,7 @@ class _CreateContractorAccountDialogState
                         onChanged: _submitting
                             ? null
                             : (v) => setState(() => _selectedCategoryId = v),
+                        validator: (v) => v == null ? 'يرجى اختيار بند المصروف' : null,
                       ),
                     ),
                     const SizedBox(width: 8),

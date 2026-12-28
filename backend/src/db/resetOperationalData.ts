@@ -1,4 +1,3 @@
-import { QueryTypes } from 'sequelize';
 import { sequelize } from '../config/database';
 import { logger } from '../config/logger';
 import { redisCache } from '../config/redis';
@@ -6,7 +5,8 @@ import { AuditEvent, User } from '../models';
 
 /**
  * Runs a single-use operational data reset when ONE_TIME_RESET_TOKEN is set.
- * Preserves schema (sequelize_meta), expense_categories, and the primary admin user.
+ * Preserves companies, users and their company memberships, expense_categories, and
+ * custodies (their balances return to zero).
  * Records the token in audit_events so subsequent restarts are guaranteed no-ops.
  */
 export async function runOneTimeOperationalResetIfConfigured(): Promise<boolean> {
@@ -34,72 +34,77 @@ export async function runOneTimeOperationalResetIfConfigured(): Promise<boolean>
       order: [['id', 'ASC']],
       transaction,
     });
+    if (!primaryAdmin) {
+      throw new Error('Operational reset requires an admin user to record the audit marker');
+    }
 
+    // No CASCADE: users.contractor_id references contractors, so cascading would wipe users.
     await sequelize.query(
       `
       TRUNCATE TABLE
+        disbursement_order_payments,
+        disbursement_orders,
+        idempotency_keys,
         contractor_order_items,
         contractor_orders,
-        device_tokens,
-        notifications,
-        supervisor_projects,
         contractor_extracts,
-        audit_events,
         attachments,
-        bank_transactions,
         cheque_events,
         cheques,
+        bank_transactions,
         cash_movements,
         voucher_lines,
         vouchers,
         voucher_sequences,
-        project_cost_entries,
         project_revenues,
-        bank_accounts,
-        cash_custody,
+        project_cost_entries,
         contractor_account_adjustments,
         contractor_project_accounts,
-        contractors,
-        projects
-      RESTART IDENTITY CASCADE;
+        supervisor_projects,
+        projects,
+        bank_accounts,
+        notifications,
+        audit_events
+      RESTART IDENTITY;
       `,
       { transaction },
     );
 
-    if (primaryAdmin) {
-      await sequelize.query('DELETE FROM users WHERE id <> :adminId', {
-        replacements: { adminId: primaryAdmin.id },
-        type: QueryTypes.DELETE,
-        transaction,
-      });
-    } else {
-      await sequelize.query("DELETE FROM users WHERE role <> 'admin'", {
-        type: QueryTypes.DELETE,
-        transaction,
-      });
-    }
-
     await sequelize.query(
-      "SELECT setval(pg_get_serial_sequence('users', 'id'), COALESCE((SELECT MAX(id) FROM users), 1))",
+      `
+      UPDATE users SET contractor_id = NULL WHERE contractor_id IS NOT NULL;
+      DELETE FROM contractors;
+      SELECT setval(pg_get_serial_sequence('contractors', 'id'), 1, false);
+      `,
       { transaction },
     );
 
-    if (primaryAdmin) {
-      await AuditEvent.create(
-        {
-          entity_type: 'system',
-          entity_id: 0,
-          action: 'operational_reset',
-          actor_user_id: primaryAdmin.id,
-          reason: token,
-          metadata: {
-            preservedAdminId: primaryAdmin.id,
-            preservedExpenseCategories: true,
-          },
+    await sequelize.query(
+      `
+      INSERT INTO cash_movements (custody_id, voucher_id, movement_type, amount, effective_date, note, created_at)
+      SELECT id, NULL, 'opening', 0.00, opened_on, 'الرصيد الافتتاحي للعهدة', NOW()
+      FROM cash_custody;
+      `,
+      { transaction },
+    );
+
+    await AuditEvent.create(
+      {
+        entity_type: 'system',
+        entity_id: 0,
+        action: 'operational_reset',
+        actor_user_id: primaryAdmin.id,
+        company_id: null,
+        reason: token,
+        metadata: {
+          preservedCompanies: true,
+          preservedUsers: true,
+          preservedExpenseCategories: true,
+          custodyBalancesReset: true,
         },
-        { transaction },
-      );
-    }
+      },
+      { transaction },
+    );
   });
 
   await redisCache.invalidateAllAccounting();

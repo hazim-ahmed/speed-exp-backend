@@ -4,6 +4,7 @@ import {
   DeviceToken,
   Notification,
   User,
+  UserCompany,
   WebPushSubscription,
 } from '../models';
 import type { DevicePlatform } from '../models/DeviceToken';
@@ -16,6 +17,7 @@ export interface NotificationPayload {
   body: string;
   entityType?: string | null;
   entityId?: number | null;
+  companyId?: number | null;
 }
 
 export interface NotificationDto {
@@ -26,6 +28,7 @@ export interface NotificationDto {
   body: string;
   entityType: string | null;
   entityId: number | null;
+  companyId: number | null;
   isRead: boolean;
   readAt: Date | null;
   createdAt: Date;
@@ -41,6 +44,7 @@ function toNotificationDto(notification: Notification): NotificationDto {
     body: notification.body,
     entityType: notification.entity_type ?? null,
     entityId: notification.entity_id ?? null,
+    companyId: notification.company_id ?? null,
     isRead: readAt !== null,
     readAt,
     createdAt: notification.created_at,
@@ -67,6 +71,7 @@ export async function notifyUsers(
       body: payload.body,
       entity_type: payload.entityType ?? null,
       entity_id: payload.entityId ?? null,
+      company_id: payload.companyId ?? null,
     })),
     { transaction },
   );
@@ -83,18 +88,29 @@ export async function notifyUsers(
 export async function notifyRoles(
   roles: UserRole[],
   payload: NotificationPayload,
-  options?: { excludeUserId?: number; transaction?: Transaction },
+  options?: { excludeUserId?: number; transaction?: Transaction; companyId?: number | null },
 ): Promise<void> {
   if (!roles.length) {
     return;
   }
 
+  const companyId = options?.companyId ?? payload.companyId ?? null;
+  const where: Record<string, unknown> = {
+    role: { [Op.in]: roles },
+    is_active: true,
+  };
+  if (companyId) {
+    const memberships = await UserCompany.findAll({
+      attributes: ['user_id'],
+      where: { company_id: companyId },
+      transaction: options?.transaction,
+    });
+    where.id = { [Op.in]: memberships.map((m) => m.user_id) };
+  }
+
   const users = await User.findAll({
     attributes: ['id'],
-    where: {
-      role: { [Op.in]: roles },
-      is_active: true,
-    },
+    where,
     transaction: options?.transaction,
   });
 
@@ -102,12 +118,17 @@ export async function notifyRoles(
     .map((u) => u.id)
     .filter((id) => id !== options?.excludeUserId);
 
-  await notifyUsers(targetIds, payload, options?.transaction);
+  await notifyUsers(targetIds, { ...payload, companyId }, options?.transaction);
+}
+
+function companyNotificationScope(companyId?: number | null) {
+  return companyId ? { [Op.or]: [{ company_id: companyId }, { company_id: null }] } : {};
 }
 
 export async function listUserNotifications(
   userId: number,
   limit = 50,
+  companyId?: number,
 ): Promise<{ unreadCount: number; items: NotificationDto[] }> {
   const safeLimit = Math.min(Math.max(1, Number.isFinite(limit) ? Math.trunc(limit) : 50), 100);
 
@@ -116,10 +137,11 @@ export async function listUserNotifications(
       where: {
         user_id: userId,
         read_at: null,
+        ...companyNotificationScope(companyId),
       },
     }),
     Notification.findAll({
-      where: { user_id: userId },
+      where: { user_id: userId, ...companyNotificationScope(companyId) },
       order: [
         ['created_at', 'DESC'],
         ['id', 'DESC'],
@@ -159,6 +181,7 @@ export async function markNotificationRead(
 
 export async function markAllNotificationsRead(
   userId: number,
+  companyId?: number,
 ): Promise<{ updated: number }> {
   const [updated] = await Notification.update(
     { read_at: new Date() },
@@ -166,6 +189,7 @@ export async function markAllNotificationsRead(
       where: {
         user_id: userId,
         read_at: null,
+        ...companyNotificationScope(companyId),
       },
     },
   );

@@ -7,7 +7,7 @@ export async function login(req: Request, res: Response): Promise<void> {
 }
 
 export async function me(req: Request, res: Response): Promise<void> {
-  const user = await authService.getCurrentUserProfile(req.user!.id);
+  const user = await authService.getCurrentUserProfile(req.user!.id, req.user!.companyId);
   res.json({ success: true, data: user });
 }
 

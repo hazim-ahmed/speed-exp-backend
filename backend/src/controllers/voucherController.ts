@@ -32,6 +32,7 @@ export async function cancelDraftVoucher(req: Request, res: Response): Promise<v
     req.user!.id,
     req.body?.reason,
     req.user!.role,
+    req.user!.companyId,
   );
   res.json({ success: true, data: voucher });
 }
@@ -52,6 +53,7 @@ export async function correctVoucher(req: Request, res: Response): Promise<void>
     Number(req.params.id),
     req.user!.id,
     req.body,
+    req.user!.companyId,
   );
   res.status(201).json({ success: true, data: result });
 }
@@ -87,6 +89,7 @@ export async function printCashVoucherPdf(req: Request, res: Response): Promise<
   await voucherService.getVoucherById(voucherId, undefined, {
     id: req.user!.id,
     role: req.user!.role,
+    companyId: req.user!.companyId,
   });
   const { pdfBuffer, voucherNo } = await pdfService.renderCashVoucherPdf(
     voucherId,
@@ -102,6 +105,7 @@ export async function printCashVoucherHtml(req: Request, res: Response): Promise
   await voucherService.getVoucherById(voucherId, undefined, {
     id: req.user!.id,
     role: req.user!.role,
+    companyId: req.user!.companyId,
   });
   const { html } = await pdfService.renderCashVoucherHtml(
     voucherId,

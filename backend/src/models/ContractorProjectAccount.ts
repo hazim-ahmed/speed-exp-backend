@@ -17,6 +17,7 @@ export class ContractorProjectAccount extends Model<
   declare id: CreationOptional<number>;
   declare contractor_id: number;
   declare project_id: number;
+  declare company_id: CreationOptional<number>;
   declare expense_category_id: CreationOptional<number | null>;
   declare agreement_mode: CreationOptional<AgreementMode>;
   declare original_agreed_amount: string;
@@ -39,6 +40,8 @@ export function initContractorProjectAccountModel(
       id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
       contractor_id: { type: DataTypes.INTEGER, allowNull: false },
       project_id: { type: DataTypes.INTEGER, allowNull: false },
+      // NOT NULL in the database; trg_cpa_set_company_id fills it from the project when omitted.
+      company_id: { type: DataTypes.INTEGER, allowNull: true },
       expense_category_id: { type: DataTypes.INTEGER, allowNull: true },
       agreement_mode: { type: DataTypes.STRING(20), allowNull: false, defaultValue: 'fixed' },
       original_agreed_amount: { type: DataTypes.DECIMAL(14, 2), allowNull: false },

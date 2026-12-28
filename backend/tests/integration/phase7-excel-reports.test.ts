@@ -155,6 +155,7 @@ describe('Phase 7: Excel (.xlsx) Reports — Project P&L & Expenses', () => {
 
     expect(wb.worksheets.map((ws) => ws.name)).toEqual([
       'ملخص المشروع',
+      'الصرف والتكلفة حسب البند',
       'المقاولون',
       'تفاصيل الإيرادات والتكاليف',
     ]);

@@ -19,6 +19,14 @@ import {
 import { formatMoney, toDecimal } from '../utils/decimal';
 import { computeContractorAccountStatement } from './contractorService';
 
+async function getChequeCompanyId(
+  cheque: Cheque,
+  transaction: Transaction,
+): Promise<number | null> {
+  const bankAccount = await BankAccount.findByPk(cheque.bank_account_id, { transaction });
+  return bankAccount?.company_id ?? null;
+}
+
 export async function getChequeById(
   chequeId: number,
   transaction?: Transaction,
@@ -50,8 +58,8 @@ export async function getChequeById(
   if (
     !hydrated ||
     (companyId &&
-      hydrated.bankAccount?.company_id !== companyId &&
-      hydrated.voucher?.company_id !== companyId)
+      (hydrated.bankAccount?.company_id !== companyId ||
+        hydrated.voucher?.company_id !== companyId))
   ) {
     throw AppError.notFound('الشيك غير موجود');
   }
@@ -180,6 +188,7 @@ export async function deliverCheque(
         entity_type: 'cheque',
         entity_id: cheque.id,
         action: 'delivered',
+        company_id: await getChequeCompanyId(cheque, transaction),
         actor_user_id: actorUserId,
         metadata: { eventDate: input.eventDate },
       },
@@ -267,6 +276,7 @@ export async function clearCheque(
         entity_type: 'cheque',
         entity_id: cheque.id,
         action: 'cleared',
+        company_id: await getChequeCompanyId(cheque, transaction),
         actor_user_id: actorUserId,
         metadata: { eventDate: input.eventDate, chequeNo: cheque.cheque_no },
       },
@@ -330,6 +340,7 @@ export async function bounceCheque(
         entity_type: 'cheque',
         entity_id: cheque.id,
         action: 'bounced',
+        company_id: await getChequeCompanyId(cheque, transaction),
         actor_user_id: actorUserId,
         reason: input.note ?? null,
         metadata: { eventDate: input.eventDate },
@@ -387,6 +398,7 @@ export async function cancelCheque(
         entity_type: 'cheque',
         entity_id: cheque.id,
         action: 'cancelled',
+        company_id: await getChequeCompanyId(cheque, transaction),
         actor_user_id: actorUserId,
         reason: input.note ?? null,
         metadata: { eventDate: input.eventDate },

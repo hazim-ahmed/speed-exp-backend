@@ -75,6 +75,17 @@ class OfflineQueueDialog extends StatelessWidget {
                           subtitle: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
+                              Chip(label: Text(item.companyName ?? apiService.client.companyName ?? 'الشركة الحالية')),
+                              if (item.isBlocked) ...[
+                                const Text('المزامنة التلقائية محظورة', style: TextStyle(color: AppTheme.negativeColor)),
+                                TextButton(
+                                  onPressed: queue.isSyncing ? null : () async {
+                                    final result = await queue.syncAll(apiService, retryId: item.id);
+                                    if (context.mounted && result.syncedCount > 0) onSynced?.call();
+                                  },
+                                  child: const Text('إعادة محاولة'),
+                                ),
+                              ],
                               Text(
                                 item.type == 'order'
                                     ? 'طلبية مقاول'

@@ -90,6 +90,7 @@ async function generateVoucherNumber(
   _direction: VoucherDirection,
   _voucherDate: string,
   actorUserId: number,
+  companyId: number,
   transaction: Transaction,
 ): Promise<string> {
   const supervisorCode = await ensureUserSupervisorCode(actorUserId, transaction);
@@ -97,14 +98,14 @@ async function generateVoucherNumber(
 
   const rows = (await sequelize.query(
     `
-    INSERT INTO voucher_sequences (prefix, year, last_seq)
-    VALUES (:prefix, 0, 1001)
-    ON CONFLICT (prefix, year)
+    INSERT INTO voucher_sequences (company_id, prefix, year, last_seq)
+    VALUES (:companyId, :prefix, 0, 1001)
+    ON CONFLICT (company_id, prefix, year)
     DO UPDATE SET last_seq = GREATEST(voucher_sequences.last_seq + 1, 1001)
     RETURNING last_seq;
     `,
     {
-      replacements: { prefix },
+      replacements: { companyId, prefix },
       type: QueryTypes.SELECT,
       transaction,
     },
@@ -191,9 +192,9 @@ async function assertCorrectionLinesWithinReversibleLimit(
   }
 }
 
-async function resolveFallbackExpenseCategoryId(transaction: Transaction, companyId = 1): Promise<number> {
+async function resolveFallbackExpenseCategoryId(transaction: Transaction): Promise<number> {
   const existingFallback = await ExpenseCategory.findOne({
-    where: { name: DEFAULT_FALLBACK_EXPENSE_CATEGORY_NAME, is_active: true, company_id: companyId },
+    where: { name: DEFAULT_FALLBACK_EXPENSE_CATEGORY_NAME, is_active: true },
     transaction,
   });
   if (existingFallback) {
@@ -201,7 +202,7 @@ async function resolveFallbackExpenseCategoryId(transaction: Transaction, compan
   }
 
   const anyActive = await ExpenseCategory.findOne({
-    where: { is_active: true, company_id: companyId },
+    where: { is_active: true },
     order: [['id', 'ASC']],
     transaction,
   });
@@ -213,14 +214,13 @@ async function resolveFallbackExpenseCategoryId(transaction: Transaction, compan
     DEFAULT_EXPENSE_CATEGORY_NAMES.map((name) => ({
       name,
       is_active: true,
-      company_id: companyId,
     })),
     { ignoreDuplicates: true, transaction },
   );
 
   const [fallback, created] = await ExpenseCategory.findOrCreate({
-    where: { name: DEFAULT_FALLBACK_EXPENSE_CATEGORY_NAME, company_id: companyId },
-    defaults: { name: DEFAULT_FALLBACK_EXPENSE_CATEGORY_NAME, is_active: true, company_id: companyId },
+    where: { name: DEFAULT_FALLBACK_EXPENSE_CATEGORY_NAME },
+    defaults: { name: DEFAULT_FALLBACK_EXPENSE_CATEGORY_NAME, is_active: true },
     transaction,
   });
   if (!created && !fallback.is_active) {
@@ -365,7 +365,7 @@ async function validateAndNormalizeLines(
         );
       }
       if (!expenseCategoryId && !costEntryId) {
-        expenseCategoryId = await resolveFallbackExpenseCategoryId(transaction, input.companyId ?? 1);
+        expenseCategoryId = await resolveFallbackExpenseCategoryId(transaction);
       } else if (expenseCategoryId) {
         const cat = await ExpenseCategory.findByPk(expenseCategoryId, { transaction });
         if (!cat) {
@@ -428,9 +428,19 @@ async function validateAndNormalizeLines(
       }
     }
 
+    if (contractorAccountId && input.purpose !== 'contractor_payment' && input.companyId) {
+      const account = await ContractorProjectAccount.findByPk(contractorAccountId, { transaction });
+      const accountProject = account
+        ? await Project.findByPk(account.project_id, { transaction })
+        : null;
+      if (!accountProject || accountProject.company_id !== input.companyId) {
+        throw AppError.notFound('حساب المقاول في المشروع غير موجود');
+      }
+    }
+
     if (input.purpose === 'other' && expenseCategoryId) {
       const cat = await ExpenseCategory.findByPk(expenseCategoryId, { transaction });
-      if (!cat || (input.companyId && cat.company_id !== input.companyId)) {
+      if (!cat) {
         throw AppError.notFound('بند المصروف غير موجود');
       }
     }
@@ -674,6 +684,7 @@ export async function createDraftVoucherInternal(
         entity_type: 'voucher',
         entity_id: voucher.id,
         action: 'draft_created',
+        company_id: voucher.company_id,
         actor_user_id: actorUserId,
       },
       { transaction },
@@ -696,6 +707,7 @@ export async function createDraftVoucherIdempotent(
   return runIdempotentTransaction({
     userId: actorUserId,
     scope: 'voucher_create',
+    companyId: input.companyId,
     idempotencyKey,
     normalizedPayload: input,
     statusCode: 201,
@@ -719,6 +731,9 @@ export async function updateDraftVoucher(
     }
     if (actorRole === 'supervisor' && voucher.created_by !== actorUserId) {
       throw AppError.forbidden('لا يمكنك الوصول إلى سندات مستخدم آخر');
+    }
+    if (input.companyId && voucher.company_id !== input.companyId) {
+      throw AppError.notFound('السند غير موجود في الشركة الحالية');
     }
     if (voucher.status !== 'draft') {
       throw AppError.conflict(
@@ -745,13 +760,14 @@ export async function updateDraftVoucher(
     const bankAccountId = input.cheque?.bankAccountId ?? input.bankAccountId ?? null;
     if (bankAccountId) {
       const bank = await BankAccount.findByPk(bankAccountId, { transaction });
-      if (!bank || (input.companyId && bank.company_id !== input.companyId)) {
+      if (!bank || bank.company_id !== voucher.company_id) {
         throw AppError.notFound('الحساب البنكي غير موجود');
       }
     }
 
     const lines = await validateAndNormalizeLines(
       {
+        companyId: voucher.company_id,
         direction: input.direction,
         purpose: input.purpose,
         paymentMethod: input.paymentMethod,
@@ -803,6 +819,7 @@ export async function updateDraftVoucher(
         entity_type: 'voucher',
         entity_id: voucher.id,
         action: 'draft_updated',
+        company_id: voucher.company_id,
         actor_user_id: actorUserId,
       },
       { transaction },
@@ -817,13 +834,14 @@ export async function cancelDraftVoucher(
   actorUserId: number,
   reason?: string,
   actorRole?: string,
+  companyId?: number,
 ) {
   return sequelize.transaction(async (transaction) => {
     const voucher = await Voucher.findByPk(voucherId, {
       transaction,
       lock: Transaction.LOCK.UPDATE,
     });
-    if (!voucher) {
+    if (!voucher || (companyId && voucher.company_id !== companyId)) {
       throw AppError.notFound('السند غير موجود');
     }
     if (actorRole === 'supervisor' && voucher.created_by !== actorUserId) {
@@ -843,6 +861,7 @@ export async function cancelDraftVoucher(
         entity_type: 'voucher',
         entity_id: voucher.id,
         action: 'draft_cancelled',
+        company_id: voucher.company_id,
         actor_user_id: actorUserId,
         reason: reason ?? null,
       },
@@ -913,6 +932,13 @@ export async function confirmVoucherInternal(
     voucher.draft_cheque_due_on = confirmInput.cheque.dueOn;
   }
 
+  if ((confirmInput?.bankAccountId || confirmInput?.cheque?.bankAccountId) && voucher.bank_account_id) {
+    const bank = await BankAccount.findByPk(voucher.bank_account_id, { transaction });
+    if (!bank || bank.company_id !== voucher.company_id) {
+      throw AppError.notFound('الحساب البنكي غير موجود');
+    }
+  }
+
   const lines = await VoucherLine.findAll({
     where: { voucher_id: voucher.id },
     order: [['id', 'ASC']],
@@ -949,6 +975,9 @@ export async function confirmVoucherInternal(
       transaction,
       lock: Transaction.LOCK.UPDATE,
     });
+    if (origVoucher && origVoucher.company_id !== voucher.company_id) {
+      throw AppError.notFound('السند الأصلي غير موجود في الشركة الحالية');
+    }
     if (!origVoucher || origVoucher.status !== 'confirmed') {
       throw AppError.conflict(
         ErrorCodes.VOUCHER_NOT_CONFIRMED,
@@ -1061,6 +1090,7 @@ export async function confirmVoucherInternal(
           entity_type: 'voucher',
           entity_id: voucher.id,
           action: 'extract_override',
+          company_id: voucher.company_id,
           actor_user_id: actorUserId,
           reason: overrideReason,
         },
@@ -1192,6 +1222,7 @@ export async function confirmVoucherInternal(
               : `تم اعتماد صرف دفعة بمبلغ ${formatMoney(info.amount)} ريال من المستخلص رقم ${extract.extract_no}${contractorPart}`,
           entityType: 'extract',
           entityId: extract.id,
+          companyId: voucher.company_id,
         },
         transaction,
       );
@@ -1203,6 +1234,7 @@ export async function confirmVoucherInternal(
     voucher.direction,
     voucher.voucher_date,
     actorUserId,
+    voucher.company_id,
     transaction,
   );
 
@@ -1217,10 +1249,28 @@ export async function confirmVoucherInternal(
       }
       if (line.cost_entry_id) {
         const existingCost = await ProjectCostEntry.findByPk(line.cost_entry_id, { transaction });
-        if (!existingCost || existingCost.status !== 'active') {
+        if (
+          !existingCost ||
+          existingCost.status !== 'active' ||
+          existingCost.project_id !== line.project_id ||
+          existingCost.cost_type !== 'direct_expense' ||
+          (line.expense_category_id !== null &&
+            existingCost.expense_category_id !== null &&
+            existingCost.expense_category_id !== line.expense_category_id)
+        ) {
           throw AppError.badRequest(
             ErrorCodes.INVALID_LINE_ASSOCIATION,
-            'سجل التكلفة المرتبط غير صالح',
+            'سجل التكلفة المرتبط غير صالح أو لا يطابق المشروع أو البند أو نوع المصروف',
+          );
+        }
+        const costProject = await Project.findByPk(existingCost.project_id, {
+          attributes: ['company_id'],
+          transaction,
+        });
+        if (!costProject || costProject.company_id !== voucher.company_id) {
+          throw AppError.badRequest(
+            ErrorCodes.INVALID_LINE_ASSOCIATION,
+            'سجل التكلفة لا ينتمي إلى شركة السند',
           );
         }
       } else {
@@ -1234,6 +1284,7 @@ export async function confirmVoucherInternal(
             effective_date: voucher.voucher_date,
             reference_no: voucherNo,
             description: line.description ?? voucher.description ?? voucher.party_name,
+            extract_id: null,
             status: 'active',
             related_entry_id: null,
             created_by: actorUserId,
@@ -1243,6 +1294,39 @@ export async function confirmVoucherInternal(
         line.cost_entry_id = createdCost.id;
         await line.save({ transaction });
       }
+    }
+  }
+
+  // Correcting a direct expense moves the recognized cost by the same amount as the paid figure:
+  // a refund lowers it, and reversing that refund restores it.
+  if (voucher.purpose === 'correction') {
+    for (const line of lines) {
+      if (!line.cost_entry_id || line.contractor_account_id) continue;
+      const origCost = await ProjectCostEntry.findByPk(line.cost_entry_id, { transaction });
+      if (!origCost || origCost.status !== 'active' || origCost.cost_type !== 'direct_expense') {
+        continue;
+      }
+      await ProjectCostEntry.create(
+        {
+          project_id: origCost.project_id,
+          contractor_account_id: null,
+          expense_category_id: origCost.expense_category_id,
+          extract_id: null,
+          cost_type: 'direct_expense',
+          amount: formatMoney(
+            voucher.direction === 'receipt'
+              ? toDecimal(line.amount).negated()
+              : toDecimal(line.amount),
+          ),
+          effective_date: voucher.voucher_date,
+          reference_no: voucherNo,
+          description: line.description ?? voucher.description,
+          status: 'active',
+          related_entry_id: origCost.related_entry_id ?? origCost.id,
+          created_by: actorUserId,
+        },
+        { transaction },
+      );
     }
   }
 
@@ -1483,6 +1567,7 @@ export async function confirmVoucherInternal(
       entity_type: 'voucher',
       entity_id: voucher.id,
       action: 'confirmed',
+      company_id: voucher.company_id,
       actor_user_id: actorUserId,
       metadata: { voucherNo },
     },
@@ -1524,6 +1609,7 @@ export async function confirmVoucherInternal(
           body: `صرف ${supervisorName} مبلغ ${formatMoney(voucher.amount)} ريال${detailText} • سند رقم ${voucherNo}`,
           entityType: 'voucher',
           entityId: voucher.id,
+          companyId: voucher.company_id,
         },
         { excludeUserId: actorUserId, transaction },
       );
@@ -1565,14 +1651,15 @@ export async function correctVoucher(
       description?: string | null;
     }>;
   },
+  companyId?: number,
 ) {
-  return sequelize.transaction(async (transaction) => {
+  const result = await sequelize.transaction(async (transaction) => {
     const original = await Voucher.findByPk(originalVoucherId, {
       transaction,
       lock: Transaction.LOCK.UPDATE,
     });
 
-    if (!original) {
+    if (!original || (companyId && original.company_id !== companyId)) {
       throw AppError.notFound('السند الأصلي غير موجود');
     }
     if (original.status !== 'confirmed') {
@@ -1644,9 +1731,17 @@ export async function correctVoucher(
     const paymentMethod: PaymentMethod =
       input.paymentMethod ?? (original.payment_method === 'cheque' ? 'bank_transfer' : original.payment_method);
 
+    if (input.bankAccountId) {
+      const bank = await BankAccount.findByPk(input.bankAccountId, { transaction });
+      if (!bank || bank.company_id !== original.company_id) {
+        throw AppError.notFound('الحساب البنكي غير موجود');
+      }
+    }
+
     const correctionVoucher = await Voucher.create(
       {
         voucher_no: null,
+        company_id: original.company_id,
         direction: oppositeDirection,
         purpose: 'correction',
         payment_method: paymentMethod,
@@ -1693,6 +1788,7 @@ export async function correctVoucher(
         entity_type: 'voucher',
         entity_id: original.id,
         action: 'corrected',
+        company_id: original.company_id,
         actor_user_id: actorUserId,
         reason: input.reason,
         metadata: {
@@ -1706,6 +1802,8 @@ export async function correctVoucher(
     const hydrated = await getVoucherById(correctionVoucher.id, transaction);
     return { correctionVoucher: hydrated, confirmed };
   });
+  await redisCache.invalidateAllAccounting();
+  return result;
 }
 
 export async function listVouchers(

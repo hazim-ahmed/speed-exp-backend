@@ -51,7 +51,7 @@ export function initVoucherModel(sequelize: Sequelize): typeof Voucher {
     {
       id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
       company_id: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
-      voucher_no: { type: DataTypes.STRING(50), allowNull: true, unique: true },
+      voucher_no: { type: DataTypes.STRING(50), allowNull: true },
       direction: { type: DataTypes.STRING(20), allowNull: false },
       purpose: { type: DataTypes.STRING(40), allowNull: false },
       payment_method: { type: DataTypes.STRING(30), allowNull: false },

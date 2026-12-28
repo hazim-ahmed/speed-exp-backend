@@ -3,8 +3,11 @@ import {
   Cheque,
   ContractorExtract,
   ContractorOrder,
+  ContractorProjectAccount,
   Notification,
+  Project,
   SupervisorProject,
+  Voucher,
 } from '../models';
 import { notifyRoles, notifyUsers } from './notificationService';
 
@@ -31,6 +34,11 @@ async function hasRecentNotification(
   return count > 0;
 }
 
+async function getProjectCompanyId(projectId: number): Promise<number | null> {
+  const project = await Project.findByPk(projectId, { attributes: ['id', 'company_id'] });
+  return project?.company_id ?? null;
+}
+
 export async function runDueAlertsCheck(): Promise<AlertsRunResult> {
   const now = new Date();
   const in48Hours = new Date(now.getTime() + 48 * 60 * 60 * 1000);
@@ -54,6 +62,9 @@ export async function runDueAlertsCheck(): Promise<AlertsRunResult> {
     const alreadySent = await hasRecentNotification('cheque', cheque.id, 'cheque_due_soon');
     if (alreadySent) continue;
 
+    const voucher = await Voucher.findByPk(cheque.voucher_id, {
+      attributes: ['id', 'company_id'],
+    });
     const isOverdue = cheque.due_on < todayStr;
     await notifyRoles(['admin', 'treasury'], {
       type: 'cheque_due_soon',
@@ -65,6 +76,7 @@ export async function runDueAlertsCheck(): Promise<AlertsRunResult> {
         : `الشيك رقم ${cheque.cheque_no} يستحق بتاريخ ${cheque.due_on} (خلال 48 ساعة).`,
       entityType: 'cheque',
       entityId: cheque.id,
+      companyId: voucher?.company_id ?? null,
     });
     chequesAlerted++;
   }
@@ -93,6 +105,7 @@ export async function runDueAlertsCheck(): Promise<AlertsRunResult> {
       body: `الطلبية رقم ${order.order_no} قيد المراجعة منذ أكثر من 24 ساعة وتحتاج للبت فيها.`,
       entityType: 'order',
       entityId: order.id,
+      companyId: await getProjectCompanyId(order.project_id),
     };
 
     await notifyRoles(['admin', 'treasury'], payload);
@@ -118,12 +131,17 @@ export async function runDueAlertsCheck(): Promise<AlertsRunResult> {
     );
     if (alreadySent) continue;
 
+    const account = await ContractorProjectAccount.findByPk(extract.contractor_account_id, {
+      attributes: ['id', 'project_id'],
+    });
+
     await notifyRoles(['admin', 'treasury'], {
       type: 'extract_pending_overdue',
       title: `تنبيه مستخلص مفتوح: ${extract.extract_no}`,
       body: `المستخلص رقم ${extract.extract_no} مفتوح منذ أكثر من 24 ساعة وبانتظار الصرف أو الاعتماد.`,
       entityType: 'extract',
       entityId: extract.id,
+      companyId: account ? await getProjectCompanyId(account.project_id) : null,
     });
     extractsAlerted++;
   }

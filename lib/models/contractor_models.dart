@@ -34,7 +34,9 @@ class ContractorModel {
 }
 
 class ContractorProjectAccountModel {
+  final int? companyId;
   const ContractorProjectAccountModel({
+    this.companyId,
     required this.id,
     required this.contractorId,
     required this.projectId,
@@ -68,6 +70,7 @@ class ContractorProjectAccountModel {
 
   factory ContractorProjectAccountModel.fromJson(Map<String, dynamic> json) {
     return ContractorProjectAccountModel(
+      companyId: parseNullableInt(json['companyId'] ?? json['company_id']),
       id: parseInt(json['id']),
       contractorId: parseInt(json['contractor_id'] ?? json['contractorId']),
       projectId: parseInt(json['project_id'] ?? json['projectId']),
@@ -139,7 +142,9 @@ class ContractorAccountAdjustmentModel {
 /// - `GET /contractors/:id` (`projectAccounts[]`)
 /// - `GET /reports/projects/:id/pnl` (`contractors[]`)
 class ContractorAccountStatement {
+  final int? companyId;
   const ContractorAccountStatement({
+    this.companyId,
     required this.accountId,
     required this.contractorId,
     required this.contractorName,
@@ -203,6 +208,7 @@ class ContractorAccountStatement {
 
   factory ContractorAccountStatement.fromJson(Map<String, dynamic> json) {
     return ContractorAccountStatement(
+      companyId: parseNullableInt(json['companyId'] ?? json['company_id']),
       accountId: parseInt(json['accountId']),
       contractorId: parseInt(json['contractorId']),
       contractorName: parseString(json['contractorName']),

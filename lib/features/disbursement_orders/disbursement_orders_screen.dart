@@ -782,13 +782,13 @@ class _CreateDisbursementOrderDialogState
                     onChanged: (v) => setState(() => _projectId = v),
                   ),
                 ],
-                if (widget.categories.isNotEmpty) ...[
+                if (_projectId != null || widget.categories.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   DropdownButtonFormField<int?>(
                     initialValue: _categoryId,
-                    decoration: const InputDecoration(
-                      labelText: 'بند المصروف (اختياري)',
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      labelText: _projectId == null ? 'بند المصروف (اختياري)' : 'بند المصروف *',
+                      border: const OutlineInputBorder(),
                     ),
                     items: [
                       const DropdownMenuItem<int?>(
@@ -802,6 +802,7 @@ class _CreateDisbursementOrderDialogState
                         ),
                     ],
                     onChanged: (v) => setState(() => _categoryId = v),
+                    validator: (v) => _projectId != null && v == null ? 'يرجى اختيار بند المصروف للمشروع' : null,
                   ),
                 ],
                 const SizedBox(height: 10),

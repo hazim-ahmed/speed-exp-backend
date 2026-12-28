@@ -455,7 +455,10 @@ class AppShell extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Chip(
-                label: Text(company.name),
+                label: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: isDesktop ? 220 : MediaQuery.sizeOf(context).width * .23),
+                  child: Text(company.name, overflow: TextOverflow.ellipsis),
+                ),
                 backgroundColor: company.code == 'advanced'
                     ? const Color(0xFFCCFBF1)
                     : const Color(0xFFEAF1FF),
@@ -463,7 +466,7 @@ class AppShell extends StatelessWidget {
             ),
           if (companies.length > 1)
             PopupMenuButton<CompanySummary>(
-              tooltip: 'الشركة الحالية',
+              tooltip: 'تبديل الشركة الحالية',
               icon: const Icon(Icons.business_center_outlined),
               onSelected: onCompanyChanged,
               itemBuilder: (context) => companies
@@ -478,7 +481,7 @@ class AppShell extends StatelessWidget {
                               size: 18,
                             ),
                             const SizedBox(width: 8),
-                            Text(company.name),
+                            Flexible(child: Text(company.name)),
                           ],
                         ),
                       ))

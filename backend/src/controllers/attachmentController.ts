@@ -28,6 +28,7 @@ export async function downloadAttachment(req: Request, res: Response): Promise<v
   const { attachment, filePath, buffer } = await attachmentService.getAttachmentForDownload(
     Number(req.params.id),
     { id: req.user!.id, role: req.user!.role },
+    req.user!.companyId,
   );
 
   res.setHeader('X-Content-Type-Options', 'nosniff');

@@ -48,6 +48,7 @@ export function resolveChequeStatusAsOf(
 }
 
 export interface ContractorAccountStatement {
+  companyId: number;
   accountId: number;
   contractorId: number;
   contractorName: string;
@@ -136,7 +137,7 @@ export async function computeContractorAccountStatement(
       {
         model: Voucher,
         as: 'voucher',
-        where: { status: 'confirmed' },
+        where: { status: 'confirmed', company_id: project.company_id },
         required: true,
         include: [
           {
@@ -229,6 +230,7 @@ export async function computeContractorAccountStatement(
   const dueForExecutedWork = executedWork.minus(netPaid);
 
   return {
+    companyId: project.company_id,
     accountId: account.id,
     contractorId: contractor.id,
     contractorName: contractor.name,
@@ -262,14 +264,11 @@ export async function computeContractorAccountStatement(
   };
 }
 
-export async function createContractor(
-  input: {
-    name: string;
-    phone?: string | null;
-    referenceNo?: string | null;
-  },
-  companyId = 1,
-) {
+export async function createContractor(input: {
+  name: string;
+  phone?: string | null;
+  referenceNo?: string | null;
+}) {
   if (input.referenceNo) {
     const existing = await Contractor.findOne({ where: { reference_no: input.referenceNo } });
     if (existing) {
@@ -284,14 +283,12 @@ export async function createContractor(
     phone: input.phone ?? null,
     reference_no: input.referenceNo ?? null,
     is_active: true,
-    company_id: companyId,
   });
 }
 
-export async function listContractors(actor?: ScopeActor, companyId?: number) {
-  const baseWhere: Record<string, unknown> = companyId ? { company_id: companyId } : {};
+export async function listContractors(actor: ScopeActor | undefined, companyId: number) {
   if (actor?.role === 'supervisor') {
-    const assignedProjectIds = await getSupervisorProjectIds(actor.id);
+    const assignedProjectIds = await getSupervisorProjectIds(actor.id, undefined, companyId);
     if (assignedProjectIds.length === 0) {
       return [];
     }
@@ -307,26 +304,30 @@ export async function listContractors(actor?: ScopeActor, companyId?: number) {
       return [];
     }
     return Contractor.findAll({
-      where: { ...baseWhere, id: { [Op.in]: contractorIds } },
+      where: { id: { [Op.in]: contractorIds } },
       order: [['name', 'ASC']],
     });
   }
-  return Contractor.findAll({ where: baseWhere, order: [['name', 'ASC']] });
+  return Contractor.findAll({ order: [['name', 'ASC']] });
 }
 
 export async function getContractorWithSummary(
   contractorId: number,
-  actor?: ScopeActor,
-  companyId?: number,
+  actor: ScopeActor | undefined,
+  companyId: number,
 ) {
   const contractor = await Contractor.findByPk(contractorId);
-  if (!contractor || (companyId && contractor.company_id !== companyId)) {
+  if (!contractor) {
     throw AppError.notFound('المقاول غير موجود');
   }
 
-  const accountWhere: Record<string, unknown> = { contractor_id: contractorId };
+  // The contractor is shared, but its accounts and totals must never leak across companies.
+  const accountWhere: Record<string, unknown> = {
+    contractor_id: contractorId,
+    company_id: companyId,
+  };
   if (actor?.role === 'supervisor') {
-    const assignedProjectIds = await getSupervisorProjectIds(actor.id);
+    const assignedProjectIds = await getSupervisorProjectIds(actor.id, undefined, companyId);
     if (assignedProjectIds.length === 0) {
       throw AppError.forbidden('لا توجد مشاريع مخصصة لحسابك لعرض المقاولين');
     }
@@ -383,10 +384,9 @@ export async function getContractorWithSummary(
 export async function updateContractor(
   contractorId: number,
   input: { name?: string; phone?: string | null; referenceNo?: string | null; isActive?: boolean },
-  companyId?: number,
 ) {
   const contractor = await Contractor.findByPk(contractorId);
-  if (!contractor || (companyId && contractor.company_id !== companyId)) {
+  if (!contractor) {
     throw AppError.notFound('المقاول غير موجود');
   }
   if (input.name !== undefined) contractor.name = input.name;
@@ -401,7 +401,7 @@ export async function createContractorProjectAccount(
   input: {
     contractorId: number;
     projectId: number;
-    expenseCategoryId?: number | null;
+    expenseCategoryId: number;
     agreementMode?: AgreementMode;
     originalAgreedAmount?: string;
     openingPaidAmount?: string;
@@ -411,7 +411,7 @@ export async function createContractorProjectAccount(
     workDescription: string;
     agreementReference?: string | null;
   },
-  companyId?: number,
+  companyId: number,
 ) {
   const agreementMode: AgreementMode = input.agreementMode ?? 'fixed';
   const openingPaid = toDecimal(input.openingPaidAmount || '0.00');
@@ -423,22 +423,19 @@ export async function createContractorProjectAccount(
     );
   }
 
-  const categoryId = input.expenseCategoryId ?? null;
+  const categoryId = input.expenseCategoryId;
   const [contractor, project, category] = await Promise.all([
     Contractor.findByPk(input.contractorId),
     Project.findByPk(input.projectId),
-    categoryId ? ExpenseCategory.findByPk(categoryId) : Promise.resolve(null),
+    ExpenseCategory.findByPk(categoryId),
   ]);
-  if (!contractor || (companyId && contractor.company_id !== companyId)) {
+  if (!contractor) {
     throw AppError.notFound('المقاول غير موجود');
   }
-  if (!project || (companyId && project.company_id !== companyId)) {
-    throw AppError.notFound('المشروع غير موجود');
+  if (!project || project.company_id !== companyId) {
+    throw AppError.notFound('المشروع غير موجود في الشركة الحالية');
   }
-  if (contractor.company_id !== project.company_id) {
-    throw AppError.forbidden('لا يمكن ربط مقاول بمشروع من شركة أخرى');
-  }
-  if (categoryId && (!category || (companyId && category.company_id !== companyId))) {
+  if (!category) {
     throw AppError.notFound('بند المصروف المحدد غير موجود');
   }
 
@@ -452,15 +449,14 @@ export async function createContractorProjectAccount(
   if (existing) {
     throw AppError.conflict(
       ErrorCodes.DUPLICATE_RECORD,
-      categoryId
-        ? 'يوجد للمقاول حساب اتفاق قائم بالفعل لهذا البند داخل المشروع'
-        : 'يوجد للمقاول حساب اتفاق عام قائم بالفعل داخل هذا المشروع؛ حدد بندًا منفصلًا لفتح عقد إضافي',
+      'يوجد للمقاول حساب اتفاق قائم بالفعل لهذا البند داخل المشروع',
     );
   }
 
   return ContractorProjectAccount.create({
     contractor_id: input.contractorId,
     project_id: input.projectId,
+    company_id: project.company_id,
     expense_category_id: categoryId,
     agreement_mode: agreementMode,
     original_agreed_amount: formatMoney(originalAgreed),
@@ -523,6 +519,7 @@ export async function addContractorAccountAdjustment(
 
     await AuditEvent.create(
       {
+        company_id: account.company_id,
         entity_type: 'contractor_project_account',
         entity_id: accountId,
         action: `adjustment_${input.adjustmentType}`,

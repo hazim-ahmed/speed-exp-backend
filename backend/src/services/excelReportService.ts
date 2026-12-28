@@ -1,6 +1,5 @@
 import ExcelJS from 'exceljs';
 import { Op, WhereOptions } from 'sequelize';
-import { config } from '../config/env';
 import {
   CashMovement,
   Cheque,
@@ -14,6 +13,7 @@ import {
   VoucherLine,
 } from '../models';
 import { formatMoney, sumMoney, toDecimal } from '../utils/decimal';
+import { getCompanyDisplayName } from './companyService';
 import { resolveChequeStatusAsOf } from './contractorService';
 import { getProjectPnlReport } from './reportService';
 
@@ -166,6 +166,99 @@ function styleTotalRow(row: ExcelJS.Row, colCount: number): void {
   }
 }
 
+const CATEGORY_MONEY_COLUMNS = [
+  ['contractedAmount', 'قيمة العقود'],
+  ['recognizedCost', 'التكلفة المثبتة'],
+  ['directPaidAmount', 'مدفوع مباشر'],
+  ['contractorsPaidAmount', 'مدفوع للمقاولين'],
+  ['paidAmount', 'إجمالي المدفوع'],
+  ['pendingCheques', 'شيكات معلقة'],
+  ['openDisbursementOrders', 'أوامر صرف مفتوحة'],
+  ['pendingCommitments', 'إجمالي الالتزامات'],
+  ['unpaidIncurred', 'المستحق غير المدفوع'],
+  ['remainingContractAmount', 'المتبقي من العقود'],
+] as const;
+
+type CategoryBreakdownRow = Awaited<
+  ReturnType<typeof getProjectPnlReport>
+>['categoryBreakdown'][number];
+
+function addCategoryBreakdownSheet(
+  workbook: ExcelJS.Workbook,
+  rows: CategoryBreakdownRow[],
+): void {
+  const sheet = workbook.addWorksheet('الصرف والتكلفة حسب البند', {
+    views: [{ rightToLeft: true }],
+  });
+  const colCount = CATEGORY_MONEY_COLUMNS.length + 3;
+  sheet.columns = [
+    { width: 28 },
+    ...CATEGORY_MONEY_COLUMNS.map(() => ({ width: 18 })),
+    { width: 16 },
+    { width: 14 },
+  ];
+
+  const header = sheet.addRow([
+    'البند',
+    ...CATEGORY_MONEY_COLUMNS.map(([, label]) => label),
+    'نسبة من المدفوع %',
+    'عدد المقاولين',
+  ]);
+  styleTableHeaderRow(header, colCount);
+
+  if (rows.length === 0) {
+    const emptyRow = sheet.addRow(['لا توجد بنود صرف أو تكلفة لهذا المشروع']);
+    sheet.mergeCells(2, 1, 2, colCount);
+    styleDataRow(emptyRow, colCount);
+    return;
+  }
+
+  for (const row of rows) {
+    const r = sheet.addRow([
+      row.expenseCategoryName,
+      ...CATEGORY_MONEY_COLUMNS.map(([key]) => Number(row[key])),
+      Number(row.shareOfPaidPercent),
+      row.contractorsCount,
+    ]);
+    for (let col = 2; col <= colCount - 1; col++) {
+      r.getCell(col).numFmt = MONEY_NUM_FMT;
+      r.getCell(col).alignment = { horizontal: 'left', vertical: 'middle' };
+    }
+    styleDataRow(r, colCount);
+  }
+
+  const lastRow = rows.length + 1;
+  const sumCell = (col: number, values: string[]) => {
+    const letter = sheet.getColumn(col).letter;
+    return {
+      formula: `SUM(${letter}2:${letter}${lastRow})`,
+      result: Number(formatMoney(sumMoney(values))),
+    };
+  };
+  const totalRow = sheet.addRow([
+    'الإجمالي',
+    ...CATEGORY_MONEY_COLUMNS.map(([key], idx) =>
+      sumCell(
+        idx + 2,
+        rows.map((row) => row[key]),
+      ),
+    ),
+    sumCell(
+      colCount - 1,
+      rows.map((row) => row.shareOfPaidPercent),
+    ),
+    {
+      formula: `SUM(${sheet.getColumn(colCount).letter}2:${sheet.getColumn(colCount).letter}${lastRow})`,
+      result: rows.reduce((total, row) => total + row.contractorsCount, 0),
+    },
+  ]);
+  for (let col = 2; col <= colCount - 1; col++) {
+    totalRow.getCell(col).numFmt = MONEY_NUM_FMT;
+    totalRow.getCell(col).alignment = { horizontal: 'left', vertical: 'middle' };
+  }
+  styleTotalRow(totalRow, colCount);
+}
+
 export async function buildProjectPnlWorkbook(
   projectId: number,
   asOfDate?: string,
@@ -204,8 +297,12 @@ export async function buildProjectPnlWorkbook(
     }),
   ]);
 
+  const projectCompanyId =
+    companyId ?? (await Project.findByPk(projectId, { attributes: ['company_id'] }))!.company_id;
+  const companyName = await getCompanyDisplayName(projectCompanyId);
+
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = config.companyName;
+  workbook.creator = companyName;
   workbook.created = new Date();
 
   // Sheet 1: ملخص المشروع
@@ -218,7 +315,7 @@ export async function buildProjectPnlWorkbook(
     { key: 'note', width: 28 },
   ];
 
-  const titleRow = summarySheet.addRow([`${config.companyName} — تقرير ربح وخسارة المشروع`]);
+  const titleRow = summarySheet.addRow([`${companyName} — تقرير ربح وخسارة المشروع`]);
   titleRow.font = { bold: true, size: 14, color: { argb: 'FF0F4C5C' } };
   summarySheet.mergeCells('A1:C1');
 
@@ -295,7 +392,9 @@ export async function buildProjectPnlWorkbook(
     styleDataRow(r, 3);
   }
 
-  // Sheet 2: المقاولون
+  addCategoryBreakdownSheet(workbook, report.categoryBreakdown);
+
+  // Sheet 3: المقاولون
   const contractorsSheet = workbook.addWorksheet('المقاولون', {
     views: [{ rightToLeft: true }],
   });
@@ -385,7 +484,7 @@ export async function buildProjectPnlWorkbook(
     styleTotalRow(totalRow, 7);
   }
 
-  // Sheet 3: تفاصيل الإيرادات والتكاليف
+  // Sheet 4: تفاصيل الإيرادات والتكاليف
   const detailsSheet = workbook.addWorksheet('تفاصيل الإيرادات والتكاليف', {
     views: [{ rightToLeft: true }],
   });
@@ -684,6 +783,9 @@ export async function getExpensesReportData(
     direction: 'receipt',
     purpose: 'correction',
   };
+  if (filters.companyId) {
+    Object.assign(refundVoucherWhere, { company_id: filters.companyId });
+  }
   if (filters.paymentMethod) {
     Object.assign(refundVoucherWhere, { payment_method: filters.paymentMethod });
   }
@@ -849,8 +951,10 @@ export async function buildExpensesWorkbook(
 ): Promise<{ buffer: Buffer; filename: string }> {
   const data = await getExpensesReportData(filters);
 
+  const companyName = await getCompanyDisplayName(filters.companyId ?? 1);
+
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = config.companyName;
+  workbook.creator = companyName;
   workbook.created = new Date();
 
   const sheet = workbook.addWorksheet('تقرير المصروفات', {
@@ -870,7 +974,7 @@ export async function buildExpensesWorkbook(
     { key: 'amount', width: 18 },
   ];
 
-  const titleRow = sheet.addRow([`${config.companyName} — تقرير المصروفات`]);
+  const titleRow = sheet.addRow([`${companyName} — تقرير المصروفات`]);
   titleRow.font = { bold: true, size: 14, color: { argb: 'FF0F4C5C' } };
   sheet.mergeCells('A1:J1');
 

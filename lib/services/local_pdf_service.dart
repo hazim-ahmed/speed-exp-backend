@@ -4,13 +4,14 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
-import '../core/config.dart';
+import '../core/api_client.dart';
 import '../core/formatters.dart';
 import '../core/tafqeet.dart';
 import '../models/models.dart';
 
 class LocalPdfService {
   LocalPdfService._();
+  static ApiClient? client;
 
   static pw.ThemeData? _cachedTheme;
 
@@ -225,8 +226,9 @@ class LocalPdfService {
   /// Generates an A5 Landscape Cash Voucher PDF (`سند صرف نقدي` / `سند قبض نقدي`).
   static Future<Uint8List> generateCashVoucherPdf(
     VoucherModel voucher, {
-    String companyName = AppConfig.companyName,
+    String? companyName,
   }) async {
+    final displayName = companyName ?? client?.companyName ?? '';
     final theme = await _getArabicTheme();
     final pdf = pw.Document(theme: theme);
     final isReceipt = voucher.direction == 'receipt';
@@ -249,7 +251,7 @@ class LocalPdfService {
             child: pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.stretch,
               children: [
-                _header(companyName, title),
+                _header(displayName, title),
                 pw.SizedBox(height: 10),
                 pw.Container(
                   padding: const pw.EdgeInsets.symmetric(
@@ -364,8 +366,9 @@ class LocalPdfService {
   /// Generates an A4 Portrait Contractor Extract PDF (`شهادة مستخلص مقاول`).
   static Future<Uint8List> generateExtractPdf(
     ContractorExtractModel extract, {
-    String companyName = AppConfig.companyName,
+    String? companyName,
   }) async {
+    final displayName = companyName ?? client?.companyName ?? '';
     final theme = await _getArabicTheme();
     final pdf = pw.Document(theme: theme);
 
@@ -375,7 +378,7 @@ class LocalPdfService {
         margin: const pw.EdgeInsets.symmetric(horizontal: 26, vertical: 24),
         textDirection: pw.TextDirection.rtl,
         build: (context) => [
-          _header(companyName, 'شهادة مستخلص مقاول'),
+          _header(displayName, 'شهادة مستخلص مقاول'),
           pw.SizedBox(height: 12),
           pw.Container(
             padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -508,7 +511,7 @@ class LocalPdfService {
           pw.SizedBox(height: 14),
           pw.Center(
             child: pw.Text(
-              '$companyName — مستند صادر آليًا',
+              '$displayName — مستند صادر آليًا',
               style: pw.TextStyle(fontSize: 9, color: _muted),
             ),
           ),
@@ -523,8 +526,9 @@ class LocalPdfService {
   static Future<Uint8List> generateContractorStatementPdf(
     ContractorAccountStatement statement, {
     String? asOfDate,
-    String companyName = AppConfig.companyName,
+    String? companyName,
   }) async {
+    final displayName = companyName ?? client?.companyName ?? '';
     final theme = await _getArabicTheme();
     final pdf = pw.Document(theme: theme);
 
@@ -534,7 +538,7 @@ class LocalPdfService {
         margin: const pw.EdgeInsets.symmetric(horizontal: 26, vertical: 24),
         textDirection: pw.TextDirection.rtl,
         build: (context) => [
-          _header(companyName, 'كشف حساب مقاول في مشروع'),
+          _header(displayName, 'كشف حساب مقاول في مشروع'),
           pw.SizedBox(height: 10),
           pw.Row(
             children: [
@@ -619,7 +623,7 @@ class LocalPdfService {
           pw.SizedBox(height: 20),
           pw.Center(
             child: pw.Text(
-              '$companyName — كشف حساب صادر آليًا',
+              '$displayName — كشف حساب صادر آليًا',
               style: pw.TextStyle(fontSize: 9, color: _muted),
             ),
           ),

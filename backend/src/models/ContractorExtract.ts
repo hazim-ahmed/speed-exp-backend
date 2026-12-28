@@ -60,7 +60,7 @@ export function initContractorExtractModel(
   ContractorExtract.init(
     {
       id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
-      extract_no: { type: DataTypes.STRING(30), allowNull: false, unique: true },
+      extract_no: { type: DataTypes.STRING(30), allowNull: false },
       contractor_account_id: { type: DataTypes.INTEGER, allowNull: false },
       supervisor_user_id: { type: DataTypes.INTEGER, allowNull: false },
       extract_date: { type: DataTypes.DATEONLY, allowNull: false },

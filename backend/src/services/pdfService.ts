@@ -19,6 +19,7 @@ import {
 } from '../models';
 import { resolveChromiumPath } from '../utils/chromium';
 import { tafqeetSar } from '../utils/tafqeet';
+import { getCompanyDisplayName } from './companyService';
 import { computeContractorAccountStatement, ContractorAccountStatement } from './contractorService';
 import { ActorContext, getExtractById } from './extractService';
 
@@ -72,7 +73,10 @@ function purposeLabelAr(purpose: string): string {
   return labels[purpose] ?? purpose;
 }
 
-export function buildCashVoucherHtml(voucher: Voucher): string {
+export function buildCashVoucherHtml(
+  voucher: Voucher,
+  companyName: string = config.companyName,
+): string {
   const hydrated = voucher as Voucher & {
     lines?: Array<VoucherLine & { project?: Project | null }>;
     creator?: User | null;
@@ -289,7 +293,7 @@ export function buildCashVoucherHtml(voucher: Voucher): string {
 <body>
   <div class="voucher-frame">
     <div class="header">
-      <div class="company-name">${escapeHtml(config.companyName)}</div>
+      <div class="company-name">${escapeHtml(companyName)}</div>
       <div class="doc-title">${title}</div>
     </div>
 
@@ -501,12 +505,13 @@ export async function renderCashVoucherHtml(
     entity_type: 'voucher',
     entity_id: voucher.id,
     action: 'voucher_printed_html',
+    company_id: voucher.company_id,
     actor_user_id: actorUserId,
     metadata: { voucherNo: voucher.voucher_no },
   });
 
   return {
-    html: buildCashVoucherHtml(voucher),
+    html: buildCashVoucherHtml(voucher, await getCompanyDisplayName(voucher.company_id)),
     voucherNo: voucher.voucher_no,
   };
 }
@@ -545,7 +550,7 @@ export async function renderCashVoucherPdf(
     );
   }
 
-  const html = buildCashVoucherHtml(voucher);
+  const html = buildCashVoucherHtml(voucher, await getCompanyDisplayName(voucher.company_id));
   try {
     const pdfBuffer = await renderHtmlToPdf(html, {
       width: '210mm',
@@ -559,6 +564,7 @@ export async function renderCashVoucherPdf(
       entity_type: 'voucher',
       entity_id: voucher.id,
       action: 'printed',
+      company_id: voucher.company_id,
       actor_user_id: actorUserId,
       metadata: { voucherNo: voucher.voucher_no },
     });
@@ -589,6 +595,7 @@ export function buildContractorStatementHtml(
     amount: string;
   }>,
   asOfDate?: string,
+  companyName: string = config.companyName,
 ): string {
   const paymentMethodAr = (m: string) =>
     m === 'cash' ? 'نقدي' : m === 'bank_transfer' ? 'تحويل بنكي' : m === 'cheque' ? 'شيك' : m;
@@ -657,7 +664,7 @@ export function buildContractorStatementHtml(
 <body>
   <div class="header">
     <div>
-      <div class="company">${escapeHtml(config.companyName)}</div>
+      <div class="company">${escapeHtml(companyName)}</div>
       <div class="doc-title">كشف حساب مقاول</div>
     </div>
     <div class="meta">
@@ -720,7 +727,7 @@ export function buildContractorStatementHtml(
     <tbody>${paymentRows}</tbody>
   </table>
 
-  <div class="footer">${escapeHtml(config.companyName)} — كشف حساب صادر آليًا</div>
+  <div class="footer">${escapeHtml(companyName)} — كشف حساب صادر آليًا</div>
 </body>
 </html>`;
 }
@@ -771,7 +778,13 @@ export async function renderContractorStatementHtml(
   });
 
   return {
-    html: buildContractorStatementHtml(statement, adjustments, paymentLines, asOfDate),
+    html: buildContractorStatementHtml(
+      statement,
+      adjustments,
+      paymentLines,
+      asOfDate,
+      await getCompanyDisplayName(statement.companyId),
+    ),
     filename: `contractor-account-${accountId}.html`,
   };
 }
@@ -821,7 +834,13 @@ export async function renderContractorStatementPdf(
     };
   });
 
-  const html = buildContractorStatementHtml(statement, adjustments, paymentLines, asOfDate);
+  const html = buildContractorStatementHtml(
+    statement,
+    adjustments,
+    paymentLines,
+    asOfDate,
+    await getCompanyDisplayName(statement.companyId),
+  );
   try {
     const pdfBuffer = await renderHtmlToPdf(html, {
       format: 'A4',
@@ -852,7 +871,10 @@ function extractStatusLabelAr(status: string): string {
   return labels[status] ?? status;
 }
 
-export function buildExtractHtml(extract: ContractorExtract): string {
+export function buildExtractHtml(
+  extract: ContractorExtract,
+  companyName: string = config.companyName,
+): string {
   const hydrated = extract as ContractorExtract & {
     supervisor?: User | null;
     contractorAccount?: ContractorProjectAccount & {
@@ -1034,7 +1056,7 @@ export function buildExtractHtml(extract: ContractorExtract): string {
 <body>
   <div class="frame">
     <div class="header">
-      <div class="company">${escapeHtml(config.companyName)}</div>
+      <div class="company">${escapeHtml(companyName)}</div>
       <div class="doc-title">شهادة مستخلص مقاول</div>
     </div>
 
@@ -1137,10 +1159,19 @@ export function buildExtractHtml(extract: ContractorExtract): string {
       </div>
     </div>
 
-    <div class="footer">${escapeHtml(config.companyName)} — مستند صادر آليًا</div>
+    <div class="footer">${escapeHtml(companyName)} — مستند صادر آليًا</div>
   </div>
 </body>
 </html>`;
+}
+
+async function resolveExtractCompanyName(extract: ContractorExtract): Promise<string> {
+  const project = (
+    extract as ContractorExtract & {
+      contractorAccount?: ContractorProjectAccount & { project?: Project | null };
+    }
+  ).contractorAccount?.project;
+  return project ? getCompanyDisplayName(project.company_id) : config.companyName;
 }
 
 export async function renderExtractHtml(
@@ -1149,7 +1180,7 @@ export async function renderExtractHtml(
 ): Promise<{ html: string; extractNo: string }> {
   const extract = await getExtractById(extractId, undefined, actor);
   return {
-    html: buildExtractHtml(extract),
+    html: buildExtractHtml(extract, await resolveExtractCompanyName(extract)),
     extractNo: extract.extract_no,
   };
 }
@@ -1159,7 +1190,7 @@ export async function renderExtractPdf(
   actor?: ActorContext,
 ): Promise<{ pdfBuffer: Buffer; extractNo: string }> {
   const extract = await getExtractById(extractId, undefined, actor);
-  const html = buildExtractHtml(extract);
+  const html = buildExtractHtml(extract, await resolveExtractCompanyName(extract));
   try {
     const pdfBuffer = await renderHtmlToPdf(html, {
       format: 'A4',

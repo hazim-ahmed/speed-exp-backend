@@ -77,7 +77,7 @@ export async function login(loginName: string, password: string) {
   };
 }
 
-export async function getCurrentUserProfile(userId: number) {
+export async function getCurrentUserProfile(userId: number, companyId?: number) {
   const user = await User.findByPk(userId, {
     attributes: [
       'id',
@@ -92,11 +92,17 @@ export async function getCurrentUserProfile(userId: number) {
       'created_at',
     ],
     include: [
-      { model: CashCustody, as: 'cashCustody' },
+      {
+        model: CashCustody,
+        as: 'cashCustody',
+        where: companyId ? { company_id: companyId } : undefined,
+        required: false,
+      },
       {
         model: Project,
         as: 'assignedProjects',
-        attributes: ['id', 'cost_center_code', 'name'],
+        attributes: ['id', 'cost_center_code', 'name', 'company_id'],
+        where: companyId ? { company_id: companyId } : undefined,
         through: { attributes: [] },
         required: false,
       },

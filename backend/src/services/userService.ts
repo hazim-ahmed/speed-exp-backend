@@ -19,6 +19,7 @@ import {
 } from '../models';
 import { UserRole } from '../models/User';
 import { notifyUsers } from './notificationService';
+import { getSupervisorProjectIds } from './supervisorScopeService';
 
 export interface CreateUserInput {
   companyIds?: number[];
@@ -88,17 +89,28 @@ type HydratedUser = User & {
   assignedProjects?: Project[];
 };
 
-const USER_INCLUDES = [
-  { model: UserCompany, as: 'companyMemberships' },
-  { model: CashCustody, as: 'cashCustody', attributes: ['id', 'name', 'opened_on'] },
-  {
-    model: Project,
-    as: 'assignedProjects',
-    attributes: ['id', 'cost_center_code', 'name'],
-    through: { attributes: [] },
-    required: false,
-  },
-];
+/** Scopes custody and assigned projects to one company, since a user may have both per company. */
+function userIncludes(companyId?: number) {
+  const companyScope = companyId !== undefined ? { where: { company_id: companyId } } : {};
+  return [
+    { model: UserCompany, as: 'companyMemberships' },
+    {
+      model: CashCustody,
+      as: 'cashCustody',
+      attributes: ['id', 'name', 'opened_on'],
+      ...companyScope,
+      required: false,
+    },
+    {
+      model: Project,
+      as: 'assignedProjects',
+      attributes: ['id', 'cost_center_code', 'name'],
+      through: { attributes: [] },
+      ...companyScope,
+      required: false,
+    },
+  ];
+}
 
 function toUserDto(
   user: HydratedUser,
@@ -143,30 +155,46 @@ async function syncSupervisorProjects(
   userId: number,
   projectIds: number[],
   transaction: Transaction,
+  companyId?: number,
 ): Promise<void> {
   const uniqueIds = Array.from(new Set(projectIds));
   if (uniqueIds.length > 0) {
     const found = await Project.findAll({
-      where: { id: { [Op.in]: uniqueIds } },
+      where: {
+        id: { [Op.in]: uniqueIds },
+        ...(companyId !== undefined ? { company_id: companyId } : {}),
+      },
       attributes: ['id'],
       transaction,
     });
     if (found.length !== uniqueIds.length) {
-      throw AppError.notFound('أحد المشاريع المحددة غير موجود');
+      throw AppError.notFound(
+        companyId !== undefined
+          ? 'أحد المشاريع المحددة غير موجود في الشركة الحالية'
+          : 'أحد المشاريع المحددة غير موجود',
+      );
+    }
+    if (companyId !== undefined) {
+      const membership = await UserCompany.findOne({
+        where: { user_id: userId, company_id: companyId },
+        transaction,
+      });
+      if (!membership) {
+        throw AppError.badRequest(
+          ErrorCodes.VALIDATION_ERROR,
+          'لا يمكن تخصيص مشاريع من شركة لا يملك المستخدم عضوية فيها',
+        );
+      }
     }
   }
 
-  const existingAssignments = await SupervisorProject.findAll({
-    where: { supervisor_user_id: userId },
-    attributes: ['project_id'],
-    transaction,
-  });
-  const previousIds = new Set(existingAssignments.map((row) => row.project_id));
+  // With companyId, only that company's assignments are replaced; the others stay untouched.
+  const previousIds = new Set(await getSupervisorProjectIds(userId, transaction, companyId));
   const hasChanged =
     previousIds.size !== uniqueIds.length || uniqueIds.some((id) => !previousIds.has(id));
 
   await SupervisorProject.destroy({
-    where: { supervisor_user_id: userId },
+    where: { supervisor_user_id: userId, project_id: { [Op.in]: [...previousIds] } },
     transaction,
   });
   if (uniqueIds.length > 0) {
@@ -191,6 +219,7 @@ async function syncSupervisorProjects(
             : 'تم تحديث قائمة المشاريع المخصصة لحسابك',
         entityType: 'project',
         entityId: null,
+        companyId: companyId ?? null,
       },
       transaction,
     );
@@ -302,7 +331,7 @@ export async function listUsers(filters?: {
   const users = await User.findAll({
     where,
     attributes: { exclude: ['password_hash'] },
-    include: USER_INCLUDES,
+    include: userIncludes(filters?.companyId),
     order: [['id', 'ASC']],
   });
 
@@ -332,6 +361,41 @@ export async function listUsers(filters?: {
   }
 
   return users.map((u) => toUserDto(u as HydratedUser, statsMap.get(u.id)));
+}
+
+/** Returns the active companies a new user belongs to; the first one is the default. */
+async function resolveTargetCompanyIds(
+  input: CreateUserInput,
+  transaction: Transaction,
+): Promise<number[]> {
+  const activeCompanies = await Company.findAll({
+    where: { is_active: true },
+    attributes: ['id', 'code'],
+    order: [['id', 'ASC']],
+    transaction,
+  });
+  const activeIds = activeCompanies.map((company) => company.id);
+  const defaultId =
+    input.companyId ?? activeCompanies.find((company) => company.code === 'holding')?.id;
+
+  let requestedIds = input.companyIds;
+  if (requestedIds === undefined) {
+    const ownIds = defaultId !== undefined ? [defaultId] : [];
+    requestedIds =
+      input.role === 'admin' || input.role === 'board_member' ? [...ownIds, ...activeIds] : ownIds;
+  }
+
+  const targetIds = [...new Set(requestedIds)];
+  if (!targetIds.length || targetIds.some((id) => !activeIds.includes(id))) {
+    throw AppError.forbidden('الشركات المحددة غير صالحة');
+  }
+  return targetIds;
+}
+
+function defaultCustodyName(role: UserRole, fullName: string): string {
+  if (role === 'treasury') return `عهدة الصندوق - ${fullName}`;
+  if (role === 'admin') return 'العهدة النقدية الرئيسية';
+  return `عهدة مصاريف المشرف - ${fullName}`;
 }
 
 export async function createUser(input: CreateUserInput): Promise<UserDto> {
@@ -389,33 +453,39 @@ export async function createUser(input: CreateUserInput): Promise<UserDto> {
       { transaction },
     );
 
-    const requestedCompanies = [...new Set(input.companyIds ?? [input.companyId ?? 1])];
-    const companies = await Company.findAll({ where: { is_active: true, id: requestedCompanies }, attributes: ['id', 'code'], transaction });
-    if (!companies.length || companies.length !== requestedCompanies.length) throw AppError.forbidden('الفروع المحددة غير صالحة');
-    if (companies.length > 0) {
-      await UserCompany.bulkCreate(
-        companies.map((company) => ({ user_id: user.id, company_id: company.id, is_default: company.id === requestedCompanies[0] })),
-        { transaction, ignoreDuplicates: true },
-      );
-    }
+    const targetCompanyIds = await resolveTargetCompanyIds(input, transaction);
+    await UserCompany.bulkCreate(
+      targetCompanyIds.map((companyId, index) => ({
+        user_id: user.id,
+        company_id: companyId,
+        is_default: index === 0,
+      })),
+      { transaction },
+    );
 
-    const shouldAutoOpenCustody =
-      !input.openCustody && (input.role === 'supervisor' || input.role === 'treasury');
+    const primaryCompanyId =
+      input.companyId !== undefined && targetCompanyIds.includes(input.companyId)
+        ? input.companyId
+        : targetCompanyIds[0];
+    const autoOpensCustody =
+      input.role === 'supervisor' || input.role === 'treasury' || input.role === 'admin';
 
-    if (input.openCustody || shouldAutoOpenCustody) {
+    for (const companyId of targetCompanyIds) {
+      // An explicit opening amount is real cash, so it is booked in a single company only.
+      const explicitCustody = companyId === primaryCompanyId ? input.openCustody : undefined;
+      if (!explicitCustody && !autoOpensCustody) continue;
+
       const todayIso = new Date().toISOString().slice(0, 10);
       const custodyName =
-        input.openCustody?.custodyName?.trim() ||
-        (input.role === 'treasury'
-          ? `عهدة الصندوق - ${input.fullName.trim()}`
-          : `عهدة مصاريف المشرف - ${input.fullName.trim()}`);
-      const openedOn = input.openCustody?.openedOn || todayIso;
-      const openingAmount = input.openCustody?.openingAmount ?? '0.00';
+        explicitCustody?.custodyName?.trim() ||
+        defaultCustodyName(input.role, input.fullName.trim());
+      const openedOn = explicitCustody?.openedOn || todayIso;
+      const openingAmount = explicitCustody?.openingAmount ?? '0.00';
 
       const custody = await CashCustody.create(
         {
           holder_user_id: user.id,
-          company_id: input.companyId ?? 1,
+          company_id: companyId,
           name: custodyName,
           opened_on: openedOn,
         },
@@ -439,12 +509,17 @@ export async function createUser(input: CreateUserInput): Promise<UserDto> {
       (input.role === 'supervisor' || input.role === 'guard') &&
       input.assignedProjectIds !== undefined
     ) {
-      await syncSupervisorProjects(user.id, input.assignedProjectIds, transaction);
+      await syncSupervisorProjects(
+        user.id,
+        input.assignedProjectIds,
+        transaction,
+        input.companyId ?? primaryCompanyId,
+      );
     }
 
     const reloaded = await User.findByPk(user.id, {
       attributes: { exclude: ['password_hash'] },
-      include: USER_INCLUDES,
+      include: userIncludes(primaryCompanyId),
       transaction,
     });
 
@@ -457,6 +532,7 @@ export async function updateUser(
   userId: number,
   input: UpdateUserInput,
   actorUserId?: number,
+  companyId?: number,
 ): Promise<UserDto> {
   return sequelize.transaction(async (transaction) => {
     const user = await User.findByPk(userId, { transaction });
@@ -476,9 +552,20 @@ export async function updateUser(
     if (input.companyIds !== undefined) {
       const ids = [...new Set(input.companyIds)];
       const count = await Company.count({ where: { id: ids, is_active: true }, transaction });
-      if (!ids.length || count !== ids.length) throw AppError.forbidden('الفروع المحددة غير صالحة');
+      if (!ids.length || count !== ids.length) throw AppError.forbidden('الشركات المحددة غير صالحة');
+      const currentDefault = await UserCompany.findOne({
+        where: { user_id: user.id, is_default: true },
+        transaction,
+      });
+      const defaultId =
+        currentDefault && ids.includes(currentDefault.company_id)
+          ? currentDefault.company_id
+          : ids[0];
       await UserCompany.destroy({ where: { user_id: user.id }, transaction });
-      await UserCompany.bulkCreate(ids.map((companyId, index) => ({ user_id: user.id, company_id: companyId, is_default: index === 0 })), { transaction });
+      await UserCompany.bulkCreate(
+        ids.map((id) => ({ user_id: user.id, company_id: id, is_default: id === defaultId })),
+        { transaction },
+      );
       shouldBumpTokenVersion = true;
     }
 
@@ -563,6 +650,7 @@ export async function updateUser(
 
     await AuditEvent.create(
       {
+        company_id: companyId ?? null,
         entity_type: 'user',
         entity_id: user.id,
         action: 'updated',
@@ -589,12 +677,12 @@ export async function updateUser(
         transaction,
       });
     } else if (input.assignedProjectIds !== undefined) {
-      await syncSupervisorProjects(user.id, input.assignedProjectIds, transaction);
+      await syncSupervisorProjects(user.id, input.assignedProjectIds, transaction, companyId);
     }
 
     const reloaded = await User.findByPk(user.id, {
       attributes: { exclude: ['password_hash'] },
-      include: USER_INCLUDES,
+      include: userIncludes(companyId),
       transaction,
     });
 

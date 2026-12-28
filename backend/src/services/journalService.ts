@@ -189,12 +189,20 @@ export async function getDailyJournal(
           required: true,
           where: filters.bankAccountId ? { bank_account_id: filters.bankAccountId } : undefined,
           include: [
-            { model: BankAccount, as: 'bankAccount' },
+            {
+              model: BankAccount,
+              as: 'bankAccount',
+              required: Boolean(companyId),
+              where: companyId ? { company_id: companyId } : undefined,
+            },
             {
               model: Voucher,
               as: 'voucher',
               required: true,
-              where: filters.direction ? { direction: filters.direction } : undefined,
+              where: {
+                ...(filters.direction ? { direction: filters.direction } : {}),
+                ...(companyId ? { company_id: companyId } : {}),
+              },
               include: [
                 {
                   model: VoucherLine,

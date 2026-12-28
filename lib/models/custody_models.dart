@@ -2,7 +2,9 @@ import 'auth_models.dart';
 import 'json_helpers.dart';
 
 class CashCustodyModel {
+  final int? companyId;
   const CashCustodyModel({
+    this.companyId,
     required this.id,
     required this.holderUserId,
     required this.name,
@@ -23,6 +25,7 @@ class CashCustodyModel {
   factory CashCustodyModel.fromJson(Map<String, dynamic> json) {
     final holderMap = asJsonMap(json['holder']);
     return CashCustodyModel(
+      companyId: parseNullableInt(json['companyId'] ?? json['company_id']),
       id: parseInt(json['id']),
       holderUserId: parseInt(json['holder_user_id'] ?? json['holderUserId']),
       name: parseString(json['name']),

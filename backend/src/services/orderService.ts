@@ -55,6 +55,17 @@ async function generateOrderNumber(transaction: Transaction): Promise<string> {
   return `ORD-${String(nextSeq).padStart(4, '0')}`;
 }
 
+async function getProjectCompanyId(
+  projectId: number,
+  transaction: Transaction,
+): Promise<number | null> {
+  const project = await Project.findByPk(projectId, {
+    attributes: ['id', 'company_id'],
+    transaction,
+  });
+  return project?.company_id ?? null;
+}
+
 async function getContractorNotifyUserIds(
   contractorId: number,
   createdByUserId: number,
@@ -245,7 +256,7 @@ async function createOrderInternal(
       Contractor.findByPk(contractorId, { transaction }),
       Project.findByPk(input.projectId, { transaction }),
     ]);
-    if (!contractor || (actor.companyId && contractor.company_id !== actor.companyId)) {
+    if (!contractor) {
       throw AppError.notFound('المقاول غير موجود');
     }
     if (!project || (actor.companyId && project.company_id !== actor.companyId)) {
@@ -291,6 +302,7 @@ async function createOrderInternal(
 
     await AuditEvent.create(
       {
+        company_id: await getProjectCompanyId(order.project_id, transaction),
         entity_type: 'contractor_order',
         entity_id: order.id,
         action: 'created',
@@ -305,6 +317,7 @@ async function createOrderInternal(
       type: 'order_created',
       title: `طلبية جديدة من المقاول ${contractor.name}`,
       body: `أرسل المقاول ${contractor.name} طلبية رقم ${orderNo} لمشروع ${project.name} (${input.items.length} أصناف)`,
+      companyId: project?.company_id ?? null,
       entityType: 'order',
       entityId: order.id,
     };
@@ -347,8 +360,9 @@ export async function createOrderIdempotent(
   return runIdempotentTransaction({
     userId: actor.id,
     scope: 'order_create',
+    companyId: actor.companyId,
     idempotencyKey,
-    normalizedPayload: input,
+    normalizedPayload: { ...input, companyId: actor.companyId ?? null },
     statusCode: 201,
     work: (transaction) => createOrderInternal(actor, input, transaction),
   });
@@ -401,7 +415,7 @@ export async function updateOrder(
 
     const [contractor, project, reviewer] = await Promise.all([
       Contractor.findByPk(order.contractor_id, { attributes: ['id', 'name'], transaction }),
-      Project.findByPk(order.project_id, { attributes: ['id', 'name'], transaction }),
+      Project.findByPk(order.project_id, { attributes: ['id', 'name', 'company_id'], transaction }),
       User.findByPk(actor.id, { attributes: ['id', 'full_name'], transaction }),
     ]);
 
@@ -419,6 +433,7 @@ export async function updateOrder(
         type: 'order_modified',
         title: `تم تعديل الطلبية ${order.order_no}`,
         body: `قام ${reviewerName} بتعديل طلبيتك لمشروع ${project?.name ?? ''}${notePart}`,
+        companyId: project?.company_id ?? null,
         entityType: 'order',
         entityId: order.id,
       },
@@ -431,6 +446,7 @@ export async function updateOrder(
         type: 'order_modified',
         title: `تعديل طلبية المقاول ${contractor?.name ?? ''}`.trim(),
         body: `عدّل ${reviewerName} طلبية رقم ${order.order_no} للمقاول ${contractor?.name ?? ''} • مشروع ${project?.name ?? ''}`,
+        companyId: project?.company_id ?? null,
         entityType: 'order',
         entityId: order.id,
       },
@@ -489,6 +505,7 @@ export async function approveOrder(
 
     await AuditEvent.create(
       {
+        company_id: await getProjectCompanyId(order.project_id, transaction),
         entity_type: 'contractor_order',
         entity_id: order.id,
         action: order.was_modified ? 'approved_with_modifications' : 'approved',
@@ -500,7 +517,7 @@ export async function approveOrder(
 
     const [contractor, project, reviewer] = await Promise.all([
       Contractor.findByPk(order.contractor_id, { attributes: ['id', 'name'], transaction }),
-      Project.findByPk(order.project_id, { attributes: ['id', 'name'], transaction }),
+      Project.findByPk(order.project_id, { attributes: ['id', 'name', 'company_id'], transaction }),
       User.findByPk(actor.id, { attributes: ['id', 'full_name'], transaction }),
     ]);
 
@@ -518,6 +535,7 @@ export async function approveOrder(
         type: 'order_approved',
         title: `تمت الموافقة على الطلبية ${order.order_no}${modText}`,
         body: `وافق ${reviewerName} على طلبيتك لمشروع ${project?.name ?? ''}${modText}`,
+        companyId: project?.company_id ?? null,
         entityType: 'order',
         entityId: order.id,
       },
@@ -532,6 +550,7 @@ export async function approveOrder(
           type: 'order_approved',
           title: `طلبية معتمدة للاستلام ${order.order_no}`,
           body: `طلبية للمقاول ${contractor?.name ?? ''} • مشروع ${project?.name ?? ''} جاهزة للاستلام في الموقع`,
+          companyId: project?.company_id ?? null,
           entityType: 'order',
           entityId: order.id,
         },
@@ -545,6 +564,7 @@ export async function approveOrder(
         type: 'order_approved',
         title: `موافقة على طلبية المقاول ${contractor?.name ?? ''}`.trim(),
         body: `وافق ${reviewerName} على طلبية رقم ${order.order_no} للمقاول ${contractor?.name ?? ''}${modText} • مشروع ${project?.name ?? ''}`,
+        companyId: project?.company_id ?? null,
         entityType: 'order',
         entityId: order.id,
       },
@@ -622,6 +642,7 @@ export async function deliverOrder(
 
     await AuditEvent.create(
       {
+        company_id: await getProjectCompanyId(order.project_id, transaction),
         entity_type: 'contractor_order',
         entity_id: order.id,
         action: 'delivered',
@@ -633,7 +654,7 @@ export async function deliverOrder(
 
     const [contractor, project, receiver, supervisorIds] = await Promise.all([
       Contractor.findByPk(order.contractor_id, { attributes: ['id', 'name'], transaction }),
-      Project.findByPk(order.project_id, { attributes: ['id', 'name'], transaction }),
+      Project.findByPk(order.project_id, { attributes: ['id', 'name', 'company_id'], transaction }),
       User.findByPk(actor.id, { attributes: ['id', 'full_name'], transaction }),
       getProjectSupervisorUserIds(order.project_id, transaction),
     ]);
@@ -656,6 +677,7 @@ export async function deliverOrder(
           type: 'order_delivered',
           title: `تم استلام الطلبية ${order.order_no} في الموقع`,
           body: `استلم ${receiverName} مواد طلبية المقاول ${contractor?.name ?? ''} لمشروع ${project?.name ?? ''}${notePart}`,
+          companyId: project?.company_id ?? null,
           entityType: 'order',
           entityId: order.id,
         },
@@ -669,6 +691,7 @@ export async function deliverOrder(
         type: 'order_delivered',
         title: `استلام طلبية المقاول ${contractor?.name ?? ''}`.trim(),
         body: `استلم ${receiverName} مواد الطلبية رقم ${order.order_no} للمقاول ${contractor?.name ?? ''} • مشروع ${project?.name ?? ''}${notePart}`,
+        companyId: project?.company_id ?? null,
         entityType: 'order',
         entityId: order.id,
       },
@@ -707,6 +730,7 @@ export async function rejectOrder(
 
     await AuditEvent.create(
       {
+        company_id: await getProjectCompanyId(order.project_id, transaction),
         entity_type: 'contractor_order',
         entity_id: order.id,
         action: 'rejected',
@@ -719,7 +743,7 @@ export async function rejectOrder(
 
     const [contractor, project, reviewer] = await Promise.all([
       Contractor.findByPk(order.contractor_id, { attributes: ['id', 'name'], transaction }),
-      Project.findByPk(order.project_id, { attributes: ['id', 'name'], transaction }),
+      Project.findByPk(order.project_id, { attributes: ['id', 'name', 'company_id'], transaction }),
       User.findByPk(actor.id, { attributes: ['id', 'full_name'], transaction }),
     ]);
 
@@ -736,6 +760,7 @@ export async function rejectOrder(
         type: 'order_rejected',
         title: `تم رفض الطلبية ${order.order_no}`,
         body: `رفض ${reviewerName} طلبيتك لمشروع ${project?.name ?? ''}: ${trimmedReason}`,
+        companyId: project?.company_id ?? null,
         entityType: 'order',
         entityId: order.id,
       },
@@ -748,6 +773,7 @@ export async function rejectOrder(
         type: 'order_rejected',
         title: `رفض طلبية المقاول ${contractor?.name ?? ''}`.trim(),
         body: `رفض ${reviewerName} طلبية رقم ${order.order_no} للمقاول ${contractor?.name ?? ''}: ${trimmedReason}`,
+        companyId: project?.company_id ?? null,
         entityType: 'order',
         entityId: order.id,
       },
@@ -787,6 +813,7 @@ export async function cancelOrder(
 
     await AuditEvent.create(
       {
+        company_id: await getProjectCompanyId(order.project_id, transaction),
         entity_type: 'contractor_order',
         entity_id: order.id,
         action: 'cancelled',
@@ -850,6 +877,7 @@ export async function updateOrderProcurement(
 
     await AuditEvent.create(
       {
+        company_id: await getProjectCompanyId(order.project_id, transaction),
         entity_type: 'contractor_order',
         entity_id: order.id,
         action: `procurement_${input.procurementStatus}`,
@@ -865,7 +893,7 @@ export async function updateOrderProcurement(
 
     const [contractor, project, actorUser, supervisorIds, guardIds] = await Promise.all([
       Contractor.findByPk(order.contractor_id, { attributes: ['id', 'name'], transaction }),
-      Project.findByPk(order.project_id, { attributes: ['id', 'name'], transaction }),
+      Project.findByPk(order.project_id, { attributes: ['id', 'name', 'company_id'], transaction }),
       User.findByPk(actor.id, { attributes: ['id', 'full_name'], transaction }),
       getProjectSupervisorUserIds(order.project_id, transaction),
       input.procurementStatus === 'provided'
@@ -896,6 +924,7 @@ export async function updateOrderProcurement(
           type: `order_procurement_${input.procurementStatus}`,
           title,
           body,
+          companyId: project?.company_id ?? null,
           entityType: 'order',
           entityId: order.id,
         },
@@ -909,6 +938,7 @@ export async function updateOrderProcurement(
         type: `order_procurement_${input.procurementStatus}`,
         title,
         body,
+        companyId: project?.company_id ?? null,
         entityType: 'order',
         entityId: order.id,
       },

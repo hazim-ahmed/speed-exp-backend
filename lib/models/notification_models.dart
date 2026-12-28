@@ -1,7 +1,9 @@
 import 'json_helpers.dart';
 
 class AppNotificationModel {
+  final int? companyId;
   const AppNotificationModel({
+    this.companyId,
     required this.id,
     required this.userId,
     required this.type,
@@ -30,6 +32,7 @@ class AppNotificationModel {
     String? readAt,
   }) {
     return AppNotificationModel(
+      companyId: companyId,
       id: id,
       userId: userId,
       type: type,
@@ -56,6 +59,7 @@ class AppNotificationModel {
         : normalizedReadAt != null;
 
     return AppNotificationModel(
+      companyId: parseNullableInt(json['companyId'] ?? json['company_id']),
       id: parseInt(json['id']),
       userId: parseInt(json['userId'] ?? json['user_id']),
       type: parseString(json['type']),

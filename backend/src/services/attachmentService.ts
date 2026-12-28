@@ -12,6 +12,7 @@ import {
   Voucher,
   VoucherLine,
 } from '../models';
+import { assertBranchRecord } from './branchAccessService';
 import { assertSupervisorProjectAccess } from './supervisorScopeService';
 
 export interface AttachmentActor {
@@ -233,12 +234,16 @@ export async function uploadAttachment(input: {
 export async function getAttachmentForDownload(
   attachmentId: number,
   actor?: AttachmentActor,
+  companyId?: number,
 ): Promise<{ attachment: Attachment; filePath?: string; buffer?: Buffer }> {
   const attachment = await Attachment.findByPk(attachmentId, {
     attributes: { include: ['file_data'] },
   });
   if (!attachment) {
     throw AppError.notFound('المرفق غير موجود');
+  }
+  if (companyId) {
+    await assertBranchRecord('attachments', attachmentId, companyId);
   }
 
   await assertAttachmentLinksAccess(

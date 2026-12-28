@@ -40,6 +40,9 @@ extension OrderApi on ApiService {
     required List<Map<String, dynamic>> items,
     String? idempotencyKey,
   }) async {
+    if (idempotencyKey != null && idempotencyKey.startsWith('offline-order-c0-')) {
+      idempotencyKey = idempotencyKey.replaceFirst('offline-order-c0-', 'offline-order-c${client.companyId ?? 0}-');
+    }
     final res = await client.post(
       '/orders',
       extraHeaders: idempotencyKey != null && idempotencyKey.trim().isNotEmpty

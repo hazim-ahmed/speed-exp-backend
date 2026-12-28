@@ -1,16 +1,21 @@
 import { z } from 'zod';
 import { dateOnlySchema, positiveMoneySchema } from './common';
 
-export const createDisbursementOrderSchema = z.object({
-  beneficiaryName: z.string().trim().min(2, 'اسم المستفيد مطلوب').max(200),
-  beneficiaryPhone: z.string().trim().max(50).nullable().optional(),
-  projectId: z.number().int().positive().nullable().optional(),
-  expenseCategoryId: z.number().int().positive().nullable().optional(),
-  orderDate: dateOnlySchema,
-  amount: positiveMoneySchema,
-  purposeSummary: z.string().trim().min(2, 'بيان الصرف مطلوب').max(1500),
-  notes: z.string().trim().max(1500).nullable().optional(),
-});
+export const createDisbursementOrderSchema = z
+  .object({
+    beneficiaryName: z.string().trim().min(2, 'اسم المستفيد مطلوب').max(200),
+    beneficiaryPhone: z.string().trim().max(50).nullable().optional(),
+    projectId: z.number().int().positive().nullable().optional(),
+    expenseCategoryId: z.number().int().positive().nullable().optional(),
+    orderDate: dateOnlySchema,
+    amount: positiveMoneySchema,
+    purposeSummary: z.string().trim().min(2, 'بيان الصرف مطلوب').max(1500),
+    notes: z.string().trim().max(1500).nullable().optional(),
+  })
+  .refine((data) => !data.projectId || Boolean(data.expenseCategoryId), {
+    message: 'يجب تحديد بند المصروف لأمر الصرف المرتبط بمشروع',
+    path: ['expenseCategoryId'],
+  });
 
 export const rejectDisbursementOrderSchema = z.object({
   reason: z.string().trim().min(2, 'سبب الرفض مطلوب').max(1000),

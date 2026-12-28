@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -6,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import 'api_service.dart';
+import '../models/notification_models.dart';
 import 'notification_api.dart';
 
 const AndroidNotificationChannel _androidChannel = AndroidNotificationChannel(
@@ -37,7 +39,18 @@ class PushNotificationService {
   String? _lastRegisteredToken;
   ApiService? _boundApiService;
   void Function()? _onForegroundNotification;
-  void Function(String? entityType)? _onTapNotification;
+  ValueChanged<AppNotificationModel>? _onTapNotification;
+  AppNotificationModel? _pendingTap;
+
+  void _tap(Map<String, dynamic> data) {
+    final item = AppNotificationModel.fromJson(data);
+    final callback = _onTapNotification;
+    if (callback == null) {
+      _pendingTap = item;
+    } else {
+      callback(item);
+    }
+  }
 
   bool get _isSupportedPlatform =>
       !kIsWeb &&
@@ -71,21 +84,29 @@ class PushNotificationService {
     await _localNotifications.initialize(
       initSettings,
       onDidReceiveNotificationResponse: (details) {
-        _onTapNotification?.call(details.payload);
+        final payload = details.payload;
+        if (payload == null) return;
+        try {
+          final data = jsonDecode(payload);
+          if (data is Map<String, dynamic>) _tap(data);
+        } on FormatException {
+          _tap({'entityType': payload});
+        }
       },
     );
 
     await _localNotifications
         .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>()
+          AndroidFlutterLocalNotificationsPlugin
+        >()
         ?.createNotificationChannel(_androidChannel);
 
     await FirebaseMessaging.instance
         .setForegroundNotificationPresentationOptions(
-      alert: true,
-      badge: true,
-      sound: true,
-    );
+          alert: true,
+          badge: true,
+          sound: true,
+        );
 
     try {
       await FirebaseMessaging.instance.requestPermission(
@@ -115,20 +136,17 @@ class PushNotificationService {
           ),
           iOS: const DarwinNotificationDetails(),
         ),
-        payload: message.data['entityType']?.toString(),
+        payload: jsonEncode(message.data),
       );
     });
 
     FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
-      _onTapNotification?.call(message.data['entityType']?.toString());
+      _tap(message.data);
     });
 
-    final initialMessage =
-        await FirebaseMessaging.instance.getInitialMessage();
+    final initialMessage = await FirebaseMessaging.instance.getInitialMessage();
     if (initialMessage != null) {
-      Future<void>.delayed(const Duration(milliseconds: 300), () {
-        _onTapNotification?.call(initialMessage.data['entityType']?.toString());
-      });
+      _tap(initialMessage.data);
     }
 
     FirebaseMessaging.instance.onTokenRefresh.listen((newToken) {
@@ -141,10 +159,15 @@ class PushNotificationService {
 
   void bindCallbacks({
     void Function()? onForegroundNotification,
-    void Function(String? entityType)? onTapNotification,
+    ValueChanged<AppNotificationModel>? onTapNotification,
   }) {
     _onForegroundNotification = onForegroundNotification;
     _onTapNotification = onTapNotification;
+    final pending = _pendingTap;
+    if (pending != null && onTapNotification != null) {
+      _pendingTap = null;
+      onTapNotification(pending);
+    }
   }
 
   Future<void> syncTokenWithBackend(ApiService apiService) async {

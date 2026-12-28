@@ -3,7 +3,7 @@ import { Request } from 'express';
 import { QueryTypes, Transaction } from 'sequelize';
 import { sequelize } from '../config/database';
 import { AppError } from '../errors/AppError';
-import { ErrorCodes } from '../errors/errorCodes';
+import { ErrorCode, ErrorCodes } from '../errors/errorCodes';
 import { IdempotencyKey } from '../models';
 
 export function canonicalizeJson(value: unknown): unknown {
@@ -27,10 +27,31 @@ export function hashCanonicalPayload(payload: unknown): string {
     .digest('hex');
 }
 
-function lockKeyForIdempotency(userId: number, scope: string, key: string): number {
+export function assertBodyCompanyMatchesHeader(
+  bodyCompanyId: unknown,
+  headerCompanyId: number,
+): void {
+  if (
+    bodyCompanyId !== undefined &&
+    bodyCompanyId !== null &&
+    Number(bodyCompanyId) !== headerCompanyId
+  ) {
+    throw AppError.conflict(
+      ErrorCodes.COMPANY_MISMATCH,
+      'تعارض بين شركة الطلب المحفوظة والشركة المحددة حاليًا',
+    );
+  }
+}
+
+function lockKeyForIdempotency(
+  companyId: number,
+  userId: number,
+  scope: string,
+  key: string,
+): number {
   const hash = crypto
     .createHash('sha256')
-    .update(`bunyan:idem:${userId}:${scope}:${key}`, 'utf8')
+    .update(`bunyan:idem:${companyId}:${userId}:${scope}:${key}`, 'utf8')
     .digest();
   return hash.readInt32BE(0) & 0x7fffffff;
 }
@@ -49,7 +70,7 @@ export function extractIdempotencyKey(req: Request): string | null {
 
 /**
  * Executes a mutating business operation and persists its idempotency record
- * inside a SINGLE PostgreSQL transaction, serialized per (userId, scope, key)
+ * inside a SINGLE PostgreSQL transaction, serialized per (companyId, userId, scope, key)
  * via `pg_advisory_xact_lock`.
  *
  * Guarantees:
@@ -60,6 +81,8 @@ export function extractIdempotencyKey(req: Request): string | null {
  *   committed response (or 409 Conflict if canonical normalized payloads differ).
  */
 export async function runIdempotentTransaction<T>(options: {
+  /** Defaults to 1 only for backward compatibility; callers should always pass it. */
+  companyId?: number;
   userId: number;
   scope: string;
   idempotencyKey?: string | null;
@@ -67,6 +90,7 @@ export async function runIdempotentTransaction<T>(options: {
   statusCode?: number;
   work: (transaction: Transaction) => Promise<T>;
 }): Promise<{ data: T; statusCode: number; replayed: boolean }> {
+  const companyId = options.companyId ?? 1;
   const statusCode = options.statusCode ?? 201;
   const key = options.idempotencyKey?.trim() || null;
 
@@ -76,7 +100,7 @@ export async function runIdempotentTransaction<T>(options: {
       return { data, statusCode, replayed: false };
     }
 
-    const lockId = lockKeyForIdempotency(options.userId, options.scope, key);
+    const lockId = lockKeyForIdempotency(companyId, options.userId, options.scope, key);
     await sequelize.query('SELECT pg_advisory_xact_lock(73422, :lockId)', {
       replacements: { lockId },
       type: QueryTypes.SELECT,
@@ -86,6 +110,7 @@ export async function runIdempotentTransaction<T>(options: {
     const requestHash = hashCanonicalPayload(options.normalizedPayload);
     const existing = await IdempotencyKey.findOne({
       where: {
+        company_id: companyId,
         user_id: options.userId,
         scope: options.scope,
         idempotency_key: key,
@@ -116,6 +141,7 @@ export async function runIdempotentTransaction<T>(options: {
 
     await IdempotencyKey.create(
       {
+        company_id: companyId,
         user_id: options.userId,
         scope: options.scope,
         idempotency_key: key,

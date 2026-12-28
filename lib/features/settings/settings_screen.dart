@@ -331,7 +331,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Text('صلاحيات الفروع'),
+                    const Text('الشركات المصرّح بها'),
                     for (final branch in branches)
                       CheckboxListTile(
                         title: Text(branch.name),
@@ -488,7 +488,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       if (!(formKey.currentState?.validate() ?? false)) return;
                       if (selectedBranches.isEmpty) {
                         setDialogState(() {
-                          dialogError = 'يجب اختيار فرع واحد على الأقل للمستخدم.';
+                          dialogError = 'يجب اختيار شركة واحدة على الأقل للمستخدم.';
                         });
                         return;
                       }
@@ -741,7 +741,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return;
     }
 
-    final selectedIds = target.assignedProjectIds.toSet();
+    final selectedIds = target.assignedProjectIds.toSet().intersection(_projects.map((p) => p.id).toSet());
     bool saving = false;
     String? dialogError;
 
@@ -759,7 +759,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const Text(
-                    'اختر المشاريع التي يُسمح لهذا المشرف بالعمل عليها (المستخلصات والمصروفات والمقاولين):',
+                    'اختر مشاريع الشركة الحالية لهذا المشرف. لن تُحذف تعييناته في الشركات الأخرى.',
                     style: TextStyle(
                       fontSize: 12.5,
                       color: AppTheme.textSecondary,
@@ -867,12 +867,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _openCreateUserDialog() async {
     final isAdmin = widget.authController.currentUser?.isAdmin ?? false;
+    List<CompanySummary> companies = const [];
+    if (isAdmin) {
+      try {
+        companies = await widget.apiService.listCompanies();
+        if (companies.isEmpty) throw StateError('لا توجد شركات');
+      } catch (_) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر تحميل الشركات المصرّح بها.')));
+        return;
+      }
+    }
+    if (!mounted) return;
     final created = await showDialog<UserProfileModel>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _CreateUserDialog(
         apiService: widget.apiService,
         supervisorOnly: !isAdmin,
+        companies: companies,
         projects: _projects,
         contractors: _contractors,
       ),
@@ -891,9 +903,66 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _editCompany(CompanySummary company) async {
+    final fields = <String, String?>{
+      'الاسم الرسمي': company.legalName,
+      'السجل التجاري': company.crNumber,
+      'الرقم الضريبي': company.vatNumber,
+      'العنوان': company.address,
+      'الهاتف': company.phone,
+    };
+    var saving = false;
+    String? error;
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
+        title: Text('بيانات الطباعة: ${company.name}'),
+        content: SizedBox(width: 420, child: SingleChildScrollView(child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final label in fields.keys)
+              Padding(padding: const EdgeInsets.only(bottom: 12), child: TextFormField(
+                enabled: !saving,
+                initialValue: fields[label],
+                decoration: InputDecoration(labelText: label),
+                onChanged: (value) => fields[label] = value.trim(),
+              )),
+            if (error != null) Text(error!, style: const TextStyle(color: AppTheme.negativeColor)),
+          ],
+        ))),
+        actions: [
+          TextButton(onPressed: saving ? null : () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          FilledButton(onPressed: saving ? null : () async {
+            refresh(() { saving = true; error = null; });
+            try {
+              await widget.apiService.updateCompanyProfile(company.id,
+                legalName: fields['الاسم الرسمي'], crNumber: fields['السجل التجاري'],
+                vatNumber: fields['الرقم الضريبي'], address: fields['العنوان'], phone: fields['الهاتف'],
+              );
+              if (ctx.mounted) Navigator.pop(ctx, true);
+            } catch (e) {
+              if (ctx.mounted) {
+                refresh(() {
+                  saving = false;
+                  error = e is ApiException ? e.message : 'تعذر حفظ بيانات الشركة.';
+                });
+              }
+            }
+          }, child: Text(saving ? 'جاري الحفظ...' : 'حفظ')),
+        ],
+      )),
+    );
+    if (mounted && saved == true) {
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث بيانات الشركة للطباعة.')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = widget.authController.currentUser;
+    final company = widget.apiService.client.currentCompany;
     final theme = Theme.of(context);
 
     return Scaffold(
@@ -1095,6 +1164,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
+                if (user?.isAdmin == true && company != null) ...[
+                  Card(child: ListTile(
+                    leading: const Icon(Icons.business_outlined),
+                    title: const Text('بيانات الشركة الحالية الرسمية للطباعة'),
+                    subtitle: Text(company.displayLegalName),
+                    trailing: const Icon(Icons.edit_outlined),
+                    onTap: () => _editCompany(company),
+                  )),
+                  const SizedBox(height: 16),
+                ],
                 if (user != null && user.canManageSupervisors) ...[
                   _buildUserManagementCard(theme, user),
                   const SizedBox(height: 16),
@@ -2124,6 +2203,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
 class _CreateUserDialog extends StatefulWidget {
   const _CreateUserDialog({
+    required this.companies,
     required this.apiService,
     this.supervisorOnly = false,
     this.projects = const [],
@@ -2132,6 +2212,7 @@ class _CreateUserDialog extends StatefulWidget {
 
   final ApiService apiService;
   final bool supervisorOnly;
+  final List<CompanySummary> companies;
   final List<ProjectModel> projects;
   final List<ContractorModel> contractors;
 
@@ -2156,6 +2237,10 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
   bool _canCreateSupervisors = false;
   bool _canCreateDisbursementOrders = false;
   final Set<int> _selectedProjectIds = {};
+  late final Set<int> _companyIds = {
+    for (final company in widget.companies)
+      if (company.id == widget.apiService.client.companyId) company.id,
+  };
   bool _submitting = false;
   String? _error;
 
@@ -2173,6 +2258,15 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
   Future<void> _submit() async {
     if (_submitting) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (!widget.supervisorOnly && _companyIds.isEmpty) {
+      setState(() => _error = 'يجب اختيار شركة واحدة على الأقل للمستخدم.');
+      return;
+    }
+    if (!widget.supervisorOnly && !_companyIds.contains(widget.apiService.client.companyId) &&
+        (_selectedProjectIds.isNotEmpty || _openingAmountController.text.trim().isNotEmpty || _custodyNameController.text.trim().isNotEmpty)) {
+      setState(() => _error = 'اختر الشركة الحالية ضمن الصلاحيات لإسناد مشاريعها أو فتح عهدة فيها.');
+      return;
+    }
 
     setState(() {
       _submitting = true;
@@ -2184,6 +2278,7 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
       final custodyName = _custodyNameController.text.trim();
       final effectiveRole = widget.supervisorOnly ? 'supervisor' : _role;
       final created = await widget.apiService.createUser(
+        companyIds: widget.supervisorOnly ? null : _companyIds.toList(),
         fullName: _fullNameController.text.trim(),
         loginName: _loginNameController.text.trim(),
         password: _passwordController.text,
@@ -2256,6 +2351,22 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
                       ),
                     ),
                   ),
+                  const SizedBox(height: 12),
+                ],
+                if (!widget.supervisorOnly) ...[
+                  const Text('الشركات المصرّح بها *'),
+                  for (final company in widget.companies)
+                    CheckboxListTile(
+                      title: Text(company.name),
+                      value: _companyIds.contains(company.id),
+                      onChanged: _submitting ? null : (value) => setState(() {
+                        if (value == true) {
+                          _companyIds.add(company.id);
+                        } else {
+                          _companyIds.remove(company.id);
+                        }
+                      }),
+                    ),
                   const SizedBox(height: 12),
                 ],
                 TextFormField(

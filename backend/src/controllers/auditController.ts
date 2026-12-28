@@ -13,6 +13,7 @@ export async function listAuditEvents(req: Request, res: Response): Promise<void
     q,
     page: page ? Number(page) : 1,
     limit: limit ? Number(limit) : 30,
+    companyId: req.user!.companyId,
   });
   res.json({ success: true, data: result.items, meta: result.meta });
 }

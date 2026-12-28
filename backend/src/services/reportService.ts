@@ -10,13 +10,16 @@ import {
   CashMovement,
   Cheque,
   ChequeEvent,
+  ContractorExtract,
   ContractorProjectAccount,
+  DisbursementOrder,
   ExpenseCategory,
   Project,
   ProjectCostEntry,
   ProjectCostType,
   ProjectRevenue,
   User,
+  UserCompany,
   Voucher,
   VoucherLine,
 } from '../models';
@@ -107,6 +110,7 @@ export async function createProjectRevenue(
         entity_type: 'project_revenue',
         entity_id: entry.id,
         action: input.relatedEntryId ? 'corrected' : 'created',
+        company_id: project.company_id,
         actor_user_id: actorUserId,
         metadata: {
           projectId,
@@ -176,6 +180,21 @@ export async function createProjectCostEntry(
           ErrorCodes.INVALID_LINE_ASSOCIATION,
           'حساب المقاول المحدد لا ينتمي لهذا المشروع',
         );
+      }
+      if (!input.relatedEntryId) {
+        const activeExtractsCount = await ContractorExtract.count({
+          where: {
+            contractor_account_id: account.id,
+            status: { [Op.notIn]: ['cancelled', 'rejected'] },
+          },
+          transaction,
+        });
+        if (activeExtractsCount > 0) {
+          throw AppError.conflict(
+            ErrorCodes.CONFLICT,
+            'هذا المقاول يستخدم نظام المستخلصات؛ يتم إثبات تكلفة الأعمال المنفذة تلقائيًا عند إصدار المستخلص (أو يمكنك إدخال تعديل مرتبط بسجل تكلفة قائم)',
+          );
+        }
       }
       if (resolvedCategoryId) {
         const cat = await ExpenseCategory.findByPk(resolvedCategoryId, { transaction });
@@ -258,6 +277,7 @@ export async function createProjectCostEntry(
         contractor_account_id:
           input.costType === 'contractor_work' ? input.contractorAccountId! : null,
         expense_category_id: resolvedCategoryId,
+        extract_id: null,
         cost_type: input.costType,
         amount: input.amount,
         effective_date: input.effectiveDate,
@@ -275,6 +295,7 @@ export async function createProjectCostEntry(
         entity_type: 'project_cost_entry',
         entity_id: entry.id,
         action: input.relatedEntryId ? 'corrected' : 'created',
+        company_id: project.company_id,
         actor_user_id: actorUserId,
         metadata: {
           projectId,
@@ -314,15 +335,75 @@ export async function listProjectCostEntries(projectId: number, companyId?: numb
   });
 }
 
-export async function getProjectPnlReport(
-  projectId: number,
-  asOfDate?: string,
-  companyId?: number,
-) {
-  const project = await Project.findByPk(projectId);
-  if (!project || (companyId && project.company_id !== companyId)) {
-    throw AppError.notFound('المشروع غير موجود');
-  }
+type MoneyStatus = 'paid' | 'pending' | 'none';
+
+interface CategoryBucket {
+  expenseCategoryId: number | null;
+  expenseCategoryName: string;
+  contractedAmount: Decimal;
+  recognizedCost: Decimal;
+  directPaidAmount: Decimal;
+  contractorsPaidAmount: Decimal;
+  pendingCheques: Decimal;
+  openDisbursementOrders: Decimal;
+  contractorsCount: number;
+}
+
+interface SpendRow {
+  line: VoucherLine;
+  voucher: Voucher;
+  categoryId: number | null;
+  moneyStatus: MoneyStatus;
+}
+
+const UNCATEGORIZED_KEY = 'uncategorized';
+
+function toCategoryKey(categoryId: number | null): string {
+  return categoryId === null ? UNCATEGORIZED_KEY : String(categoryId);
+}
+
+function createCategoryBucket(
+  categoryId: number | null,
+  categoryName?: string | null,
+): CategoryBucket {
+  return {
+    expenseCategoryId: categoryId,
+    expenseCategoryName: categoryName?.trim() || 'غير مصنف',
+    contractedAmount: new Decimal(0),
+    recognizedCost: new Decimal(0),
+    directPaidAmount: new Decimal(0),
+    contractorsPaidAmount: new Decimal(0),
+    pendingCheques: new Decimal(0),
+    openDisbursementOrders: new Decimal(0),
+    contractorsCount: 0,
+  };
+}
+
+function toCategoryDto(bucket: CategoryBucket, totalPaid: Decimal) {
+  const paidAmount = bucket.directPaidAmount.plus(bucket.contractorsPaidAmount);
+  return {
+    expenseCategoryId: bucket.expenseCategoryId,
+    expenseCategoryName: bucket.expenseCategoryName,
+    contractedAmount: formatMoney(bucket.contractedAmount),
+    recognizedCost: formatMoney(bucket.recognizedCost),
+    incurredCost: formatMoney(bucket.recognizedCost),
+    directPaidAmount: formatMoney(bucket.directPaidAmount),
+    contractorsPaidAmount: formatMoney(bucket.contractorsPaidAmount),
+    paidAmount: formatMoney(paidAmount),
+    pendingCheques: formatMoney(bucket.pendingCheques),
+    openDisbursementOrders: formatMoney(bucket.openDisbursementOrders),
+    pendingCommitments: formatMoney(bucket.pendingCheques.plus(bucket.openDisbursementOrders)),
+    unpaidIncurred: formatMoney(bucket.recognizedCost.minus(paidAmount)),
+    remainingContractAmount: formatMoney(bucket.contractedAmount.minus(paidAmount)),
+    shareOfPaidPercent: totalPaid.isZero()
+      ? '0.00'
+      : paidAmount.times(100).dividedBy(totalPaid).toFixed(2),
+    contractorsCount: bucket.contractorsCount,
+  };
+}
+
+async function collectProjectFinancials(project: Project, asOfDate?: string) {
+  const projectId = project.id;
 
   // 1. Net recognized revenue up to asOfDate (by effective_date)
   const revWhere: Record<string, unknown> = {
@@ -338,6 +419,19 @@ export async function getProjectPnlReport(
     netRecognizedRevenue = netRecognizedRevenue.plus(toDecimal(rev.amount));
   }
 
+  const categoryMap = new Map<string, CategoryBucket>();
+  const ensureCatBucket = (catId: number | null, catName?: string | null) => {
+    const key = toCategoryKey(catId);
+    let bucket = categoryMap.get(key);
+    if (!bucket) {
+      bucket = createCategoryBucket(catId, catName);
+      categoryMap.set(key, bucket);
+    } else if (catName && bucket.expenseCategoryName === 'غير مصنف') {
+      bucket.expenseCategoryName = catName.trim();
+    }
+    return bucket;
+  };
+
   // 2. Net recognized costs up to asOfDate (by effective_date)
   const costWhere: Record<string, unknown> = {
     project_id: projectId,
@@ -349,37 +443,13 @@ export async function getProjectPnlReport(
   const costEntries = await ProjectCostEntry.findAll({
     where: costWhere,
     include: [{ model: ExpenseCategory, as: 'expenseCategory', required: false }],
+    order: [
+      ['effective_date', 'ASC'],
+      ['id', 'ASC'],
+    ],
   });
   let contractorWorkCost = new Decimal(0);
   let directExpenseCost = new Decimal(0);
-  const categoryMap = new Map<
-    string,
-    {
-      expenseCategoryId: number | null;
-      expenseCategoryName: string;
-      recognizedCost: Decimal;
-      paidAmount: Decimal;
-      pendingCheques: Decimal;
-    }
-  >();
-  const ensureCatBucket = (catId: number | null, catName?: string | null) => {
-    const key = catId === null ? 'uncategorized' : String(catId);
-    let bucket = categoryMap.get(key);
-    if (!bucket) {
-      bucket = {
-        expenseCategoryId: catId,
-        expenseCategoryName: catName?.trim() || 'غير مصنف',
-        recognizedCost: new Decimal(0),
-        paidAmount: new Decimal(0),
-        pendingCheques: new Decimal(0),
-      };
-      categoryMap.set(key, bucket);
-    } else if (catName && bucket.expenseCategoryName === 'غير مصنف') {
-      bucket.expenseCategoryName = catName.trim();
-    }
-    return bucket;
-  };
-
   for (const c of costEntries) {
     const amt = toDecimal(c.amount);
     if (c.cost_type === 'contractor_work') {
@@ -389,17 +459,61 @@ export async function getProjectPnlReport(
     }
     const cat = (c as ProjectCostEntry & { expenseCategory?: ExpenseCategory | null })
       .expenseCategory;
-    ensureCatBucket(c.expense_category_id ?? null, cat?.name).recognizedCost = ensureCatBucket(
-      c.expense_category_id ?? null,
-      cat?.name,
-    ).recognizedCost.plus(amt);
+    const bucket = ensureCatBucket(c.expense_category_id ?? null, cat?.name);
+    bucket.recognizedCost = bucket.recognizedCost.plus(amt);
   }
   const totalRecognizedCosts = contractorWorkCost.plus(directExpenseCost);
   const projectResult = netRecognizedRevenue.minus(totalRecognizedCosts);
 
-  // 3. Independent cash-flow / collections / payments / pending cheques up to asOfDate
+  // 3. Contractor statements inside this project
+  const accounts = await ContractorProjectAccount.findAll({
+    where: { project_id: projectId, company_id: project.company_id },
+    order: [['id', 'ASC']],
+  });
+
+  const contractors: ContractorAccountStatement[] = [];
+  const accountCategoryById = new Map<number, number | null>();
+  let totalContractorsPaid = new Decimal(0);
+  let totalContractorsPendingCheques = new Decimal(0);
+  let totalContractorsRemainingFromAgreement = new Decimal(0);
+  let totalContractorsDueForExecutedWork = new Decimal(0);
+
+  for (const acc of accounts) {
+    const st = await computeContractorAccountStatement(acc.id, { asOfDate });
+    contractors.push(st);
+    accountCategoryById.set(acc.id, st.expenseCategoryId);
+
+    const bucket = ensureCatBucket(st.expenseCategoryId, st.expenseCategoryName);
+    bucket.contractorsCount += 1;
+    bucket.contractedAmount = bucket.contractedAmount.plus(toDecimal(st.currentAgreedAmount));
+    // Opening paid has no voucher line, so it is attributed to the account category.
+    bucket.contractorsPaidAmount = bucket.contractorsPaidAmount.plus(
+      toDecimal(st.openingPaidAmount),
+    );
+
+    totalContractorsPaid = totalContractorsPaid.plus(toDecimal(st.netPaid));
+    totalContractorsPendingCheques = totalContractorsPendingCheques.plus(
+      toDecimal(st.pendingCheques),
+    );
+    totalContractorsRemainingFromAgreement = totalContractorsRemainingFromAgreement.plus(
+      toDecimal(st.remainingFromAgreement),
+    );
+    totalContractorsDueForExecutedWork = totalContractorsDueForExecutedWork.plus(
+      toDecimal(st.dueForExecutedWork),
+    );
+  }
+
+  // 4. Independent cash-flow / collections / payments / pending cheques up to asOfDate
+  const accountIds = accounts.map((a) => a.id);
   const projectLines = await VoucherLine.findAll({
-    where: { project_id: projectId },
+    where: accountIds.length
+      ? {
+          [Op.or]: [
+            { project_id: projectId },
+            { contractor_account_id: { [Op.in]: accountIds } },
+          ],
+        }
+      : { project_id: projectId },
     include: [
       { model: ExpenseCategory, as: 'expenseCategory', required: false },
       {
@@ -411,7 +525,7 @@ export async function getProjectPnlReport(
       {
         model: Voucher,
         as: 'voucher',
-        where: { status: 'confirmed' },
+        where: { status: 'confirmed', company_id: project.company_id },
         required: true,
         include: [
           {
@@ -423,21 +537,38 @@ export async function getProjectPnlReport(
         ],
       },
     ],
+    order: [['id', 'ASC']],
   });
 
   let totalCollected = new Decimal(0);
   let totalDirectExpensesPaid = new Decimal(0);
   let pendingClientCheques = new Decimal(0);
   let pendingDirectExpenseCheques = new Decimal(0);
+  const spendRows: SpendRow[] = [];
+
+  // A correction of a correction must be classified by the voucher that started the chain.
+  const lineById = new Map(projectLines.map((l) => [l.id, l as VoucherLine & { voucher: Voucher }]));
+  const resolveRootPurpose = (line: VoucherLine & { voucher: Voucher }) => {
+    let current = line;
+    while (current.voucher.purpose === 'correction' && current.related_line_id) {
+      const parent = lineById.get(current.related_line_id);
+      if (!parent) break;
+      current = parent;
+    }
+    return current.voucher.purpose;
+  };
 
   for (const line of projectLines) {
-    const voucher = (
-      line as VoucherLine & {
-        voucher: Voucher & {
-          cheque?: (Cheque & { events?: ChequeEvent[] }) | null;
-        };
-      }
-    ).voucher;
+    const hydratedLine = line as VoucherLine & {
+      expenseCategory?: ExpenseCategory | null;
+      contractorAccount?: (ContractorProjectAccount & {
+        expenseCategory?: ExpenseCategory | null;
+      }) | null;
+      voucher: Voucher & {
+        cheque?: (Cheque & { events?: ChequeEvent[] }) | null;
+      };
+    };
+    const voucher = hydratedLine.voucher;
 
     // Exclude internal custody transfers explicitly
     if (voucher.purpose === 'custody_funding' || voucher.purpose === 'custody_return') {
@@ -445,11 +576,11 @@ export async function getProjectPnlReport(
     }
 
     const lineAmt = toDecimal(line.amount);
+    const afterAsOf = Boolean(asOfDate && voucher.voucher_date > asOfDate);
 
-    const getMoneyStatusUpToDate = (): 'paid' | 'pending' | 'none' => {
+    const getMoneyStatusUpToDate = (): MoneyStatus => {
       if (voucher.payment_method === 'cash') {
-        if (!asOfDate || voucher.voucher_date <= asOfDate) return 'paid';
-        return 'none';
+        return afterAsOf ? 'none' : 'paid';
       }
       if (voucher.payment_method === 'bank_transfer') {
         const execDate = voucher.bank_execution_date || voucher.voucher_date;
@@ -465,81 +596,100 @@ export async function getProjectPnlReport(
       return 'none';
     };
 
-    const status = getMoneyStatusUpToDate();
+    let status = getMoneyStatusUpToDate();
+    const categoryId =
+      line.expense_category_id ?? hydratedLine.contractorAccount?.expense_category_id ?? null;
+    const categoryName = line.expense_category_id
+      ? hydratedLine.expenseCategory?.name
+      : hydratedLine.contractorAccount?.expenseCategory?.name;
+    const isContractorLine =
+      line.contractor_account_id != null && accountCategoryById.has(line.contractor_account_id);
+    let sign: 1 | -1 = 1;
 
-    if (voucher.purpose === 'client_receipt' && voucher.direction === 'receipt') {
-      if (status === 'paid') totalCollected = totalCollected.plus(lineAmt);
-      if (status === 'pending') pendingClientCheques = pendingClientCheques.plus(lineAmt);
-    } else if (voucher.purpose === 'direct_expense' && voucher.direction === 'disbursement') {
-      if (status === 'paid') totalDirectExpensesPaid = totalDirectExpensesPaid.plus(lineAmt);
-      if (status === 'pending') pendingDirectExpenseCheques = pendingDirectExpenseCheques.plus(lineAmt);
-    } else if (voucher.purpose === 'correction') {
-      // If correction reverses a client receipt or direct expense
-      if (line.revenue_entry_id || (voucher.direction === 'disbursement' && !line.contractor_account_id)) {
-        if (status === 'paid') totalCollected = totalCollected.minus(lineAmt);
-      } else if (line.cost_entry_id && !line.contractor_account_id && voucher.direction === 'receipt') {
-        if (status === 'paid') totalDirectExpensesPaid = totalDirectExpensesPaid.minus(lineAmt);
+    if (isContractorLine) {
+      // Same rules as computeContractorAccountStatement so category totals match netPaid exactly.
+      if (afterAsOf) continue;
+      if (voucher.direction === 'receipt') {
+        if (voucher.purpose !== 'correction' && line.related_line_id === null) continue;
+        sign = -1;
+        status = 'paid';
+      }
+    } else {
+      if (line.project_id !== projectId) continue;
+      if (voucher.purpose === 'client_receipt' && voucher.direction === 'receipt') {
+        if (status === 'paid') totalCollected = totalCollected.plus(lineAmt);
+        if (status === 'pending') pendingClientCheques = pendingClientCheques.plus(lineAmt);
+        continue;
+      }
+      if (voucher.purpose === 'correction') {
+        const rootPurpose = resolveRootPurpose(hydratedLine);
+        const reversesClientReceipt =
+          rootPurpose === 'client_receipt' ||
+          (rootPurpose === 'correction' &&
+            (Boolean(line.revenue_entry_id) ||
+              (voucher.direction === 'disbursement' && !line.cost_entry_id)));
+        if (reversesClientReceipt) {
+          if (status === 'paid') {
+            totalCollected =
+              voucher.direction === 'receipt'
+                ? totalCollected.plus(lineAmt)
+                : totalCollected.minus(lineAmt);
+          }
+          continue;
+        }
+        if (voucher.direction === 'receipt') sign = -1;
+      } else if (
+        voucher.direction !== 'disbursement' ||
+        (voucher.purpose !== 'direct_expense' &&
+          voucher.purpose !== 'contractor_payment' &&
+          voucher.purpose !== 'other')
+      ) {
+        continue;
       }
     }
 
-    // Category spending breakdown (direct expenses + contractor payments + other disbursements)
-    const hydratedLine = line as VoucherLine & {
-      expenseCategory?: ExpenseCategory | null;
-      contractorAccount?: (ContractorProjectAccount & {
-        expenseCategory?: ExpenseCategory | null;
-      }) | null;
-    };
-    const catId =
-      line.expense_category_id ?? hydratedLine.contractorAccount?.expense_category_id ?? null;
-    const catName =
-      hydratedLine.expenseCategory?.name ??
-      hydratedLine.contractorAccount?.expenseCategory?.name ??
-      null;
+    if (!afterAsOf || status !== 'none') {
+      spendRows.push({ line, voucher, categoryId, moneyStatus: status });
+    }
+    if (status === 'none') continue;
 
-    if (
-      voucher.direction === 'disbursement' &&
-      (voucher.purpose === 'direct_expense' ||
-        voucher.purpose === 'contractor_payment' ||
-        voucher.purpose === 'other')
-    ) {
-      const bucket = ensureCatBucket(catId, catName);
-      if (status === 'paid') bucket.paidAmount = bucket.paidAmount.plus(lineAmt);
-      if (status === 'pending') bucket.pendingCheques = bucket.pendingCheques.plus(lineAmt);
-    } else if (
-      voucher.purpose === 'correction' &&
-      voucher.direction === 'receipt' &&
-      !line.revenue_entry_id &&
-      status === 'paid'
-    ) {
-      const bucket = ensureCatBucket(catId, catName);
-      bucket.paidAmount = bucket.paidAmount.minus(lineAmt);
+    const bucket = ensureCatBucket(categoryId, categoryName);
+    if (status === 'pending') {
+      bucket.pendingCheques = bucket.pendingCheques.plus(lineAmt);
+      if (!isContractorLine) {
+        pendingDirectExpenseCheques = pendingDirectExpenseCheques.plus(lineAmt);
+      }
+    } else if (isContractorLine) {
+      bucket.contractorsPaidAmount = bucket.contractorsPaidAmount.plus(lineAmt.times(sign));
+    } else {
+      bucket.directPaidAmount = bucket.directPaidAmount.plus(lineAmt.times(sign));
+      totalDirectExpensesPaid = totalDirectExpensesPaid.plus(lineAmt.times(sign));
     }
   }
 
-  // 4. Contractor statements inside this project
-  const accounts = await ContractorProjectAccount.findAll({
-    where: { project_id: projectId },
-    order: [['id', 'ASC']],
+  // 5. Open disbursement orders committed against this project
+  const orderWhere: Record<string, unknown> = {
+    project_id: projectId,
+    company_id: project.company_id,
+  };
+  if (asOfDate) {
+    orderWhere.order_date = { [Op.lte]: asOfDate };
+  }
+  const disbursementOrders = await DisbursementOrder.findAll({
+    where: orderWhere,
+    include: [{ model: ExpenseCategory, as: 'expenseCategory', required: false }],
+    order: [
+      ['order_date', 'ASC'],
+      ['id', 'ASC'],
+    ],
   });
-
-  const contractors: ContractorAccountStatement[] = [];
-  let totalContractorsPaid = new Decimal(0);
-  let totalContractorsPendingCheques = new Decimal(0);
-  let totalContractorsRemainingFromAgreement = new Decimal(0);
-  let totalContractorsDueForExecutedWork = new Decimal(0);
-
-  for (const acc of accounts) {
-    const st = await computeContractorAccountStatement(acc.id, { asOfDate });
-    contractors.push(st);
-    totalContractorsPaid = totalContractorsPaid.plus(toDecimal(st.netPaid));
-    totalContractorsPendingCheques = totalContractorsPendingCheques.plus(
-      toDecimal(st.pendingCheques),
-    );
-    totalContractorsRemainingFromAgreement = totalContractorsRemainingFromAgreement.plus(
-      toDecimal(st.remainingFromAgreement),
-    );
-    totalContractorsDueForExecutedWork = totalContractorsDueForExecutedWork.plus(
-      toDecimal(st.dueForExecutedWork),
+  for (const order of disbursementOrders) {
+    if (order.status !== 'issued' && order.status !== 'partially_paid') continue;
+    const cat = (order as DisbursementOrder & { expenseCategory?: ExpenseCategory | null })
+      .expenseCategory;
+    const bucket = ensureCatBucket(order.expense_category_id ?? null, cat?.name);
+    bucket.openDisbursementOrders = bucket.openDisbursementOrders.plus(
+      toDecimal(order.amount).minus(toDecimal(order.paid_amount)),
     );
   }
 
@@ -547,7 +697,14 @@ export async function getProjectPnlReport(
   const totalPaid = totalContractorsPaid.plus(totalDirectExpensesPaid);
   const totalPendingCheques = totalContractorsPendingCheques.plus(pendingDirectExpenseCheques);
 
-  return {
+  const sortWeight = (b: CategoryBucket) =>
+    Decimal.max(
+      b.directPaidAmount.plus(b.contractorsPaidAmount),
+      b.recognizedCost,
+      b.contractedAmount,
+    );
+
+  const report = {
     project: {
       id: project.id,
       costCenterCode: project.cost_center_code,
@@ -582,17 +739,129 @@ export async function getProjectPnlReport(
     },
     contractors,
     categoryBreakdown: Array.from(categoryMap.values())
-      .sort((a, b) => {
-        const totalB = b.paidAmount.plus(b.recognizedCost);
-        const totalA = a.paidAmount.plus(a.recognizedCost);
-        return totalB.comparedTo(totalA);
-      })
-      .map((item) => ({
-        expenseCategoryId: item.expenseCategoryId,
-        expenseCategoryName: item.expenseCategoryName,
-        recognizedCost: formatMoney(item.recognizedCost),
-        paidAmount: formatMoney(item.paidAmount),
-        pendingCheques: formatMoney(item.pendingCheques),
+      .sort((a, b) => sortWeight(b).comparedTo(sortWeight(a)))
+      .map((bucket) => toCategoryDto(bucket, totalPaid)),
+  };
+
+  return { report, totalPaid, costEntries, spendRows, disbursementOrders };
+}
+
+export async function getProjectPnlReport(
+  projectId: number,
+  asOfDate?: string,
+  companyId?: number,
+) {
+  const project = await Project.findByPk(projectId);
+  if (!project || (companyId && project.company_id !== companyId)) {
+    throw AppError.notFound('المشروع غير موجود');
+  }
+  const { report } = await collectProjectFinancials(project, asOfDate);
+  return report;
+}
+
+export async function getProjectCategoryBreakdownDetail(
+  projectId: number,
+  categoryKey: string,
+  asOfDate?: string,
+  companyId?: number,
+) {
+  const project = await Project.findByPk(projectId);
+  if (!project || (companyId && project.company_id !== companyId)) {
+    throw AppError.notFound('المشروع غير موجود');
+  }
+  const categoryId = categoryKey === UNCATEGORIZED_KEY ? null : Number(categoryKey);
+  const { report, totalPaid, costEntries, spendRows, disbursementOrders } =
+    await collectProjectFinancials(project, asOfDate);
+
+  let category = report.categoryBreakdown.find((c) => c.expenseCategoryId === categoryId);
+  if (!category) {
+    const found = categoryId === null ? null : await ExpenseCategory.findByPk(categoryId);
+    if (categoryId !== null && !found) {
+      throw AppError.notFound('بند المصروف غير موجود');
+    }
+    category = toCategoryDto(createCategoryBucket(categoryId, found?.name), totalPaid);
+  }
+
+  const contractorAccounts = report.contractors.filter((c) => c.expenseCategoryId === categoryId);
+  const contractorNameByAccount = new Map(
+    contractorAccounts.map((c) => [c.accountId, c.contractorName]),
+  );
+
+  let extracts: ContractorExtract[] = [];
+  if (contractorAccounts.length > 0) {
+    const extractWhere: Record<string, unknown> = {
+      contractor_account_id: { [Op.in]: contractorAccounts.map((c) => c.accountId) },
+    };
+    if (asOfDate) {
+      extractWhere.extract_date = { [Op.lte]: asOfDate };
+    }
+    extracts = await ContractorExtract.findAll({
+      where: extractWhere,
+      order: [
+        ['extract_date', 'ASC'],
+        ['id', 'ASC'],
+      ],
+    });
+  }
+
+  return {
+    project: report.project,
+    asOfDate: report.asOfDate,
+    category,
+    contractorAccounts,
+    extracts: extracts.map((e) => ({
+      id: e.id,
+      extractNo: e.extract_no,
+      extractDate: e.extract_date,
+      contractorName: contractorNameByAccount.get(e.contractor_account_id) ?? '',
+      workSummary: e.work_summary,
+      amount: formatMoney(e.amount),
+      paidAmount: formatMoney(e.paid_amount),
+      status: e.status,
+    })),
+    vouchers: spendRows
+      .filter((row) => row.categoryId === categoryId)
+      .sort((a, b) =>
+        a.voucher.voucher_date === b.voucher.voucher_date
+          ? a.line.id - b.line.id
+          : a.voucher.voucher_date.localeCompare(b.voucher.voucher_date),
+      )
+      .map(({ line, voucher, moneyStatus }) => ({
+        voucherId: voucher.id,
+        lineId: line.id,
+        voucherNo: voucher.voucher_no,
+        voucherDate: voucher.voucher_date,
+        direction: voucher.direction,
+        purpose: voucher.purpose,
+        paymentMethod: voucher.payment_method,
+        partyName: voucher.party_name,
+        description: line.description ?? voucher.description ?? null,
+        amount: formatMoney(line.amount),
+        moneyStatus,
+      })),
+    costEntries: costEntries
+      .filter((c) => (c.expense_category_id ?? null) === categoryId)
+      .map((c) => ({
+        id: c.id,
+        costType: c.cost_type,
+        effectiveDate: c.effective_date,
+        referenceNo: c.reference_no,
+        description: c.description,
+        amount: formatMoney(c.amount),
+        extractId: c.extract_id ?? null,
+      })),
+    disbursementOrders: disbursementOrders
+      .filter((o) => (o.expense_category_id ?? null) === categoryId)
+      .map((o) => ({
+        id: o.id,
+        orderNo: o.order_no,
+        orderDate: o.order_date,
+        beneficiaryName: o.beneficiary_name,
+        purposeSummary: o.purpose_summary,
+        amount: formatMoney(o.amount),
+        paidAmount: formatMoney(o.paid_amount),
+        remainingAmount: formatMoney(toDecimal(o.amount).minus(toDecimal(o.paid_amount))),
+        status: o.status,
       })),
   };
 }
@@ -652,8 +921,16 @@ export async function getExecutiveOverview(asOfDate?: string, companyId?: number
     }
   }
 
+  const supervisorWhere: Record<string, unknown> = { role: 'supervisor' };
+  if (companyId) {
+    const memberships = await UserCompany.findAll({
+      where: { company_id: companyId },
+      attributes: ['user_id'],
+    });
+    supervisorWhere.id = { [Op.in]: memberships.map((m) => m.user_id) };
+  }
   const supervisorUsers = await User.findAll({
-    where: { role: 'supervisor' },
+    where: supervisorWhere,
     attributes: ['id', 'full_name', 'login_name', 'role', 'supervisor_code'],
     order: [['id', 'ASC']],
   });
@@ -694,7 +971,7 @@ export async function getExecutiveOverview(asOfDate?: string, companyId?: number
   let totalRemaining = new Decimal(0);
 
   for (const project of projects) {
-    const pnl = await getProjectPnlReport(project.id, asOfDate);
+    const pnl = await getProjectPnlReport(project.id, asOfDate, companyId);
     totalNetRevenue = totalNetRevenue.plus(toDecimal(pnl.profitAndLoss.netRecognizedRevenue));
     totalRecognizedCosts = totalRecognizedCosts.plus(
       toDecimal(pnl.profitAndLoss.totalRecognizedCosts),

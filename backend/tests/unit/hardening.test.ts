@@ -20,6 +20,7 @@ import {
   initModels,
   Notification,
   Project,
+  ProjectCostEntry,
   SupervisorProject,
   User,
   Voucher,
@@ -161,6 +162,7 @@ describe('Backend Hardening & Report Priorities Unit Tests', () => {
     const valid = createContractorAccountSchema.safeParse({
       contractorId: 1,
       projectId: 2,
+      expenseCategoryId: 3,
       originalAgreedAmount: '50000.00',
       openingPaidAmount: '12500.00',
       openingPaidNote: 'دفعة سابقة قبل الترحيل',
@@ -170,9 +172,19 @@ describe('Backend Hardening & Report Priorities Unit Tests', () => {
     });
     expect(valid.success).toBe(true);
 
+    const missingCategory = createContractorAccountSchema.safeParse({
+      contractorId: 1,
+      projectId: 2,
+      originalAgreedAmount: '50000.00',
+      agreedOn: '2026-01-01',
+      workDescription: 'أعمال عظم',
+    });
+    expect(missingCategory.success).toBe(false);
+
     const invalid = createContractorAccountSchema.safeParse({
       contractorId: 1,
       projectId: 2,
+      expenseCategoryId: 3,
       originalAgreedAmount: '50000.00',
       openingPaidAmount: '-100.00',
       agreedOn: '2026-01-01',
@@ -478,6 +490,8 @@ describe('Backend Hardening & Report Priorities Unit Tests', () => {
       .spyOn(ContractorExtract, 'findByPk')
       .mockResolvedValueOnce(mockExtract)
       .mockResolvedValueOnce(mockExtract);
+    vi.spyOn(ProjectCostEntry, 'findAll').mockResolvedValue([]);
+    vi.spyOn(ContractorProjectAccount, 'findByPk').mockResolvedValue(null);
     const auditSpy = vi.spyOn(AuditEvent, 'create').mockResolvedValue({} as unknown as AuditEvent);
     const notifSpy = vi.spyOn(Notification, 'bulkCreate').mockResolvedValue([]);
 
@@ -610,6 +624,7 @@ describe('Backend Hardening & Report Priorities Unit Tests', () => {
         {
           id: 1,
           userId: 3,
+          companyId: null,
           type: 'extract_issued',
           title: 'مستخلص مقاول جديد',
           body: 'تفاصيل',
@@ -663,7 +678,7 @@ describe('Backend Hardening & Report Priorities Unit Tests', () => {
     const result = await listExpenseCategories();
     expect(findAllSpy).toHaveBeenCalledTimes(2);
     expect(bulkSpy).toHaveBeenCalledWith(
-      DEFAULT_EXPENSE_CATEGORY_NAMES.map((name) => ({ name, is_active: true, company_id: 1 })),
+      DEFAULT_EXPENSE_CATEGORY_NAMES.map((name) => ({ name, is_active: true })),
       { ignoreDuplicates: true },
     );
     expect(result).toHaveLength(DEFAULT_EXPENSE_CATEGORY_NAMES.length);

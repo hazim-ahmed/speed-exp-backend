@@ -9,7 +9,6 @@ import {
 
 export class Contractor extends Model<InferAttributes<Contractor>, InferCreationAttributes<Contractor>> {
   declare id: CreationOptional<number>;
-  declare company_id: CreationOptional<number>;
   declare name: string;
   declare phone: string | null;
   declare reference_no: string | null;
@@ -22,7 +21,6 @@ export function initContractorModel(sequelize: Sequelize): typeof Contractor {
   Contractor.init(
     {
       id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
-      company_id: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
       name: { type: DataTypes.STRING(200), allowNull: false },
       phone: { type: DataTypes.STRING(50), allowNull: true },
       reference_no: { type: DataTypes.STRING(100), allowNull: true, unique: true },

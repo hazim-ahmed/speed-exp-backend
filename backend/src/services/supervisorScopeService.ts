@@ -1,19 +1,28 @@
 import { Transaction } from 'sequelize';
 import { AppError } from '../errors/AppError';
-import { SupervisorProject } from '../models';
+import { Project, SupervisorProject } from '../models';
 
 export interface ScopeActor {
   id: number;
   role: string;
+  companyId?: number;
 }
 
 export async function getSupervisorProjectIds(
   userId: number,
   transaction?: Transaction,
+  companyId?: number,
 ): Promise<number[]> {
   const rows = await SupervisorProject.findAll({
     where: { supervisor_user_id: userId },
     attributes: ['project_id'],
+    ...(companyId !== undefined
+      ? {
+          include: [
+            { model: Project, as: 'project', where: { company_id: companyId }, attributes: [] },
+          ],
+        }
+      : {}),
     transaction,
   });
   return rows.map((r) => r.project_id);

@@ -74,7 +74,9 @@ class VoucherLineModel {
 }
 
 class VoucherModel {
+  final int? companyId;
   const VoucherModel({
+    this.companyId,
     required this.id,
     this.voucherNo,
     required this.status,
@@ -145,6 +147,7 @@ class VoucherModel {
     final creatorMap = asJsonMap(json['creator']);
     final confirmerMap = asJsonMap(json['confirmer']);
     return VoucherModel(
+      companyId: parseNullableInt(json['companyId'] ?? json['company_id']),
       id: parseInt(json['id']),
       voucherNo: parseNullableString(json['voucher_no'] ?? json['voucherNo']),
       status: parseString(json['status'], 'draft'),

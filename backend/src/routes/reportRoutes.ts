@@ -5,6 +5,7 @@ import { validate } from '../middlewares/validateMiddleware';
 import { idParamSchema } from '../validators/common';
 import {
   expensesReportQuerySchema,
+  projectCategoryParamsSchema,
   projectPnlQuerySchema,
 } from '../validators/reportValidators';
 
@@ -30,6 +31,13 @@ router.get(
   requireRole('admin', 'treasury', 'board_member'),
   validate({ params: idParamSchema, query: projectPnlQuerySchema }),
   reportController.downloadProjectPnlExcel,
+);
+
+router.get(
+  '/projects/:id/categories/:categoryId',
+  requireRole('admin', 'treasury', 'board_member'),
+  validate({ params: projectCategoryParamsSchema, query: projectPnlQuerySchema }),
+  reportController.getProjectCategoryBreakdownDetail,
 );
 
 router.get(

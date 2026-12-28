@@ -1,7 +1,9 @@
 import 'json_helpers.dart';
 
 class DisbursementOrderModel {
+  final int? companyId;
   const DisbursementOrderModel({
+    this.companyId,
     required this.id,
     required this.orderNo,
     required this.createdByUserId,
@@ -97,6 +99,7 @@ class DisbursementOrderModel {
     final voucherMap = asJsonMap(json['paidVoucher']);
 
     return DisbursementOrderModel(
+      companyId: parseNullableInt(json['companyId'] ?? json['company_id']),
       id: parseInt(json['id']),
       orderNo: parseString(json['orderNo'] ?? json['order_no']),
       createdByUserId:

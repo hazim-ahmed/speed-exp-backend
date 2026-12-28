@@ -12,6 +12,7 @@ export class Notification extends Model<
   InferCreationAttributes<Notification>
 > {
   declare id: CreationOptional<number>;
+  declare company_id: CreationOptional<number | null>;
   declare user_id: number;
   declare type: string;
   declare title: string;
@@ -26,6 +27,7 @@ export function initNotificationModel(sequelize: Sequelize): typeof Notification
   Notification.init(
     {
       id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
+      company_id: { type: DataTypes.INTEGER, allowNull: true },
       user_id: { type: DataTypes.INTEGER, allowNull: false },
       type: { type: DataTypes.STRING(50), allowNull: false },
       title: { type: DataTypes.STRING(200), allowNull: false },

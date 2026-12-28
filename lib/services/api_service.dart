@@ -10,6 +10,8 @@ class ApiService {
   ApiService({required this.client});
 
   final ApiClient client;
+  String? get currentCompanyDisplayName => client.companyName;
+  void Function(CompanySummary)? onCompanyUpdated;
 
   // ===========================================================================
   // Health & Auth
@@ -44,6 +46,48 @@ class ApiService {
     return asJsonList(res['data']).map(CompanySummary.fromJson).toList();
   }
 
+  Future<void> setDefaultCompany(int companyId) async {
+    await client.patch('/companies/default', body: {'companyId': companyId});
+  }
+
+  Future<CompanySummary> updateCompanyProfile(
+    int companyId, {
+    String? name,
+    String? legalName,
+    String? crNumber,
+    String? vatNumber,
+    String? address,
+    String? phone,
+  }) async {
+    final res = await client.patch('/companies/$companyId', body: {
+      'name': ?name,
+      'legalName': ?legalName,
+      'crNumber': ?crNumber,
+      'vatNumber': ?vatNumber,
+      'address': ?address,
+      'phone': ?phone,
+    });
+    final company = CompanySummary.fromJson(asJsonMap(res['data']) ?? const {});
+    if (company.id == client.companyId) {
+      client.currentCompany = company;
+      await client.setCompanyId(company.id);
+    }
+    onCompanyUpdated?.call(company);
+    return company;
+  }
+
+  Future<ProjectCategoryDetailReport> getProjectCategoryDetail(
+    int projectId,
+    int? expenseCategoryId, {
+    String? asOfDate,
+  }) async {
+    final res = await client.get(
+      '/reports/projects/$projectId/categories/${expenseCategoryId?.toString() ?? 'uncategorized'}',
+      queryParameters: asOfDate != null ? {'asOfDate': asOfDate} : null,
+    );
+    return ProjectCategoryDetailReport.fromJson(asJsonMap(res['data']) ?? const {});
+  }
+
   Future<void> changePassword({
     required String currentPassword,
     required String newPassword,
@@ -67,6 +111,7 @@ class ApiService {
   }
 
   Future<UserProfileModel> createUser({
+    List<int>? companyIds,
     required String fullName,
     required String loginName,
     required String password,
@@ -90,6 +135,7 @@ class ApiService {
         'loginName': loginName.trim(),
         'password': password,
         'role': role,
+        'companyIds': ?companyIds,
         if (supervisorCode != null && supervisorCode.trim().isNotEmpty)
           'supervisorCode': supervisorCode.trim(),
         'contractorId': ?contractorId,

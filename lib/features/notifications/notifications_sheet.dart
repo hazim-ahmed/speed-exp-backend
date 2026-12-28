@@ -13,11 +13,10 @@ Future<void> showNotificationsSheet({
   required BuildContext context,
   required ApiService apiService,
   ValueChanged<int>? onUnreadCountChanged,
-  ValueChanged<String?>? onOpenEntity,
+  ValueChanged<AppNotificationModel>? onOpenEntity,
 }) async {
   Future<void>? pendingMutation;
-  String? targetEntityToOpen;
-  var shouldNavigateOnClose = false;
+  AppNotificationModel? targetEntityToOpen;
 
   await showModalBottomSheet<void>(
     context: context,
@@ -40,9 +39,8 @@ Future<void> showNotificationsSheet({
             onQueueMutation: (future) {
               pendingMutation = future;
             },
-            onSelectNotification: (entityType) {
-              shouldNavigateOnClose = true;
-              targetEntityToOpen = entityType;
+            onSelectNotification: (notification) {
+              targetEntityToOpen = notification;
               Navigator.of(sheetContext).pop();
             },
           ),
@@ -51,8 +49,9 @@ Future<void> showNotificationsSheet({
     },
   );
 
-  if (shouldNavigateOnClose) {
-    onOpenEntity?.call(targetEntityToOpen);
+  final target = targetEntityToOpen;
+  if (target != null) {
+    onOpenEntity?.call(target);
   }
 
   if (pendingMutation != null) {
@@ -71,7 +70,7 @@ class _NotificationsSheetBody extends StatefulWidget {
   final ApiService apiService;
   final ValueChanged<int>? onUnreadCountChanged;
   final ValueChanged<Future<void>> onQueueMutation;
-  final ValueChanged<String?> onSelectNotification;
+  final ValueChanged<AppNotificationModel> onSelectNotification;
 
   @override
   State<_NotificationsSheetBody> createState() =>
@@ -202,7 +201,7 @@ class _NotificationsSheetBodyState extends State<_NotificationsSheetBody> {
       widget.onQueueMutation(mutation);
     }
 
-    widget.onSelectNotification(item.entityType);
+    widget.onSelectNotification(item);
   }
 
   ({IconData icon, Color color}) _visualForType(String type) {

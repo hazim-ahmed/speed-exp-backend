@@ -52,6 +52,21 @@ export async function getProjectPnl(req: Request, res: Response): Promise<void> 
   res.json({ success: true, data: report });
 }
 
+export async function getProjectCategoryBreakdownDetail(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const q = ((req as Request & { validatedQuery?: Record<string, unknown> }).validatedQuery ??
+    req.query) as { asOfDate?: string };
+  const data = await reportService.getProjectCategoryBreakdownDetail(
+    Number(req.params.id),
+    String(req.params.categoryId),
+    q.asOfDate,
+    req.user!.companyId,
+  );
+  res.json({ success: true, data });
+}
+
 export async function downloadProjectPnlExcel(req: Request, res: Response): Promise<void> {
   const q = ((req as Request & { validatedQuery?: Record<string, unknown> }).validatedQuery ??
     req.query) as { asOfDate?: string };

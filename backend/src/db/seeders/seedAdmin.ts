@@ -1,7 +1,21 @@
 import bcrypt from 'bcryptjs';
 import { sequelize } from '../../config/database';
-import { initModels, User } from '../../models';
+import { Company, initModels, User, UserCompany } from '../../models';
 import { runMigrations } from '../migrator';
+
+async function ensureAdminCompanyMemberships(userId: number): Promise<void> {
+  const companies = await Company.findAll({ where: { is_active: true }, order: [['id', 'ASC']] });
+  for (const company of companies) {
+    await UserCompany.findOrCreate({
+      where: { user_id: userId, company_id: company.id },
+      defaults: {
+        user_id: userId,
+        company_id: company.id,
+        is_default: company.code === 'holding',
+      },
+    });
+  }
+}
 
 async function seedAdmin(): Promise<void> {
   const fullName = process.env.ADMIN_FULL_NAME || 'المدير المسؤول';
@@ -18,6 +32,7 @@ async function seedAdmin(): Promise<void> {
 
   const existing = await User.findOne({ where: { login_name: loginName } });
   if (existing) {
+    await ensureAdminCompanyMemberships(existing.id);
     console.log(`Admin user "${loginName}" already exists (id=${existing.id}).`);
     await sequelize.close();
     return;
@@ -31,6 +46,7 @@ async function seedAdmin(): Promise<void> {
     role: 'admin',
     is_active: true,
   });
+  await ensureAdminCompanyMemberships(user.id);
 
   console.log(`Created admin user "${user.login_name}" (id=${user.id}).`);
   await sequelize.close();

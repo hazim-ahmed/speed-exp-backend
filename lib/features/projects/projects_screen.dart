@@ -4,6 +4,7 @@ import '../../core/core.dart';
 import '../../models/models.dart';
 import '../../services/services.dart';
 import '../../widgets/widgets.dart';
+import '../reports/category_breakdown_dialog.dart';
 import 'project_dialogs.dart';
 
 class ProjectsScreen extends StatefulWidget {
@@ -44,7 +45,9 @@ class _ProjectsScreenState extends State<ProjectsScreen>
   List<ProjectRevenueModel> _revenues = const [];
   List<ProjectCostEntryModel> _costs = const [];
   List<ContractorAccountStatement> _projectContractors = const [];
-  int _detailTabIndex = 0; // 0: revenues, 1: costs
+  List<ProjectCategoryBreakdown> _categoryBreakdown = const [];
+  ProjectPnlReport? _projectPnl;
+  int _detailTabIndex = 0; // 0: revenues, 1: costs, 2: category breakdown
 
   @override
   void initState() {
@@ -103,6 +106,8 @@ class _ProjectsScreenState extends State<ProjectsScreen>
           _revenues = const [];
           _costs = const [];
           _projectContractors = const [];
+          _categoryBreakdown = const [];
+          _projectPnl = null;
         });
       }
     } on ApiException catch (e) {
@@ -164,6 +169,8 @@ class _ProjectsScreenState extends State<ProjectsScreen>
         _revenues = results[0] as List<ProjectRevenueModel>;
         _costs = results[1] as List<ProjectCostEntryModel>;
         _projectContractors = pnl.contractors;
+        _categoryBreakdown = pnl.categoryBreakdown;
+        _projectPnl = pnl;
         _loadingProjectDetail = false;
       });
     } on ApiException catch (e) {
@@ -584,22 +591,32 @@ class _ProjectsScreenState extends State<ProjectsScreen>
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            SegmentedButton<int>(
-              segments: [
-                ButtonSegment(
-                  value: 0,
-                  label: Text('الإيرادات المثبتة (${_revenues.length})'),
-                  icon: const Icon(Icons.trending_up_rounded, size: 18),
-                ),
-                ButtonSegment(
-                  value: 1,
-                  label: Text('التكاليف وأعمال المقاولين (${_costs.length})'),
-                  icon: const Icon(Icons.receipt_long_outlined, size: 18),
-                ),
-              ],
-              selected: {_detailTabIndex},
-              onSelectionChanged: (s) =>
-                  setState(() => _detailTabIndex = s.first),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: SegmentedButton<int>(
+                segments: [
+                  ButtonSegment(
+                    value: 0,
+                    label: Text('الإيرادات المثبتة (${_revenues.length})'),
+                    icon: const Icon(Icons.trending_up_rounded, size: 18),
+                  ),
+                  ButtonSegment(
+                    value: 1,
+                    label: Text('التكاليف وأعمال المقاولين (${_costs.length})'),
+                    icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                  ),
+                  ButtonSegment(
+                    value: 2,
+                    label: Text(
+                      'الصرف والتكلفة حسب البند (${_categoryBreakdown.length})',
+                    ),
+                    icon: const Icon(Icons.pie_chart_outline_rounded, size: 18),
+                  ),
+                ],
+                selected: {_detailTabIndex},
+                onSelectionChanged: (s) =>
+                    setState(() => _detailTabIndex = s.first),
+              ),
             ),
             if (!_isReadOnly)
               Wrap(
@@ -640,8 +657,10 @@ class _ProjectsScreenState extends State<ProjectsScreen>
           const LoadingView(message: 'جاري تحميل الإيرادات والتكاليف...')
         else if (_detailTabIndex == 0)
           _buildRevenuesTable()
+        else if (_detailTabIndex == 1)
+          _buildCostsTable()
         else
-          _buildCostsTable(),
+          _buildCategoryBreakdownTab(project),
       ],
     );
 
@@ -788,12 +807,19 @@ class _ProjectsScreenState extends State<ProjectsScreen>
             final stmt = c.contractorAccountId != null
                 ? contractorByAccountId[c.contractorAccountId!]
                 : null;
+            final catPrefix = c.expenseCategory?.name != null
+                ? '[${c.expenseCategory!.name}] '
+                : (stmt?.expenseCategoryName != null
+                    ? '[${stmt!.expenseCategoryName}] '
+                    : '');
             if (stmt != null) {
-              targetLabel = '${stmt.contractorName} — ${stmt.workDescription}';
+              targetLabel =
+                  '$catPrefix${stmt.contractorName} — ${stmt.workDescription}';
             } else if (c.contractorAccount != null) {
-              targetLabel = c.contractorAccount!.workDescription;
+              targetLabel = '$catPrefix${c.contractorAccount!.workDescription}';
             } else {
-              targetLabel = 'حساب مقاول #${c.contractorAccountId ?? '-'}';
+              targetLabel =
+                  '$catPrefixحساب مقاول #${c.contractorAccountId ?? '-'}';
             }
           } else {
             targetLabel = c.expenseCategory?.name ??
@@ -842,6 +868,66 @@ class _ProjectsScreenState extends State<ProjectsScreen>
           );
         }).toList(),
       ),
+    );
+  }
+
+  Widget _buildCategoryBreakdownTab(ProjectModel project) {
+    final pnl = _projectPnl;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (pnl != null) ...[
+          ResponsiveKpiGrid(
+            minColumnWidth: 185,
+            maxColumns: 4,
+            spacing: 10,
+            children: [
+              _ProjectCategorySummaryTile(
+                label: 'إجمالي ما صرفناه فعليًا',
+                amount: pnl.cashFlowSummary.totalPaid,
+                color: AppTheme.negativeColor,
+                icon: Icons.payments_outlined,
+                footnote:
+                    'مباشر: ${AppFormatters.formatMoney(pnl.cashFlowSummary.totalDirectExpensesPaid)} • مقاولون: ${AppFormatters.formatMoney(pnl.cashFlowSummary.totalContractorsPaid)}',
+              ),
+              _ProjectCategorySummaryTile(
+                label: 'إجمالي ما كلفنا فعليًا (المنفذ)',
+                amount: pnl.profitAndLoss.totalRecognizedCosts,
+                color: AppTheme.primaryColor,
+                icon: Icons.fact_check_outlined,
+                footnote:
+                    'مقاولون: ${AppFormatters.formatMoney(pnl.profitAndLoss.contractorWorkCost)} • مباشر: ${AppFormatters.formatMoney(pnl.profitAndLoss.directExpenseCost)}',
+              ),
+              _ProjectCategorySummaryTile(
+                label: 'شيكات صرف معلّقة',
+                amount: pnl.cashFlowSummary.totalPendingCheques,
+                color: AppTheme.warningColor,
+                icon: Icons.pending_actions_outlined,
+              ),
+              _ProjectCategorySummaryTile(
+                label: 'المستحق للمقاولين عن المنفذ',
+                amount: pnl.cashFlowSummary.totalContractorsDueForExecutedWork,
+                colorBySign: true,
+                icon: Icons.account_balance_wallet_outlined,
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+        ],
+        ProjectCategoryBreakdownView(
+          key: ValueKey('project-detail-cat-${project.id}'),
+          categories: _categoryBreakdown,
+          initialViewMode: 'cards',
+          onSelectCategory: (cat) => showProjectCategoryDetailDialog(
+            context,
+            apiService: widget.apiService,
+            projectId: project.id,
+            initialCategory: cat,
+            initialProjectCode: project.costCenterCode,
+            initialProjectName: project.name,
+          ),
+        ),
+      ],
     );
   }
 
@@ -946,6 +1032,77 @@ class _ProjectsScreenState extends State<ProjectsScreen>
                           }).toList(),
                         ),
                       ),
+      ),
+    );
+  }
+}
+
+class _ProjectCategorySummaryTile extends StatelessWidget {
+  const _ProjectCategorySummaryTile({
+    required this.label,
+    required this.amount,
+    this.color,
+    this.colorBySign = false,
+    this.icon,
+    this.footnote,
+  });
+
+  final String label;
+  final String amount;
+  final Color? color;
+  final bool colorBySign;
+  final IconData? icon;
+  final String? footnote;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceBg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppTheme.borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 16, color: color ?? AppTheme.textSecondary),
+                const SizedBox(width: 6),
+              ],
+              Expanded(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          MoneyText(
+            amount,
+            color: color,
+            colorBySign: colorBySign,
+            fontSize: 15.5,
+            fontWeight: FontWeight.w800,
+          ),
+          if (footnote != null && footnote!.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              footnote!,
+              style: const TextStyle(
+                fontSize: 10.5,
+                color: AppTheme.textSecondary,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

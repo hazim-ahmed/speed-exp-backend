@@ -12,6 +12,7 @@ export class AuditEvent extends Model<
   InferCreationAttributes<AuditEvent>
 > {
   declare id: CreationOptional<number>;
+  declare company_id: CreationOptional<number | null>;
   declare entity_type: string;
   declare entity_id: number;
   declare action: string;
@@ -25,6 +26,7 @@ export function initAuditEventModel(sequelize: Sequelize): typeof AuditEvent {
   AuditEvent.init(
     {
       id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
+      company_id: { type: DataTypes.INTEGER, allowNull: true },
       entity_type: { type: DataTypes.STRING(50), allowNull: false },
       entity_id: { type: DataTypes.INTEGER, allowNull: false },
       action: { type: DataTypes.STRING(50), allowNull: false },

@@ -7,6 +7,7 @@ export async function createExtract(req: Request, res: Response): Promise<void> 
     req.user!.id,
     req.body,
     req.user!.role,
+    req.user!.companyId,
   );
   res.status(201).json({ success: true, data: extract });
 }
@@ -34,7 +35,7 @@ export async function getExtract(req: Request, res: Response): Promise<void> {
 export async function cancelExtract(req: Request, res: Response): Promise<void> {
   const extract = await extractService.cancelExtract(
     Number(req.params.id),
-    { id: req.user!.id, role: req.user!.role },
+    { id: req.user!.id, role: req.user!.role, companyId: req.user!.companyId },
     req.body?.reason,
   );
   res.json({ success: true, data: extract });
@@ -43,7 +44,7 @@ export async function cancelExtract(req: Request, res: Response): Promise<void> 
 export async function rejectExtract(req: Request, res: Response): Promise<void> {
   const extract = await extractService.rejectExtract(
     Number(req.params.id),
-    { id: req.user!.id, role: req.user!.role },
+    { id: req.user!.id, role: req.user!.role, companyId: req.user!.companyId },
     req.body.reason,
   );
   res.json({ success: true, data: extract });
@@ -52,7 +53,7 @@ export async function rejectExtract(req: Request, res: Response): Promise<void> 
 export async function printExtractPdf(req: Request, res: Response): Promise<void> {
   const { pdfBuffer, extractNo } = await pdfService.renderExtractPdf(
     Number(req.params.id),
-    { id: req.user!.id, role: req.user!.role },
+    { id: req.user!.id, role: req.user!.role, companyId: req.user!.companyId },
   );
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `inline; filename="extract-${extractNo}.pdf"`);
@@ -62,7 +63,7 @@ export async function printExtractPdf(req: Request, res: Response): Promise<void
 export async function printExtractHtml(req: Request, res: Response): Promise<void> {
   const { html } = await pdfService.renderExtractHtml(
     Number(req.params.id),
-    { id: req.user!.id, role: req.user!.role },
+    { id: req.user!.id, role: req.user!.role, companyId: req.user!.companyId },
   );
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.send(html);

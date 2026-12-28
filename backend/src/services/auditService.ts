@@ -42,30 +42,40 @@ export async function listAuditEvents(filters: {
   q?: string;
   page?: number;
   limit?: number;
+  companyId?: number;
 }) {
   const page = filters.page && filters.page > 0 ? filters.page : 1;
   const limit = filters.limit && filters.limit > 0 ? Math.min(filters.limit, 100) : 30;
   const offset = (page - 1) * limit;
 
-  const where: Record<string | symbol, unknown> = {};
+  const andClauses: Array<Record<string | symbol, unknown>> = [];
+  if (filters.companyId) {
+    andClauses.push({
+      [Op.or]: [{ company_id: filters.companyId }, { company_id: null }],
+    });
+  }
   if (filters.entityType?.trim()) {
-    where.entity_type = filters.entityType.trim();
+    andClauses.push({ entity_type: filters.entityType.trim() });
   }
   if (filters.action?.trim()) {
-    where.action = filters.action.trim();
+    andClauses.push({ action: filters.action.trim() });
   }
   if (filters.actorUserId) {
-    where.actor_user_id = filters.actorUserId;
+    andClauses.push({ actor_user_id: filters.actorUserId });
   }
   const search = filters.q?.trim();
   if (search) {
     const pattern = `%${search}%`;
-    where[Op.or] = [
-      { entity_type: { [Op.iLike]: pattern } },
-      { action: { [Op.iLike]: pattern } },
-      { reason: { [Op.iLike]: pattern } },
-    ];
+    andClauses.push({
+      [Op.or]: [
+        { entity_type: { [Op.iLike]: pattern } },
+        { action: { [Op.iLike]: pattern } },
+        { reason: { [Op.iLike]: pattern } },
+      ],
+    });
   }
+  const where: Record<string | symbol, unknown> =
+    andClauses.length > 0 ? { [Op.and]: andClauses } : {};
 
   const { rows, count } = await AuditEvent.findAndCountAll({
     where,

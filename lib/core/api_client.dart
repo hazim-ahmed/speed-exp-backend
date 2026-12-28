@@ -1,10 +1,12 @@
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api_exception.dart';
+import '../models/company_models.dart';
 import 'config.dart';
 
 class DownloadedFile {
@@ -25,9 +27,14 @@ class ApiClient {
     http.Client? httpClient,
     this.onUnauthorized,
     String? initialToken,
-  })  : baseUrl = (baseUrl ?? AppConfig.apiBaseUrl).replaceAll(RegExp(r'/+$'), ''),
-        _client = httpClient ?? http.Client(),
-        _token = (initialToken != null && initialToken.isNotEmpty) ? initialToken : null;
+  }) : baseUrl = (baseUrl ?? AppConfig.apiBaseUrl).replaceAll(
+         RegExp(r'/+$'),
+         '',
+       ),
+       _client = httpClient ?? http.Client(),
+       _token = (initialToken != null && initialToken.isNotEmpty)
+           ? initialToken
+           : null;
 
   final String baseUrl;
   final http.Client _client;
@@ -37,13 +44,20 @@ class ApiClient {
 
   String? _token;
   int? _companyId;
+  int? _companyUserId;
+  CompanySummary? currentCompany;
+  String? get companyName => currentCompany?.displayLegalName;
+  String? get companyCode => currentCompany?.code;
   final _revision = ValueNotifier<int>(0);
   ValueListenable<int> get sessionChanges => _revision;
   int get _session => _revision.value;
 
   void _checkSession(int session) {
     if (session != _session) {
-      throw const ApiException(code: 'SESSION_CHANGED', message: 'تغيرت جلسة المستخدم');
+      throw const ApiException(
+        code: 'SESSION_CHANGED',
+        message: 'تغيرت جلسة المستخدم',
+      );
     }
   }
 
@@ -55,23 +69,75 @@ class ApiClient {
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getString(AppConfig.tokenStorageKey);
     _token = (saved != null && saved.isNotEmpty) ? saved : null;
-    _companyId = prefs.getInt('speed_exp_company_id');
+    clearCompanyMemory();
     _revision.value++;
     return _token;
   }
 
-  Future<void> setCompanyId(int? companyId) async {
-    _companyId = companyId;
-    final prefs = await SharedPreferences.getInstance();
-    if (companyId == null) {
-      await prefs.remove('speed_exp_company_id');
-    } else {
-      await prefs.setInt('speed_exp_company_id', companyId);
+  void clearCompanyMemory() {
+    _companyUserId = null;
+    currentCompany = null;
+    if (_companyId != null) {
+      _companyId = null;
+      _revision.value++;
     }
-    _revision.value++;
+  }
+
+  Future<void> loadCompanyForUser(int userId) async {
+    clearCompanyMemory();
+    _companyUserId = userId;
+    final session = _session;
+    final prefs = await SharedPreferences.getInstance();
+    if (session != _session || _companyUserId != userId) return;
+    _companyId = prefs.getInt('speed_exp_company_id_$userId');
+    if (_companyId != null) {
+      final name = prefs.getString(
+        'speed_exp_company_name_${userId}_$_companyId',
+      );
+      if (name != null) {
+        currentCompany = CompanySummary(
+          id: _companyId!,
+          name: name,
+          code:
+              prefs.getString('speed_exp_company_code_${userId}_$_companyId') ??
+              '',
+        );
+      }
+      _revision.value++;
+    }
+  }
+
+  Future<void> setCompanyId(int? id, {int? userId}) async {
+    final owner = userId ?? _companyUserId;
+    if (currentCompany?.id != id) currentCompany = null;
+    if (_companyId != id || owner != _companyUserId) {
+      _companyId = id;
+      _companyUserId = owner;
+      _revision.value++;
+    }
+    if (owner == null) return;
+    final company = currentCompany;
+    final prefs = await SharedPreferences.getInstance();
+    final key = 'speed_exp_company_id_$owner';
+    if (id == null) {
+      await prefs.remove(key);
+    } else {
+      await prefs.setInt(key, id);
+      if (company != null) {
+        await prefs.setString(
+          'speed_exp_company_name_${owner}_$id',
+          company.displayLegalName,
+        );
+        await prefs.setString(
+          'speed_exp_company_code_${owner}_$id',
+          company.code,
+        );
+      }
+    }
   }
 
   Future<void> setToken(String? token) async {
+    if (token == null || token != _token) clearCompanyMemory();
     _token = (token != null && token.isNotEmpty) ? token : null;
     _revision.value++;
     final prefs = await SharedPreferences.getInstance();
@@ -101,9 +167,7 @@ class ApiClient {
   }
 
   Map<String, String> _headers({bool includeJsonContentType = true}) {
-    final headers = <String, String>{
-      'Accept': 'application/json',
-    };
+    final headers = <String, String>{'Accept': 'application/json'};
     if (includeJsonContentType) {
       headers['Content-Type'] = 'application/json; charset=utf-8';
     }
@@ -123,10 +187,18 @@ class ApiClient {
       final session = _session;
       final response = await _client.get(
         _buildUri(path, queryParameters),
-        headers: _headers(includeJsonContentType: false),
+        headers: _headers(includeJsonContentType: false)
+          ..removeWhere(
+            (key, _) =>
+                (path == '/companies' || path == '/auth/me') &&
+                key == 'X-Company-Id',
+          ),
       );
       _checkSession(session);
-      return await _handleJsonResponse(response, handleUnauthorized: handleUnauthorized);
+      return await _handleJsonResponse(
+        response,
+        handleUnauthorized: handleUnauthorized,
+      );
     } on ApiException {
       rethrow;
     } catch (_) {
@@ -143,6 +215,10 @@ class ApiClient {
   }) async {
     try {
       final headers = _headers();
+      if (path == '/auth/login') {
+        headers.remove('Authorization');
+        headers.remove('X-Company-Id');
+      }
       if (extraHeaders != null && extraHeaders.isNotEmpty) {
         headers.addAll(extraHeaders);
       }
@@ -153,7 +229,10 @@ class ApiClient {
         body: body != null ? jsonEncode(body) : null,
       );
       _checkSession(session);
-      return await _handleJsonResponse(response, handleUnauthorized: handleUnauthorized);
+      return await _handleJsonResponse(
+        response,
+        handleUnauthorized: handleUnauthorized,
+      );
     } on ApiException {
       rethrow;
     } catch (_) {
@@ -174,7 +253,10 @@ class ApiClient {
         body: body != null ? jsonEncode(body) : null,
       );
       _checkSession(session);
-      return await _handleJsonResponse(response, handleUnauthorized: handleUnauthorized);
+      return await _handleJsonResponse(
+        response,
+        handleUnauthorized: handleUnauthorized,
+      );
     } on ApiException {
       rethrow;
     } catch (_) {
@@ -195,7 +277,10 @@ class ApiClient {
         body: body != null ? jsonEncode(body) : null,
       );
       _checkSession(session);
-      return await _handleJsonResponse(response, handleUnauthorized: handleUnauthorized);
+      return await _handleJsonResponse(
+        response,
+        handleUnauthorized: handleUnauthorized,
+      );
     } on ApiException {
       rethrow;
     } catch (_) {
@@ -216,7 +301,9 @@ class ApiClient {
       if (_token != null && _token!.isNotEmpty) {
         request.headers['Authorization'] = 'Bearer $_token';
       }
-      if (_companyId != null) request.headers['X-Company-Id'] = _companyId.toString();
+      if (_companyId != null) {
+        request.headers['X-Company-Id'] = _companyId.toString();
+      }
       request.headers['Accept'] = 'application/json';
       request.fields.addAll(fields);
       request.files.add(
@@ -330,13 +417,17 @@ class ApiClient {
 
   String? _extractFilename(String? contentDisposition) {
     if (contentDisposition == null || contentDisposition.isEmpty) return null;
-    final utf8Match = RegExp(r"filename\*=UTF-8''([^;]+)", caseSensitive: false)
-        .firstMatch(contentDisposition);
+    final utf8Match = RegExp(
+      r"filename\*=UTF-8''([^;]+)",
+      caseSensitive: false,
+    ).firstMatch(contentDisposition);
     if (utf8Match != null) {
       return Uri.decodeComponent(utf8Match.group(1)!.trim());
     }
-    final basicMatch = RegExp(r'filename="?([^";]+)"?', caseSensitive: false)
-        .firstMatch(contentDisposition);
+    final basicMatch = RegExp(
+      r'filename="?([^";]+)"?',
+      caseSensitive: false,
+    ).firstMatch(contentDisposition);
     return basicMatch?.group(1)?.trim();
   }
 

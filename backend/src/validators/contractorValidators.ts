@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { dateOnlySchema, nonNegativeMoneySchema, positiveMoneySchema } from './common';
 
+const EXPENSE_CATEGORY_REQUIRED = 'يجب تحديد بند المصروف لحساب المقاول في المشروع';
+
 export const createContractorSchema = z.object({
   name: z.string().trim().min(1, 'اسم المقاول مطلوب').max(200),
   phone: z.string().trim().max(50).optional().nullable(),
@@ -18,7 +20,13 @@ export const createContractorAccountSchema = z
   .object({
     contractorId: z.number().int().positive('معرف المقاول مطلوب'),
     projectId: z.number().int().positive('معرف المشروع مطلوب'),
-    expenseCategoryId: z.number().int().positive().optional().nullable(),
+    expenseCategoryId: z
+      .number({
+        required_error: EXPENSE_CATEGORY_REQUIRED,
+        invalid_type_error: EXPENSE_CATEGORY_REQUIRED,
+      })
+      .int(EXPENSE_CATEGORY_REQUIRED)
+      .positive(EXPENSE_CATEGORY_REQUIRED),
     agreementMode: z.enum(['fixed', 'open']).optional().default('fixed'),
     originalAgreedAmount: nonNegativeMoneySchema.optional(),
     openingPaidAmount: nonNegativeMoneySchema.optional(),

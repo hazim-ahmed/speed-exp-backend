@@ -24,12 +24,12 @@ export async function updateProject(req: Request, res: Response): Promise<void> 
 }
 
 export async function createExpenseCategory(req: Request, res: Response): Promise<void> {
-  const cat = await projectService.createExpenseCategory(req.body.name, req.user!.companyId);
+  const cat = await projectService.createExpenseCategory(req.body.name);
   res.status(201).json({ success: true, data: cat });
 }
 
-export async function listExpenseCategories(req: Request, res: Response): Promise<void> {
-  const cats = await projectService.listExpenseCategories(req.user!.companyId);
+export async function listExpenseCategories(_req: Request, res: Response): Promise<void> {
+  const cats = await projectService.listExpenseCategories();
   res.json({ success: true, data: cats });
 }
 

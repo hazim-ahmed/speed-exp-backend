@@ -600,25 +600,76 @@ class _ProjectCostEntryDialogState extends State<_ProjectCostEntryDialog> {
   final _refController = TextEditingController();
   final _descController = TextEditingController();
 
+  late List<ExpenseCategoryModel> _categories;
   late String _costType;
   int? _selectedCategoryId;
+  int? _contractorCategoryId;
   int? _selectedContractorAccountId;
   String _effectiveDate = AppFormatters.todayIso();
   bool _submitting = false;
   String? _error;
 
   List<ExpenseCategoryModel> get _activeCategories =>
-      widget.expenseCategories.where((c) => c.isActive).toList();
+      _categories.where((c) => c.isActive).toList();
+
+  ContractorAccountStatement? get _selectedContractor {
+    if (_selectedContractorAccountId == null) return null;
+    for (final c in widget.projectContractors) {
+      if (c.accountId == _selectedContractorAccountId) return c;
+    }
+    return null;
+  }
 
   @override
   void initState() {
     super.initState();
+    _categories = List<ExpenseCategoryModel>.from(widget.expenseCategories);
     _costType = widget.initialCostType;
-    if (_activeCategories.isNotEmpty) {
-      _selectedCategoryId = _activeCategories.first.id;
+    final active = _activeCategories;
+    if (active.length == 1) {
+      _selectedCategoryId = active.first.id;
     }
     if (widget.projectContractors.isNotEmpty) {
-      _selectedContractorAccountId = widget.projectContractors.first.accountId;
+      final firstContractor = widget.projectContractors.first;
+      _selectedContractorAccountId = firstContractor.accountId;
+      _contractorCategoryId = firstContractor.expenseCategoryId;
+    }
+    if (_categories.isEmpty) {
+      _reloadCategories();
+    }
+  }
+
+  Future<void> _reloadCategories() async {
+    try {
+      final fetched = await widget.apiService.listExpenseCategories();
+      if (!mounted) return;
+      setState(() {
+        _categories = fetched;
+        if (_selectedCategoryId == null) {
+          final active = _activeCategories;
+          if (active.length == 1) {
+            _selectedCategoryId = active.first.id;
+          }
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _onQuickAddCategory() async {
+    final created = await showExpenseCategoryDialog(
+      context,
+      apiService: widget.apiService,
+    );
+    if (created != null && mounted) {
+      setState(() {
+        _categories = [..._categories, created];
+        if (_costType == 'direct_expense') {
+          _selectedCategoryId = created.id;
+        } else {
+          _contractorCategoryId = created.id;
+        }
+        _error = null;
+      });
     }
   }
 
@@ -632,14 +683,24 @@ class _ProjectCostEntryDialogState extends State<_ProjectCostEntryDialog> {
 
   Future<void> _submit() async {
     if (_submitting || !(_formKey.currentState?.validate() ?? false)) return;
-    if (_costType == 'direct_expense' && _selectedCategoryId == null) {
-      setState(() => _error = 'يرجى اختيار بند المصروف');
-      return;
-    }
+
     if (_costType == 'contractor_work' && _selectedContractorAccountId == null) {
       setState(() => _error = 'لا يوجد حساب مقاول مفتوح على هذا المشروع');
       return;
     }
+
+    final int? resolvedCategoryId = _costType == 'direct_expense'
+        ? _selectedCategoryId
+        : (_contractorCategoryId ?? _selectedContractor?.expenseCategoryId);
+
+    if (resolvedCategoryId == null) {
+      setState(
+        () => _error =
+            'يرجى اختيار بند المصروف المرتبط بالتكلفة (اختيار البند إلزامي)',
+      );
+      return;
+    }
+
     setState(() {
       _submitting = true;
       _error = null;
@@ -648,8 +709,7 @@ class _ProjectCostEntryDialogState extends State<_ProjectCostEntryDialog> {
       final created = await widget.apiService.createProjectCostEntry(
         widget.projectId,
         costType: _costType,
-        expenseCategoryId:
-            _costType == 'direct_expense' ? _selectedCategoryId : null,
+        expenseCategoryId: resolvedCategoryId,
         contractorAccountId:
             _costType == 'contractor_work' ? _selectedContractorAccountId : null,
         amount: _amountController.text.trim(),
@@ -678,9 +738,57 @@ class _ProjectCostEntryDialogState extends State<_ProjectCostEntryDialog> {
     }
   }
 
+  List<DropdownMenuItem<int>> _buildCategoryDropdownItems({
+    int? ensureIncludedId,
+    String? fallbackName,
+  }) {
+    final items = <DropdownMenuItem<int>>[];
+    final includedIds = <int>{};
+    for (final c in _activeCategories) {
+      includedIds.add(c.id);
+      items.add(
+        DropdownMenuItem<int>(
+          value: c.id,
+          child: Text(c.name, overflow: TextOverflow.ellipsis),
+        ),
+      );
+    }
+    if (ensureIncludedId != null && !includedIds.contains(ensureIncludedId)) {
+      ExpenseCategoryModel? existing;
+      for (final c in _categories) {
+        if (c.id == ensureIncludedId) {
+          existing = c;
+          break;
+        }
+      }
+      final label = existing?.name ??
+          (fallbackName != null && fallbackName.trim().isNotEmpty
+              ? fallbackName.trim()
+              : 'بند #$ensureIncludedId');
+      items.insert(
+        0,
+        DropdownMenuItem<int>(
+          value: ensureIncludedId,
+          child: Text(label, overflow: TextOverflow.ellipsis),
+        ),
+      );
+    }
+    return items;
+  }
+
   @override
   Widget build(BuildContext context) {
     final activeCats = _activeCategories;
+    final selectedContractor = _selectedContractor;
+    final derivedFromContractor =
+        selectedContractor?.expenseCategoryId != null &&
+            _contractorCategoryId == selectedContractor?.expenseCategoryId;
+
+    final contractorCatItems = _buildCategoryDropdownItems(
+      ensureIncludedId: _contractorCategoryId,
+      fallbackName: selectedContractor?.expenseCategoryName,
+    );
+
     return AlertDialog(
       title: const Text('إثبات تكلفة مشروع / عمل مقاول منفذ'),
       content: SizedBox(
@@ -740,28 +848,57 @@ class _ProjectCostEntryDialogState extends State<_ProjectCostEntryDialog> {
                 const SizedBox(height: 14),
                 if (_costType == 'direct_expense') ...[
                   if (activeCats.isEmpty)
-                    const ErrorBanner(
-                      message:
-                          'لا توجد بنود مصروف نشطة. يرجى إضافة بند مصروف من تبويب بنود المصروف أولًا.',
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const ErrorBanner(
+                          message:
+                              'لا توجد بنود مصروف نشطة حاليًا. أضف بند مصروف لتصنيف هذه التكلفة.',
+                        ),
+                        const SizedBox(height: 8),
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: OutlinedButton.icon(
+                            onPressed: _submitting ? null : _onQuickAddCategory,
+                            icon: const Icon(Icons.add, size: 18),
+                            label: const Text('إضافة بند مصروف جديد'),
+                          ),
+                        ),
+                      ],
                     )
                   else
-                    DropdownButtonFormField<int>(
-                      initialValue: _selectedCategoryId,
-                      decoration: const InputDecoration(
-                        labelText: 'بند المصروف *',
-                      ),
-                      items: activeCats
-                          .map(
-                            (c) => DropdownMenuItem<int>(
-                              value: c.id,
-                              child: Text(c.name),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<int>(
+                            key: ValueKey('direct-cat-$_selectedCategoryId'),
+                            initialValue: _selectedCategoryId,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'بند المصروف *',
+                              hintText: 'اختر بند المصروف (إلزامي)...',
                             ),
-                          )
-                          .toList(),
-                      onChanged: _submitting
-                          ? null
-                          : (v) => setState(() => _selectedCategoryId = v),
-                      validator: (v) => v == null ? 'يرجى اختيار بند المصروف' : null,
+                            items: _buildCategoryDropdownItems(
+                              ensureIncludedId: _selectedCategoryId,
+                            ),
+                            onChanged: _submitting
+                                ? null
+                                : (v) => setState(() {
+                                      _selectedCategoryId = v;
+                                      _error = null;
+                                    }),
+                            validator: (v) =>
+                                v == null ? 'يرجى اختيار بند المصروف' : null,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton.outlined(
+                          tooltip: 'إضافة بند مصروف جديد',
+                          onPressed: _submitting ? null : _onQuickAddCategory,
+                          icon: const Icon(Icons.add),
+                        ),
+                      ],
                     ),
                 ] else ...[
                   if (widget.projectContractors.isEmpty)
@@ -769,7 +906,7 @@ class _ProjectCostEntryDialogState extends State<_ProjectCostEntryDialog> {
                       message:
                           'لا يوجد مقاولون لديهم حساب اتفاق مفتوح على هذا المشروع. افتح حساب مقاول للمشروع من شاشة المقاولين أولًا.',
                     )
-                  else
+                  else ...[
                     DropdownButtonFormField<int>(
                       initialValue: _selectedContractorAccountId,
                       isExpanded: true,
@@ -789,11 +926,91 @@ class _ProjectCostEntryDialogState extends State<_ProjectCostEntryDialog> {
                           .toList(),
                       onChanged: _submitting
                           ? null
-                          : (v) =>
-                              setState(() => _selectedContractorAccountId = v),
+                          : (v) {
+                              ContractorAccountStatement? nextStmt;
+                              for (final c in widget.projectContractors) {
+                                if (c.accountId == v) {
+                                  nextStmt = c;
+                                  break;
+                                }
+                              }
+                              setState(() {
+                                _selectedContractorAccountId = v;
+                                _contractorCategoryId =
+                                    nextStmt?.expenseCategoryId;
+                                _error = null;
+                              });
+                            },
                       validator: (v) =>
                           v == null ? 'يرجى اختيار حساب المقاول' : null,
                     ),
+                    const SizedBox(height: 12),
+                    if (contractorCatItems.isEmpty)
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const ErrorBanner(
+                            message:
+                                'حساب المقاول غير مرتبط ببند مصروف ولا توجد بنود نشطة. يرجى إضافة بند مصروف أولًا.',
+                          ),
+                          const SizedBox(height: 8),
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: OutlinedButton.icon(
+                              onPressed:
+                                  _submitting ? null : _onQuickAddCategory,
+                              icon: const Icon(Icons.add, size: 18),
+                              label: const Text('إضافة بند مصروف جديد'),
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<int>(
+                              key: ValueKey(
+                                'contractor-cat-$_selectedContractorAccountId-$_contractorCategoryId',
+                              ),
+                              initialValue: _contractorCategoryId,
+                              isExpanded: true,
+                              decoration: InputDecoration(
+                                labelText: 'بند المصروف للعمل المنفذ *',
+                                hintText: 'اختر بند المصروف (إلزامي)...',
+                                helperText: derivedFromContractor
+                                    ? 'مُشتق تلقائيًا من بند عقد المقاول (${selectedContractor?.expenseCategoryName ?? "بند محدد"})'
+                                    : (selectedContractor != null &&
+                                            selectedContractor
+                                                    .expenseCategoryId ==
+                                                null
+                                        ? 'حساب المقاول غير مرتبط ببند افتراضي — يجب اختيار البند'
+                                        : null),
+                                helperMaxLines: 2,
+                              ),
+                              items: contractorCatItems,
+                              onChanged: _submitting
+                                  ? null
+                                  : (v) => setState(() {
+                                        _contractorCategoryId = v;
+                                        _error = null;
+                                      }),
+                              validator: (v) => v == null
+                                  ? 'يرجى اختيار بند المصروف المرتبط بعمل المقاول'
+                                  : null,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton.outlined(
+                            tooltip: 'إضافة بند مصروف جديد',
+                            onPressed:
+                                _submitting ? null : _onQuickAddCategory,
+                            icon: const Icon(Icons.add),
+                          ),
+                        ],
+                      ),
+                  ],
                 ],
                 const SizedBox(height: 12),
                 Builder(

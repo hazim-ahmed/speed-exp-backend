@@ -198,6 +198,8 @@ export function initModels(sequelize: Sequelize) {
     foreignKey: 'expense_category_id',
     as: 'expenseCategory',
   });
+  ProjectCostEntry.belongsTo(ContractorExtract, { foreignKey: 'extract_id', as: 'extract' });
+  ContractorExtract.hasOne(ProjectCostEntry, { foreignKey: 'extract_id', as: 'costEntry' });
   ProjectCostEntry.belongsTo(User, { foreignKey: 'created_by', as: 'creator' });
   ProjectCostEntry.belongsTo(ProjectCostEntry, {
     foreignKey: 'related_entry_id',

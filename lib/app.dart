@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'core/api_client.dart';
+import 'core/api_exception.dart';
 import 'core/auth_controller.dart';
 import 'core/config.dart';
 import 'core/theme.dart';
@@ -27,6 +28,8 @@ import 'features/settings/settings_screen.dart';
 import 'features/vouchers/vouchers_screen.dart';
 import 'models/auth_models.dart';
 import 'models/company_models.dart';
+import 'models/notification_models.dart';
+import 'services/local_pdf_service.dart';
 import 'services/api_service.dart';
 import 'services/notification_api.dart';
 import 'services/push_notification_service.dart';
@@ -34,11 +37,7 @@ import 'widgets/app_shell.dart';
 import 'widgets/loading_view.dart';
 
 class SpeedExpApp extends StatefulWidget {
-  const SpeedExpApp({
-    super.key,
-    this.apiClient,
-    this.initialSession,
-  });
+  const SpeedExpApp({super.key, this.apiClient, this.initialSession});
 
   final ApiClient? apiClient;
   final SavedSession? initialSession;
@@ -58,7 +57,12 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
   final ValueNotifier<int> _unreadNotificationsCount = ValueNotifier<int>(0);
   Timer? _notificationsPollTimer;
   int? _lastNotifsUserId;
-  bool _isRefreshingNotifications = false;
+  String? _lastToken;
+  int? _refreshingRevision;
+  final _companyRevision = ValueNotifier<int>(0);
+  bool _companiesReady = false;
+  int _companyLoad = 0;
+  AppNotificationModel? _pendingTap;
   List<CompanySummary> _companies = const [];
 
   bool get _canFetchNotifications =>
@@ -68,9 +72,20 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
   void initState() {
     super.initState();
     _ownsApiClient = widget.apiClient == null;
-    _apiClient = widget.apiClient ??
+    _apiClient =
+        widget.apiClient ??
         ApiClient(initialToken: widget.initialSession?.token);
     _apiService = ApiService(client: _apiClient);
+    LocalPdfService.client = _apiClient;
+    _apiService.onCompanyUpdated = (updated) {
+      if (!mounted) return;
+      setState(
+        () => _companies = [
+          for (final c in _companies) c.id == updated.id ? updated : c,
+        ],
+      );
+      _companyRevision.value++;
+    };
     _authController = AuthController(
       apiService: _apiService,
       initialUser: widget.initialSession?.user,
@@ -281,14 +296,44 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
             );
             final selectedIndex = idx >= 0 ? idx : 0;
 
-            return ValueListenableBuilder<int>(
-              valueListenable: _unreadNotificationsCount,
-              builder: (shellContext, unreadCount, _) {
+            return ListenableBuilder(
+              listenable: Listenable.merge([
+                _authController,
+                _unreadNotificationsCount,
+                _companyRevision,
+              ]),
+              builder: (shellContext, _) {
+                final user = _authController.currentUser;
+                if (!_companiesReady || user == null || user.id != _lastNotifsUserId) {
+                  return const Scaffold(
+                    body: LoadingView(message: 'جاري تحميل الشركات...'),
+                  );
+                }
+                if (_apiClient.companyId == null) {
+                  return Scaffold(
+                    body: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text('تعذر تحديد شركة متاحة لهذا الحساب.'),
+                          TextButton(
+                            onPressed: _loadCompanies,
+                            child: const Text('إعادة المحاولة'),
+                          ),
+                          TextButton(
+                            onPressed: () => _authController.logout(),
+                            child: const Text('تسجيل الخروج'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }
                 return AppShell(
                   key: ValueKey('${user.id}:${_apiClient.companyId}'),
                   destinations: _destinations,
                   selectedIndex: selectedIndex,
-                  unreadNotificationsCount: unreadCount,
+                  unreadNotificationsCount: _unreadNotificationsCount.value,
                   onOpenNotifications: () {
                     unawaited(_openNotifications(shellContext));
                   },
@@ -299,10 +344,7 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
                   currentUser: user,
                   companies: _companies,
                   selectedCompanyId: _apiClient.companyId,
-                  onCompanyChanged: (company) async {
-                    await _apiClient.setCompanyId(company.id);
-                    if (mounted) setState(() {});
-                  },
+                  onCompanyChanged: _switchCompany,
                   onLogout: () async {
                     await PushNotificationService.instance
                         .unregisterFromBackend(_apiService);
@@ -325,7 +367,7 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
 
     PushNotificationService.instance.bindCallbacks(
       onForegroundNotification: () => unawaited(_refreshUnreadNotifications()),
-      onTapNotification: _navigateFromNotificationEntity,
+      onTapNotification: _openNotification,
     );
 
     _authController.addListener(_handleAuthChanged);
@@ -333,37 +375,67 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
     _handleAuthChanged();
   }
 
-  void _navigateFromNotificationEntity(String? entityType) {
-    final targetPath = switch (entityType) {
-      'voucher' => '/vouchers',
-      'extract' => '/extracts',
-      'disbursement_order' => '/disbursement-orders',
-      'custody' => '/custody',
-      'cheque' => '/cheques',
-      'contractor_account' => '/contractors',
-      'project' => '/projects',
-      _ => null,
-    };
-    if (targetPath != null) {
-      _router.go(targetPath);
+  Future<void> _openNotification(AppNotificationModel notification) async {
+    if (!mounted) return;
+    if (!_companiesReady) {
+      _pendingTap = notification;
+      return;
     }
-    unawaited(_refreshUnreadNotifications());
+    if (!_canFetchNotifications || _apiClient.companyId == null) return;
+    final companyId = notification.companyId;
+    if (companyId != null && companyId != _apiClient.companyId) {
+      final ctx = _router.routerDelegate.navigatorKey.currentContext;
+      if (ctx == null) return;
+      final target = _companies.where((c) => c.id == companyId).firstOrNull;
+      final session = _apiClient.sessionChanges.value;
+      final confirmed = await showDialog<bool>(
+        context: ctx,
+        builder: (context) => AlertDialog(
+          content: Text(
+            target == null ? 'الشركة الخاصة بهذا الإشعار غير متاحة لحسابك.' : 'هذا الإشعار يخص شركة أخرى. هل تريد التبديل إليها وفتح القسم المعني؟',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('إغلاق'),
+            ),
+            if (target != null)
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text('التبديل إلى ${target.name}'),
+              ),
+          ],
+        ),
+      );
+      if (!mounted ||
+          target == null ||
+          confirmed != true ||
+          session != _apiClient.sessionChanges.value) {
+        return;
+      }
+      _router.routerDelegate.navigatorKey.currentState?.popUntil(
+        (route) => route.isFirst,
+      );
+      await _switchCompany(target);
+      if (!mounted || _apiClient.companyId != companyId) return;
+    }
+    _navigateToNotificationEntity(notification.entityType);
   }
 
   void _handleAuthChanged() {
     if (!_canFetchNotifications) {
+      _companyLoad++;
+      _companiesReady = false;
+      if (_lastNotifsUserId != null) _pendingTap = null;
       if (_companies.isNotEmpty) setState(() => _companies = const []);
       _notificationsPollTimer?.cancel();
       _notificationsPollTimer = null;
       _lastNotifsUserId = null;
+      _lastToken = null;
       if (_unreadNotificationsCount.value != 0) {
         _unreadNotificationsCount.value = 0;
       }
       return;
-    }
-
-    if (_companies.isEmpty) {
-      unawaited(_loadCompanies());
     }
 
     _notificationsPollTimer ??= Timer.periodic(
@@ -372,61 +444,131 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
     );
 
     final currentUserId = _authController.currentUser?.id;
-    if (currentUserId != null && _lastNotifsUserId != currentUserId) {
+    if (currentUserId != null &&
+        (_lastNotifsUserId != currentUserId ||
+            _lastToken != _apiClient.token)) {
+      _lastToken = _apiClient.token;
       _lastNotifsUserId = currentUserId;
+      _companies = const [];
+      _companiesReady = false;
       _unreadNotificationsCount.value = 0;
-      unawaited(_refreshUnreadNotifications());
-      unawaited(
-        PushNotificationService.instance.syncTokenWithBackend(_apiService),
-      );
+      unawaited(_loadCompanies());
     }
   }
 
   Future<void> _loadCompanies() async {
+    final userId = _authController.currentUser?.id;
+    if (userId == null) return;
+    if (_companiesReady) {
+      _companiesReady = false;
+      _companyRevision.value++;
+    }
+    final request = ++_companyLoad;
+    bool valid() =>
+        mounted &&
+        request == _companyLoad &&
+        _canFetchNotifications &&
+        _authController.currentUser?.id == userId;
     try {
-      final companies = await _apiService.listCompanies();
-      if (!mounted || !_canFetchNotifications) return;
-      if (_apiClient.companyId == null && companies.isNotEmpty) {
-        final preferred = companies.firstWhere(
-          (company) => company.isDefault,
-          orElse: () => companies.first,
-        );
-        await _apiClient.setCompanyId(preferred.id);
+      await _apiClient.loadCompanyForUser(userId);
+      if (!valid()) return;
+      final companies = await _apiService.listCompanies().timeout(
+        const Duration(seconds: 8),
+      );
+      if (!valid()) return;
+      _companies = companies;
+      final selected =
+          companies.where((c) => c.id == _apiClient.companyId).firstOrNull ??
+          companies.where((c) => c.isDefault).firstOrNull ??
+          companies.firstOrNull;
+      _apiClient.currentCompany = selected;
+      await _apiClient.setCompanyId(selected?.id, userId: userId);
+    } catch (error) {
+      // Offline access is restricted to the user's last saved company.
+      if (valid() && error is ApiException && error.statusCode == 403) {
+        _apiClient.clearCompanyMemory();
+        _companies = const [];
       }
-      if (mounted) setState(() => _companies = companies);
-    } catch (_) {
-      // Company selection is non-blocking for existing sessions.
+      if (valid() && _apiClient.currentCompany != null && _companies.isEmpty) {
+        _companies = [_apiClient.currentCompany!];
+      }
+    }
+    if (!valid()) return;
+    setState(() => _companiesReady = true);
+    _companyRevision.value++;
+    if (_apiClient.companyId == null) return;
+    unawaited(_refreshUnreadNotifications());
+    unawaited(
+      PushNotificationService.instance.syncTokenWithBackend(_apiService),
+    );
+    final pending = _pendingTap;
+    _pendingTap = null;
+    if (pending != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (valid()) unawaited(_openNotification(pending));
+      });
     }
   }
 
-  Future<void> _refreshUnreadNotifications() async {
-    if (!mounted || !_canFetchNotifications || _isRefreshingNotifications) {
+  Future<void> _switchCompany(CompanySummary company) async {
+    if (!_canFetchNotifications ||
+        !_companies.contains(company) ||
+        company.id == _apiClient.companyId) {
       return;
     }
-    _isRefreshingNotifications = true;
+    _apiClient.currentCompany = company;
+    final saved = _apiClient.setCompanyId(
+      company.id,
+      userId: _authController.currentUser!.id,
+    );
+    _unreadNotificationsCount.value = 0;
+    _companyRevision.value++;
+    setState(() {});
+    unawaited(_refreshUnreadNotifications());
+    await saved;
+  }
+
+  Future<void> _refreshUnreadNotifications() async {
+    final revision = _apiClient.sessionChanges.value;
+    if (!mounted ||
+        !_canFetchNotifications ||
+        !_companiesReady ||
+        _apiClient.companyId == null ||
+        _refreshingRevision == revision) {
+      return;
+    }
+    _refreshingRevision = revision;
     try {
       final feed = await _apiService.getNotifications();
-      if (!mounted || !_canFetchNotifications) return;
-      _unreadNotificationsCount.value =
-          feed.unreadCount < 0 ? 0 : feed.unreadCount;
+      if (!mounted ||
+          !_canFetchNotifications ||
+          revision != _apiClient.sessionChanges.value) {
+        return;
+      }
+      _unreadNotificationsCount.value = feed.unreadCount < 0
+          ? 0
+          : feed.unreadCount;
     } catch (_) {
       // Ignore transient network errors during background badge refresh.
     } finally {
-      _isRefreshingNotifications = false;
+      if (_refreshingRevision == revision) _refreshingRevision = null;
     }
   }
 
   Future<void> _openNotifications(BuildContext shellContext) async {
     if (!_canFetchNotifications) return;
+    final revision = _apiClient.sessionChanges.value;
     await showNotificationsSheet(
       context: shellContext,
       apiService: _apiService,
       onUnreadCountChanged: (count) {
-        if (mounted && _canFetchNotifications) {
+        if (mounted &&
+            _canFetchNotifications &&
+            revision == _apiClient.sessionChanges.value) {
           _unreadNotificationsCount.value = count < 0 ? 0 : count;
         }
       },
-      onOpenEntity: _navigateToNotificationEntity,
+      onOpenEntity: _openNotification,
     );
     if (mounted && _canFetchNotifications) {
       unawaited(_refreshUnreadNotifications());
@@ -448,6 +590,8 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
       'disbursement_order' || 'disbursement_orders' => 'disbursement_orders',
       'order' || 'orders' => 'orders',
       'custody' => 'custody',
+      'cheque' => 'cheques',
+      'contractor_account' => 'contractors',
       'project' || 'projects' => isSupervisor ? 'extracts' : 'projects',
       _ => null,
     };
@@ -509,6 +653,11 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
 
   @override
   void dispose() {
+    PushNotificationService.instance.bindCallbacks();
+    if (identical(LocalPdfService.client, _apiClient)) {
+      LocalPdfService.client = null;
+    }
+    _companyRevision.dispose();
     _notificationsPollTimer?.cancel();
     _notificationsPollTimer = null;
     _authController.removeListener(_handleAuthChanged);
@@ -526,7 +675,11 @@ class _SpeedExpAppState extends State<SpeedExpApp> {
     return MaterialApp.router(
       title: AppConfig.appTitle,
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(advanced: _companies.any((c) => c.id == _apiClient.companyId && c.code == 'advanced')),
+      theme: AppTheme.light(
+        advanced: _companies.any(
+          (c) => c.id == _apiClient.companyId && c.code == 'advanced',
+        ),
+      ),
       locale: const Locale('ar'),
       supportedLocales: const [Locale('ar')],
       localizationsDelegates: const [

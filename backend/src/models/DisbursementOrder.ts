@@ -47,7 +47,7 @@ export function initDisbursementOrderModel(
     {
       id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
       company_id: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
-      order_no: { type: DataTypes.STRING(30), allowNull: false, unique: true },
+      order_no: { type: DataTypes.STRING(30), allowNull: false },
       created_by_user_id: { type: DataTypes.INTEGER, allowNull: false },
       beneficiary_name: { type: DataTypes.STRING(200), allowNull: false },
       beneficiary_phone: { type: DataTypes.STRING(50), allowNull: true },

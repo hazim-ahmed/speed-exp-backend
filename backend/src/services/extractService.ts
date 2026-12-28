@@ -1,6 +1,7 @@
 import Decimal from 'decimal.js';
 import { Op, QueryTypes, Transaction } from 'sequelize';
 import { sequelize } from '../config/database';
+import { redisCache } from '../config/redis';
 import { AppError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/errorCodes';
 import {
@@ -12,6 +13,7 @@ import {
   ExpenseCategory,
   ExtractStatus,
   Project,
+  ProjectCostEntry,
   User,
   Voucher,
   VoucherLine,
@@ -46,6 +48,7 @@ export interface ActorContext {
 
 async function generateExtractNumber(
   actorUserId: number,
+  companyId: number,
   transaction: Transaction,
 ): Promise<string> {
   const supervisorCode = await ensureUserSupervisorCode(actorUserId, transaction);
@@ -53,14 +56,14 @@ async function generateExtractNumber(
 
   const rows = (await sequelize.query(
     `
-    INSERT INTO voucher_sequences (prefix, year, last_seq)
-    VALUES (:prefix, 0, 1001)
-    ON CONFLICT (prefix, year)
+    INSERT INTO voucher_sequences (company_id, prefix, year, last_seq)
+    VALUES (:companyId, :prefix, 0, 1001)
+    ON CONFLICT (company_id, prefix, year)
     DO UPDATE SET last_seq = GREATEST(voucher_sequences.last_seq + 1, 1001)
     RETURNING last_seq;
     `,
     {
-      replacements: { prefix },
+      replacements: { companyId, prefix },
       type: QueryTypes.SELECT,
       transaction,
     },
@@ -116,6 +119,15 @@ export async function getExtractById(
     throw AppError.notFound('المستخلص غير موجود');
   }
 
+  if (actor?.companyId) {
+    const hydrated = extract as ContractorExtract & {
+      contractorAccount?: { project?: Project | null } | null;
+    };
+    if (hydrated.contractorAccount?.project?.company_id !== actor.companyId) {
+      throw AppError.notFound('المستخلص غير موجود');
+    }
+  }
+
   if (actor?.role === 'supervisor' && extract.supervisor_user_id !== actor.id) {
     throw AppError.forbidden('لا يمكنك الوصول إلى مستخلص لمشرف آخر');
   }
@@ -127,8 +139,9 @@ export async function createExtract(
   actorUserId: number,
   input: CreateExtractInput,
   actorRole?: string,
+  companyId?: number,
 ) {
-  return sequelize.transaction(async (transaction) => {
+  const created = await sequelize.transaction(async (transaction) => {
     const account = await ContractorProjectAccount.findByPk(input.contractorAccountId, {
       transaction,
       lock: Transaction.LOCK.UPDATE,
@@ -142,6 +155,14 @@ export async function createExtract(
       account.project_id,
       transaction,
     );
+
+    const accountProject = await Project.findByPk(account.project_id, {
+      attributes: ['id', 'name', 'cost_center_code', 'company_id'],
+      transaction,
+    });
+    if (!accountProject || (companyId && accountProject.company_id !== companyId)) {
+      throw AppError.notFound('حساب المقاول في المشروع غير موجود');
+    }
 
     const statement = await computeContractorAccountStatement(input.contractorAccountId, {
       transaction,
@@ -187,7 +208,11 @@ export async function createExtract(
       }
     }
 
-    const extractNo = await generateExtractNumber(actorUserId, transaction);
+    const extractNo = await generateExtractNumber(
+      actorUserId,
+      accountProject.company_id,
+      transaction,
+    );
 
     const extract = await ContractorExtract.create(
       {
@@ -204,11 +229,30 @@ export async function createExtract(
       { transaction },
     );
 
+    await ProjectCostEntry.create(
+      {
+        project_id: account.project_id,
+        contractor_account_id: account.id,
+        expense_category_id: account.expense_category_id ?? null,
+        extract_id: extract.id,
+        cost_type: 'contractor_work',
+        amount: input.amount,
+        effective_date: input.extractDate,
+        reference_no: extractNo,
+        description: `مستخلص رقم ${extractNo}: ${input.workSummary}`,
+        status: 'active',
+        related_entry_id: null,
+        created_by: actorUserId,
+      },
+      { transaction },
+    );
+
     await AuditEvent.create(
       {
         entity_type: 'contractor_extract',
         entity_id: extract.id,
         action: 'created',
+        company_id: accountProject.company_id,
         actor_user_id: actorUserId,
         metadata: {
           extractNo,
@@ -219,13 +263,9 @@ export async function createExtract(
       { transaction },
     );
 
-    const [contractor, project, supervisor] = await Promise.all([
+    const [contractor, supervisor] = await Promise.all([
       Contractor.findByPk(account.contractor_id, {
         attributes: ['id', 'name'],
-        transaction,
-      }),
-      Project.findByPk(account.project_id, {
-        attributes: ['id', 'name', 'cost_center_code'],
         transaction,
       }),
       User.findByPk(actorUserId, {
@@ -235,7 +275,7 @@ export async function createExtract(
     ]);
 
     const contractorName = contractor?.name ?? 'مقاول';
-    const projectPart = project ? ` • مشروع ${project.name}` : '';
+    const projectPart = ` • مشروع ${accountProject.name}`;
     const supervisorPart = supervisor?.full_name
       ? `المشرف ${supervisor.full_name}`
       : 'المشرف';
@@ -248,12 +288,49 @@ export async function createExtract(
         body: `أصدر ${supervisorPart} مستخلص رقم ${extractNo} للمقاول ${contractorName}${projectPart} بمبلغ ${formatMoney(input.amount)} ريال`,
         entityType: 'extract',
         entityId: extract.id,
+        companyId: accountProject.company_id,
       },
       { excludeUserId: actorUserId, transaction },
     );
 
     return getExtractById(extract.id, transaction);
   });
+  await redisCache.invalidateAllAccounting();
+  return created;
+}
+
+async function getExtractProjectCompanyId(
+  extract: ContractorExtract,
+  transaction: Transaction,
+): Promise<number | null> {
+  const account = await ContractorProjectAccount.findByPk(extract.contractor_account_id, {
+    transaction,
+  });
+  const project = account
+    ? await Project.findByPk(account.project_id, { transaction })
+    : null;
+  return project?.company_id ?? null;
+}
+
+async function cancelExtractCostEntries(
+  extractId: number,
+  transaction: Transaction,
+): Promise<void> {
+  const entries = await ProjectCostEntry.findAll({
+    where: { extract_id: extractId },
+    attributes: ['id'],
+    transaction,
+  });
+  if (entries.length === 0) return;
+  const ids = entries.map((entry) => entry.id);
+  // Manual corrections of an extract cost must be cancelled with it, or they leave a negative cost.
+  await ProjectCostEntry.update(
+    { status: 'cancelled' },
+    {
+      where: { [Op.or]: [{ id: { [Op.in]: ids } }, { related_entry_id: { [Op.in]: ids } }] },
+      transaction,
+    },
+  );
 }
 
 export async function listExtracts(filters: ListExtractsFilters, actor: ActorContext) {
@@ -320,7 +397,7 @@ export async function cancelExtract(
   actor: ActorContext,
   reason?: string,
 ) {
-  return sequelize.transaction(async (transaction) => {
+  const cancelled = await sequelize.transaction(async (transaction) => {
     const extract = await ContractorExtract.findByPk(extractId, {
       transaction,
       lock: Transaction.LOCK.UPDATE,
@@ -347,14 +424,21 @@ export async function cancelExtract(
       );
     }
 
+    const companyId = await getExtractProjectCompanyId(extract, transaction);
+    if (actor.companyId && companyId !== actor.companyId) {
+      throw AppError.notFound('المستخلص غير موجود');
+    }
+
     extract.status = 'cancelled';
     await extract.save({ transaction });
+    await cancelExtractCostEntries(extract.id, transaction);
 
     await AuditEvent.create(
       {
         entity_type: 'contractor_extract',
         entity_id: extract.id,
         action: 'cancelled',
+        company_id: companyId,
         actor_user_id: actor.id,
         reason: reason ?? null,
         metadata: { extractNo: extract.extract_no },
@@ -364,6 +448,8 @@ export async function cancelExtract(
 
     return getExtractById(extract.id, transaction);
   });
+  await redisCache.invalidateAllAccounting();
+  return cancelled;
 }
 
 export async function rejectExtract(
@@ -371,7 +457,7 @@ export async function rejectExtract(
   actor: ActorContext,
   reason: string,
 ) {
-  return sequelize.transaction(async (transaction) => {
+  const rejected = await sequelize.transaction(async (transaction) => {
     const extract = await ContractorExtract.findByPk(extractId, {
       transaction,
       lock: Transaction.LOCK.UPDATE,
@@ -387,18 +473,35 @@ export async function rejectExtract(
       );
     }
 
+    const account = await ContractorProjectAccount.findByPk(extract.contractor_account_id, {
+      include: [
+        { model: Contractor, as: 'contractor', attributes: ['id', 'name'] },
+        { model: Project, as: 'project', attributes: ['id', 'company_id'] },
+      ],
+      transaction,
+    });
+    const hydratedAccount = account as
+      | (ContractorProjectAccount & { contractor?: Contractor | null; project?: Project | null })
+      | null;
+    const companyId = hydratedAccount?.project?.company_id ?? null;
+    if (actor.companyId && companyId !== actor.companyId) {
+      throw AppError.notFound('المستخلص غير موجود');
+    }
+
     const trimmedReason = reason.trim();
     extract.status = 'rejected';
     extract.reject_reason = trimmedReason;
     extract.rejected_by = actor.id;
     extract.rejected_at = new Date();
     await extract.save({ transaction });
+    await cancelExtractCostEntries(extract.id, transaction);
 
     await AuditEvent.create(
       {
         entity_type: 'contractor_extract',
         entity_id: extract.id,
         action: 'rejected',
+        company_id: companyId,
         actor_user_id: actor.id,
         reason: trimmedReason,
         metadata: { extractNo: extract.extract_no },
@@ -406,12 +509,7 @@ export async function rejectExtract(
       { transaction },
     );
 
-    const account = await ContractorProjectAccount.findByPk(extract.contractor_account_id, {
-      include: [{ model: Contractor, as: 'contractor', attributes: ['id', 'name'] }],
-      transaction,
-    });
-    const contractorName = (account as (ContractorProjectAccount & { contractor?: Contractor | null }) | null)
-      ?.contractor?.name;
+    const contractorName = hydratedAccount?.contractor?.name;
     const contractorPart = contractorName ? ` للمقاول ${contractorName}` : '';
 
     await notifyUsers(
@@ -422,10 +520,13 @@ export async function rejectExtract(
         body: `تم رفض المستخلص رقم ${extract.extract_no}${contractorPart}: ${trimmedReason}`,
         entityType: 'extract',
         entityId: extract.id,
+        companyId,
       },
       transaction,
     );
 
     return getExtractById(extract.id, transaction);
   });
+  await redisCache.invalidateAllAccounting();
+  return rejected;
 }

@@ -12,6 +12,7 @@ import {
   CashMovement,
   Cheque,
   ChequeEvent,
+  Company,
   Contractor,
   ContractorAccountAdjustment,
   ContractorExtract,
@@ -23,12 +24,14 @@ import {
   DisbursementOrder,
   DisbursementOrderPayment,
   ExpenseCategory,
+  IdempotencyKey,
   Notification,
   Project,
   ProjectCostEntry,
   ProjectRevenue,
   SupervisorProject,
   User,
+  UserCompany,
   Voucher,
   VoucherLine,
   VoucherSequence,
@@ -78,7 +81,9 @@ export async function createDatabaseBackup(options: {
 
         let migrationInventoryStatus: 'ok' | 'unavailable' = 'ok';
         const [
+          companies,
           users,
+          userCompanies,
           projects,
           expenseCategories,
           contractors,
@@ -106,9 +111,12 @@ export async function createDatabaseBackup(options: {
           webPushSubscriptions,
           auditEvents,
           notifications,
+          idempotencyKeys,
           migrationsRows,
         ] = await Promise.all([
+          Company.findAll({ raw: true, transaction }),
           User.findAll({ attributes: { exclude: ['password_hash'] }, raw: true, transaction }),
+          UserCompany.findAll({ raw: true, transaction }),
           Project.findAll({ raw: true, transaction }),
           ExpenseCategory.findAll({ raw: true, transaction }),
           Contractor.findAll({ raw: true, transaction }),
@@ -140,6 +148,7 @@ export async function createDatabaseBackup(options: {
           WebPushSubscription.findAll({ raw: true, transaction }),
           AuditEvent.findAll({ raw: true, transaction }),
           Notification.findAll({ raw: true, transaction }),
+          IdempotencyKey.findAll({ raw: true, transaction }),
           sequelize
             .query<{ name: string }>('SELECT name FROM sequelize_meta ORDER BY name ASC', {
               type: QueryTypes.SELECT,
@@ -153,7 +162,9 @@ export async function createDatabaseBackup(options: {
 
         return {
           tables: {
+            companies,
             users,
+            userCompanies,
             projects,
             expenseCategories,
             contractors,
@@ -181,6 +192,7 @@ export async function createDatabaseBackup(options: {
             webPushSubscriptions,
             auditEvents,
             notifications,
+            idempotencyKeys,
           },
           appliedMigrations: migrationsRows.map((m) => m.name),
           migrationInventoryStatus,

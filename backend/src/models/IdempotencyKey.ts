@@ -14,6 +14,7 @@ export class IdempotencyKey extends Model<
   InferCreationAttributes<IdempotencyKey>
 > {
   declare id: CreationOptional<number>;
+  declare company_id: CreationOptional<number>;
   declare user_id: number;
   declare scope: string;
   declare idempotency_key: string;
@@ -28,6 +29,7 @@ export function initIdempotencyKeyModel(sequelize: Sequelize): typeof Idempotenc
   IdempotencyKey.init(
     {
       id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
+      company_id: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
       user_id: { type: DataTypes.INTEGER, allowNull: false },
       scope: { type: DataTypes.STRING(50), allowNull: false },
       idempotency_key: { type: DataTypes.STRING(120), allowNull: false },

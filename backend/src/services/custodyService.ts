@@ -3,7 +3,7 @@ import { Op, Transaction } from 'sequelize';
 import { sequelize } from '../config/database';
 import { AppError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/errorCodes';
-import { AuditEvent, CashCustody, CashMovement, User, Voucher } from '../models';
+import { AuditEvent, CashCustody, CashMovement, User, UserCompany, Voucher } from '../models';
 import { formatMoney, toDecimal } from '../utils/decimal';
 import { notifyUsers } from './notificationService';
 
@@ -322,6 +322,7 @@ export async function transferBetweenCustodies(
         entity_type: 'cash_custody',
         entity_id: targetCustody.id,
         action: 'custody_transfer',
+        company_id: targetCustody.company_id,
         actor_user_id: sourceUserId,
         reason: customNote ?? null,
         metadata: {
@@ -342,6 +343,7 @@ export async function transferBetweenCustodies(
         body: `تمت تغذية عهدتك النقدية بمبلغ ${formatMoney(amt)} ريال بتاريخ ${input.effectiveDate}`,
         entityType: 'custody',
         entityId: targetCustody.id,
+        companyId: targetCustody.company_id,
       },
       transaction,
     );
@@ -369,20 +371,28 @@ async function ensureSupervisorCustodies(): Promise<void> {
   });
   if (supervisors.length === 0) return;
 
-  const existingCustodies = await CashCustody.findAll({
-    where: { holder_user_id: supervisors.map((s) => s.id) },
-    attributes: ['holder_user_id'],
-  });
-  const existingHolderIds = new Set(existingCustodies.map((c) => c.holder_user_id));
-  const missing = supervisors.filter((s) => !existingHolderIds.has(s.id));
+  const supervisorIds = supervisors.map((s) => s.id);
+  const [memberships, existingCustodies] = await Promise.all([
+    UserCompany.findAll({ where: { user_id: supervisorIds } }),
+    CashCustody.findAll({
+      where: { holder_user_id: supervisorIds },
+      attributes: ['holder_user_id', 'company_id'],
+    }),
+  ]);
+  const existingKeys = new Set(
+    existingCustodies.map((c) => `${c.holder_user_id}:${c.company_id}`),
+  );
+  const missing = memberships.filter((m) => !existingKeys.has(`${m.user_id}:${m.company_id}`));
   if (missing.length === 0) return;
 
+  const nameById = new Map(supervisors.map((s) => [s.id, s.full_name]));
   const todayIso = new Date().toISOString().slice(0, 10);
-  for (const sup of missing) {
+  for (const membership of missing) {
     try {
       await createCustody({
-        holderUserId: sup.id,
-        name: `عهدة مصاريف المشرف - ${sup.full_name}`,
+        holderUserId: membership.user_id,
+        companyId: membership.company_id,
+        name: `عهدة مصاريف المشرف - ${nameById.get(membership.user_id)}`,
         openedOn: todayIso,
         openingBalance: '0.00',
       });

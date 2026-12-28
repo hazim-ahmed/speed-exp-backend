@@ -94,16 +94,20 @@ function assertCanCreateOrder(actor: DisbursementOrderActor): void {
   throw AppError.forbidden('ليس لديك صلاحية إنشاء أمر صرف');
 }
 
-async function generateDisbursementOrderNo(transaction: Transaction): Promise<string> {
+async function generateDisbursementOrderNo(
+  companyId: number,
+  transaction: Transaction,
+): Promise<string> {
   const rows = (await sequelize.query(
     `
-    INSERT INTO voucher_sequences (prefix, year, last_seq)
-    VALUES ('DSB', 0, 1001)
-    ON CONFLICT (prefix, year)
+    INSERT INTO voucher_sequences (company_id, prefix, year, last_seq)
+    VALUES (:companyId, 'DSB', 0, 1001)
+    ON CONFLICT (company_id, prefix, year)
     DO UPDATE SET last_seq = GREATEST(voucher_sequences.last_seq + 1, 1001)
     RETURNING last_seq;
     `,
     {
+      replacements: { companyId },
       type: QueryTypes.SELECT,
       transaction,
     },
@@ -189,20 +193,21 @@ export async function createDisbursementOrder(
   assertCanCreateOrder(actor);
 
   return sequelize.transaction(async (transaction) => {
+    const companyId = actor.companyId ?? 1;
     if (input.projectId) {
       const project = await Project.findByPk(input.projectId, { transaction });
       if (!project || (actor.companyId && project.company_id !== actor.companyId)) throw AppError.notFound('المشروع غير موجود في الشركة الحالية');
     }
     if (input.expenseCategoryId) {
       const cat = await ExpenseCategory.findByPk(input.expenseCategoryId, { transaction });
-      if (!cat || (actor.companyId && cat.company_id !== actor.companyId)) throw AppError.notFound('بند المصروف غير موجود في الشركة الحالية');
+      if (!cat) throw AppError.notFound('بند المصروف غير موجود');
     }
 
-    const orderNo = await generateDisbursementOrderNo(transaction);
+    const orderNo = await generateDisbursementOrderNo(companyId, transaction);
     const order = await DisbursementOrder.create(
       {
         order_no: orderNo,
-        company_id: actor.companyId ?? 1,
+        company_id: companyId,
         created_by_user_id: actor.id,
         beneficiary_name: input.beneficiaryName.trim(),
         beneficiary_phone: input.beneficiaryPhone?.trim() || null,
@@ -223,6 +228,7 @@ export async function createDisbursementOrder(
         entity_type: 'disbursement_order',
         entity_id: order.id,
         action: 'created',
+        company_id: order.company_id,
         actor_user_id: actor.id,
         metadata: {
           orderNo,
@@ -243,6 +249,7 @@ export async function createDisbursementOrder(
         body: `أنشأ ${creator?.full_name ?? 'مستخدم'} أمر صرف بمبلغ ${order.amount} للمستفيد ${order.beneficiary_name}`,
         entityType: 'disbursement_order',
         entityId: order.id,
+        companyId: order.company_id,
       },
       { excludeUserId: actor.id, transaction },
     );
@@ -288,7 +295,9 @@ export async function payDisbursementOrder(
       transaction,
       lock: Transaction.LOCK.UPDATE,
     });
-    if (!order) throw AppError.notFound('أمر الصرف غير موجود');
+    if (!order || (actor.companyId && order.company_id !== actor.companyId)) {
+      throw AppError.notFound('أمر الصرف غير موجود');
+    }
 
     const existingPayment = await DisbursementOrderPayment.findOne({
       where: {
@@ -377,6 +386,7 @@ export async function payDisbursementOrder(
       },
       transaction,
       actor.role,
+      order.company_id,
     );
 
     await DisbursementOrderPayment.create(
@@ -403,6 +413,7 @@ export async function payDisbursementOrder(
         entity_type: 'disbursement_order',
         entity_id: order.id,
         action: 'paid',
+        company_id: order.company_id,
         actor_user_id: actor.id,
         metadata: {
           orderNo: order.order_no,
@@ -424,6 +435,7 @@ export async function payDisbursementOrder(
           body: `تم صرف مبلغ ${formattedPayAmount} للمستفيد ${order.beneficiary_name}`,
           entityType: 'disbursement_order',
           entityId: order.id,
+          companyId: order.company_id,
         },
         transaction,
       );
@@ -453,7 +465,9 @@ export async function rejectDisbursementOrder(
       transaction,
       lock: Transaction.LOCK.UPDATE,
     });
-    if (!order) throw AppError.notFound('أمر الصرف غير موجود');
+    if (!order || (actor.companyId && order.company_id !== actor.companyId)) {
+      throw AppError.notFound('أمر الصرف غير موجود');
+    }
     if (order.status !== 'issued' || new Decimal(order.paid_amount).greaterThan(0)) {
       throw AppError.conflict(ErrorCodes.CONFLICT, 'لا يمكن رفض أمر صرف تم الصرف عليه أو البت فيه مسبقًا');
     }
@@ -469,6 +483,7 @@ export async function rejectDisbursementOrder(
         entity_type: 'disbursement_order',
         entity_id: order.id,
         action: 'rejected',
+        company_id: order.company_id,
         actor_user_id: actor.id,
         reason: order.reject_reason,
         metadata: { orderNo: order.order_no },
@@ -485,6 +500,7 @@ export async function rejectDisbursementOrder(
           body: `تم رفض أمر الصرف للمستفيد ${order.beneficiary_name}: ${order.reject_reason}`,
           entityType: 'disbursement_order',
           entityId: order.id,
+          companyId: order.company_id,
         },
         transaction,
       );
@@ -506,7 +522,9 @@ export async function cancelDisbursementOrder(
       transaction,
       lock: Transaction.LOCK.UPDATE,
     });
-    if (!order) throw AppError.notFound('أمر الصرف غير موجود');
+    if (!order || (actor.companyId && order.company_id !== actor.companyId)) {
+      throw AppError.notFound('أمر الصرف غير موجود');
+    }
     if (
       actor.role !== 'admin' &&
       actor.role !== 'treasury' &&
@@ -529,6 +547,7 @@ export async function cancelDisbursementOrder(
         entity_type: 'disbursement_order',
         entity_id: order.id,
         action: 'cancelled',
+        company_id: order.company_id,
         actor_user_id: actor.id,
         reason: reason?.trim() || null,
         metadata: { orderNo: order.order_no },

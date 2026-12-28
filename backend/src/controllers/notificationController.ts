@@ -5,7 +5,11 @@ import * as notificationService from '../services/notificationService';
 export async function listNotifications(req: Request, res: Response): Promise<void> {
   const rawLimit = req.query.limit ? Number(req.query.limit) : 50;
   const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : 50;
-  const data = await notificationService.listUserNotifications(req.user!.id, limit);
+  const data = await notificationService.listUserNotifications(
+    req.user!.id,
+    limit,
+    req.user!.companyId,
+  );
   res.json({ success: true, data });
 }
 
@@ -18,7 +22,10 @@ export async function markNotificationRead(req: Request, res: Response): Promise
 }
 
 export async function markAllNotificationsRead(req: Request, res: Response): Promise<void> {
-  const data = await notificationService.markAllNotificationsRead(req.user!.id);
+  const data = await notificationService.markAllNotificationsRead(
+    req.user!.id,
+    req.user!.companyId,
+  );
   res.json({ success: true, data });
 }
 

@@ -2,12 +2,21 @@ import { AppError } from '../errors/AppError';
 import { Project, Contractor, ExpenseCategory, CashCustody, BankAccount, Voucher, DisbursementOrder, ContractorProjectAccount, ContractorExtract, ContractorOrder, ProjectRevenue, ProjectCostEntry, VoucherLine, Cheque, ChequeEvent, Attachment, UserCompany } from '../models';
 
 export async function assertBranchRecord(kind: string, id: number, companyId: number): Promise<void> {
-  const deny = () => { throw AppError.notFound('السجل غير موجود في الفرع الحالي'); };
+  const deny = () => { throw AppError.notFound('السجل غير موجود في الشركة الحالية'); };
   if (!Number.isSafeInteger(id) || id <= 0) return deny();
-  const direct = { projects: Project, contractors: Contractor, 'expense-categories': ExpenseCategory, custody: CashCustody, 'bank-accounts': BankAccount, vouchers: Voucher, 'disbursement-orders': DisbursementOrder };
+  // Contractors and expense categories are group-wide catalogs with no company scope.
+  if (kind === 'contractors') {
+    if (!await Contractor.findByPk(id)) deny();
+    return;
+  }
+  if (kind === 'expense-categories') {
+    if (!await ExpenseCategory.findByPk(id)) deny();
+    return;
+  }
+  const direct = { projects: Project, 'contractor-accounts': ContractorProjectAccount, custody: CashCustody, 'bank-accounts': BankAccount, vouchers: Voucher, 'disbursement-orders': DisbursementOrder };
   if (kind in direct) {
     const model = direct[kind as keyof typeof direct];
-    const row = await (model as typeof Project).findByPk(id);
+    const row = await (model as unknown as typeof Project).findByPk(id);
     if (!row || row.company_id !== companyId) deny();
     return;
   }
@@ -16,7 +25,6 @@ export async function assertBranchRecord(kind: string, id: number, companyId: nu
     return;
   }
   const relations: Record<string, [typeof ContractorProjectAccount, string, string]> = {
-    'contractor-accounts': [ContractorProjectAccount, 'project_id', 'projects'],
     extracts: [ContractorExtract as unknown as typeof ContractorProjectAccount, 'contractor_account_id', 'contractor-accounts'],
     orders: [ContractorOrder as unknown as typeof ContractorProjectAccount, 'project_id', 'projects'],
     revenues: [ProjectRevenue as unknown as typeof ContractorProjectAccount, 'project_id', 'projects'],
