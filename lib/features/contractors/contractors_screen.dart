@@ -11,10 +11,12 @@ class ContractorsScreen extends StatefulWidget {
     super.key,
     required this.apiService,
     this.currentUser,
+    this.initialContractorId,
   });
 
   final ApiService apiService;
   final UserModel? currentUser;
+  final int? initialContractorId;
 
   @override
   State<ContractorsScreen> createState() => _ContractorsScreenState();
@@ -37,6 +39,9 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
   bool _loadingDetail = false;
   String? _detailError;
   ContractorDetailModel? _detail;
+  int _requestSeq = 0;
+  int _detailSeq = 0;
+  bool _listLoaded = false;
 
   @override
   void initState() {
@@ -51,6 +56,7 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
   }
 
   Future<void> _loadInitial({int? keepSelectedId}) async {
+    final seq = ++_requestSeq;
     setState(() {
       _loadingList = true;
       _listError = null;
@@ -61,11 +67,12 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
         widget.apiService.listProjects(),
         widget.apiService.listExpenseCategories(),
       ]);
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       final list = results[0] as List<ContractorModel>;
       final projects = results[1] as List<ProjectModel>;
       final categories = results[2] as List<ExpenseCategoryModel>;
-      final targetId = keepSelectedId ?? _selectedContractor?.id;
+      final initialId = _listLoaded ? null : widget.initialContractorId;
+      final targetId = keepSelectedId ?? _selectedContractor?.id ?? initialId;
       ContractorModel? nextSelected;
       if (targetId != null) {
         for (final c in list) {
@@ -82,49 +89,55 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
         _expenseCategories = categories;
         _selectedContractor = nextSelected;
         _loadingList = false;
+        _listLoaded = true;
+        if (initialId != null && nextSelected?.id == initialId) {
+          _mobileShowingDetail = true;
+        }
       });
       if (nextSelected != null) {
         await _loadContractorDetail(nextSelected.id);
       } else {
-        setState(() => _detail = null);
+        _detailSeq++;
+        setState(() {
+          _detail = null;
+          _loadingDetail = false;
+          _detailError = null;
+        });
       }
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _listError = e.message;
-        _loadingList = false;
-      });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
-        _listError = 'تعذر تحميل قائمة المقاولين: $e';
+        _listError = AppErrorMessages.friendly(
+          e,
+          fallback: 'تعذر تحميل قائمة المقاولين.',
+        );
         _loadingList = false;
       });
     }
   }
 
   Future<void> _loadContractorDetail(int contractorId) async {
+    if (_selectedContractor?.id != contractorId) return;
+    final seq = ++_detailSeq;
     setState(() {
+      if (_detail?.contractor.id != contractorId) _detail = null;
       _loadingDetail = true;
       _detailError = null;
     });
     try {
       final detail = await widget.apiService.getContractorDetail(contractorId);
-      if (!mounted || _selectedContractor?.id != contractorId) return;
+      if (!mounted || seq != _detailSeq) return;
       setState(() {
         _detail = detail;
         _loadingDetail = false;
       });
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _detailError = e.message;
-        _loadingDetail = false;
-      });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _detailSeq) return;
       setState(() {
-        _detailError = 'تعذر تحميل تفاصيل المقاول: $e';
+        _detailError = AppErrorMessages.friendly(
+          e,
+          fallback: 'تعذر تحميل تفاصيل المقاول.',
+        );
         _loadingDetail = false;
       });
     }
@@ -219,16 +232,15 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
                 ),
                 const SizedBox(width: 16),
                 Expanded(
-                  child: SingleChildScrollView(
-                    child: _buildDetailPanel(),
-                  ),
+                  child: SingleChildScrollView(child: _buildDetailPanel()),
                 ),
               ],
             ),
           );
         }
         return RefreshIndicator(
-          onRefresh: () => _loadInitial(keepSelectedId: _selectedContractor?.id),
+          onRefresh: () =>
+              _loadInitial(keepSelectedId: _selectedContractor?.id),
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(14),
@@ -302,13 +314,18 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
           ],
         ),
         const SizedBox(height: 12),
-        if (_listError != null)
-          ErrorBanner(
-            message: _listError!,
-            onRetry: () => _loadInitial(),
-          )
-        else if (_loadingList)
+        if (_loadingList && _listLoaded) ...[
+          const LinearProgressIndicator(minHeight: 3),
+          const SizedBox(height: 8),
+        ],
+        if (_listError != null) ...[
+          ErrorBanner(message: _listError!, onRetry: () => _loadInitial()),
+          const SizedBox(height: 8),
+        ],
+        if (_loadingList && !_listLoaded)
           const LoadingView(message: 'جاري تحميل المقاولين...')
+        else if (!_listLoaded)
+          const SizedBox.shrink()
         else if (filtered.isEmpty)
           EmptyState(
             title: 'لا يوجد مقاولون',
@@ -380,7 +397,9 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
               backgroundColor: isSelected
                   ? AppTheme.primaryColor
                   : AppTheme.primaryColor.withValues(alpha: 0.12),
-              foregroundColor: isSelected ? Colors.white : AppTheme.primaryColor,
+              foregroundColor: isSelected
+                  ? Colors.white
+                  : AppTheme.primaryColor,
               child: const Icon(Icons.engineering_outlined, size: 20),
             ),
             const SizedBox(width: 10),
@@ -398,7 +417,16 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
                   if (c.phone != null && c.phone!.isNotEmpty)
                     Text(
                       c.phone!,
-                      style: const TextStyle(
+                      style: AppTypography.tabular(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w400,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                  if (c.referenceNo != null && c.referenceNo!.isNotEmpty)
+                    Text(
+                      c.referenceNo!,
+                      style: AppTypography.code(
                         fontSize: 12,
                         color: AppTheme.textSecondary,
                       ),
@@ -420,26 +448,22 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
         title: 'ملف المقاول وحسابات المشاريع',
         child: EmptyState(
           title: 'اختر مقاولًا من القائمة',
-          subtitle: 'لعرض إجمالي الاتفاقات، المدفوعات، الشيكات المعلقة، وكشف الحساب.',
+          subtitle:
+              'لعرض إجمالي الاتفاقات، المدفوعات، الشيكات المعلقة، وكشف الحساب.',
           icon: Icons.engineering_outlined,
         ),
       );
     }
 
-    if (_detailError != null) {
+    if (_detail == null || _detail!.contractor.id != selected.id) {
       return SectionCard(
         title: selected.name,
-        child: ErrorBanner(
-          message: _detailError!,
-          onRetry: () => _loadContractorDetail(selected.id),
-        ),
-      );
-    }
-
-    if (_loadingDetail || _detail == null) {
-      return SectionCard(
-        title: selected.name,
-        child: const LoadingView(message: 'جاري تحميل بيانات المقاول...'),
+        child: _detailError != null
+            ? ErrorBanner(
+                message: _detailError!,
+                onRetry: () => _loadContractorDetail(selected.id),
+              )
+            : const LoadingView(message: 'جاري تحميل بيانات المقاول...'),
       );
     }
 
@@ -450,14 +474,22 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (_loadingDetail) ...[
+          const LinearProgressIndicator(minHeight: 3),
+          const SizedBox(height: 8),
+        ],
+        if (_detailError != null) ...[
+          ErrorBanner(
+            message: _detailError!,
+            onRetry: () => _loadContractorDetail(selected.id),
+          ),
+          const SizedBox(height: 8),
+        ],
         SectionCard(
           title: contractor.name,
           subtitle: [
             if (contractor.phone != null && contractor.phone!.isNotEmpty)
               'جوال: ${contractor.phone}',
-            if (contractor.referenceNo != null &&
-                contractor.referenceNo!.isNotEmpty)
-              'مرجع: ${contractor.referenceNo}',
             'عدد حسابات المشاريع: ${detail.projectAccounts.length}',
           ].join(' • '),
           trailing: _isReadOnly
@@ -478,43 +510,65 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
                     ),
                   ],
                 ),
-          child: ResponsiveKpiGrid(
-            spacing: 10,
-            minColumnWidth: 195,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _KpiTile(
-                label: 'إجمالي الاتفاقات الحالية',
-                amount: summary.totalAgreedAmount,
-                color: AppTheme.primaryColor,
-              ),
-              _KpiTile(
-                label: 'إجمالي المدفوع فعليًا',
-                amount: summary.totalNetPaid,
-                color: AppTheme.positiveColor,
-              ),
-              _KpiTile(
-                label: 'المتبقي من الاتفاقات',
-                amount: summary.totalRemainingFromAgreement,
-              ),
-              _KpiTile(
-                label: 'الشيكات المعلقة',
-                amount: summary.totalPendingCheques,
-                color: AppTheme.warningColor,
-              ),
-              _KpiTile(
-                label: 'المتاح للدفع',
-                amount: summary.totalAvailableToPay,
-                color: AppTheme.infoColor,
-              ),
-              _KpiTile(
-                label: 'إجمالي العمل المنفذ',
-                amount: summary.totalExecutedWorkAmount,
-                color: AppTheme.secondaryColor,
-              ),
-              _KpiTile(
-                label: 'المستحق عن العمل المنفذ',
-                amount: summary.totalDueForExecutedWork,
-                colorBySign: true,
+              if (contractor.referenceNo != null &&
+                  contractor.referenceNo!.isNotEmpty) ...[
+                SelectionArea(
+                  child: Text.rich(
+                    TextSpan(
+                      text: 'الرقم المرجعي: ',
+                      children: [
+                        TextSpan(
+                          text: contractor.referenceNo,
+                          style: AppTypography.code(),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+              ResponsiveKpiGrid(
+                spacing: 10,
+                minColumnWidth: 195,
+                children: [
+                  _KpiTile(
+                    label: 'إجمالي الاتفاقات الحالية',
+                    amount: summary.totalAgreedAmount,
+                    color: AppTheme.primaryColor,
+                  ),
+                  _KpiTile(
+                    label: 'إجمالي المدفوع فعليًا',
+                    amount: summary.totalNetPaid,
+                    color: AppTheme.positiveColor,
+                  ),
+                  _KpiTile(
+                    label: 'المتبقي من الاتفاقات',
+                    amount: summary.totalRemainingFromAgreement,
+                  ),
+                  _KpiTile(
+                    label: 'الشيكات المعلقة',
+                    amount: summary.totalPendingCheques,
+                    color: AppTheme.warningColor,
+                  ),
+                  _KpiTile(
+                    label: 'المتاح للدفع',
+                    amount: summary.totalAvailableToPay,
+                    color: AppTheme.infoColor,
+                  ),
+                  _KpiTile(
+                    label: 'إجمالي العمل المنفذ',
+                    amount: summary.totalExecutedWorkAmount,
+                    color: AppTheme.secondaryColor,
+                  ),
+                  _KpiTile(
+                    label: 'المستحق عن العمل المنفذ',
+                    amount: summary.totalDueForExecutedWork,
+                    colorBySign: true,
+                  ),
+                ],
               ),
             ],
           ),
@@ -522,12 +576,12 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
         const SizedBox(height: 16),
         SectionCard(
           title: 'حسابات المقاول حسب المشروع',
-          subtitle:
-              'لكل مشروع حساب مستقل يوضح الاتفاق، التعديلات، المدفوعات، الشيكات المعلقة، والعمل المنفذ',
+          subtitle: 'لكل مشروع حساب مستقل يوضح الاتفاق، التعديلات، المدفوعات، الشيكات المعلقة، والعمل المنفذ',
           child: detail.projectAccounts.isEmpty
               ? EmptyState(
                   title: 'لا توجد حسابات مشاريع مفتوحة لهذا المقاول',
-                  subtitle: 'افتح حسابًا للمقاول على مشروع لتسجيل الاتفاق والدفعات.',
+                  subtitle:
+                      'افتح حسابًا للمقاول على مشروع لتسجيل الاتفاق والدفعات.',
                   icon: Icons.assignment_outlined,
                   action: _isReadOnly
                       ? null
@@ -581,7 +635,7 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
                     ),
                     child: Text(
                       acc.costCenterCode,
-                      style: const TextStyle(
+                      style: AppTypography.code(
                         color: Colors.white,
                         fontWeight: FontWeight.w800,
                         fontSize: 12,
@@ -620,7 +674,7 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
                                 child: const Text(
                                   'حساب مفتوح (بدون اتفاق)',
                                   style: TextStyle(
-                                    fontSize: 11.5,
+                                    fontSize: 12,
                                     fontWeight: FontWeight.w700,
                                     color: AppTheme.infoColor,
                                   ),
@@ -642,7 +696,7 @@ class _ContractorsScreenState extends State<ContractorsScreen> {
                                 child: Text(
                                   'بند: ${acc.expenseCategoryName}',
                                   style: const TextStyle(
-                                    fontSize: 11.5,
+                                    fontSize: 12,
                                     fontWeight: FontWeight.w700,
                                     color: AppTheme.primaryColor,
                                   ),
@@ -816,10 +870,7 @@ class _MiniMetric extends StatelessWidget {
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            fontSize: 11.5,
-            color: AppTheme.textSecondary,
-          ),
+          style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
         ),
         const SizedBox(height: 2),
         MoneyText(

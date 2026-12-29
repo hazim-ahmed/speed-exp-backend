@@ -137,10 +137,10 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
       } else {
         setState(() {
           _errorMessage = MoneyMath.friendlyErrorMessage(
-          e.code,
-          e.message,
-          details: e.details,
-        );
+            e.code,
+            e.message,
+            details: e.details,
+          );
           _isConfirming = false;
         });
       }
@@ -169,16 +169,14 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
         setState(() {
           _voucher = refreshed;
           _isConfirming = false;
-          _errorMessage =
-              'انقطع الاتصال بالخادم أثناء التأكيد. تم التحقق من حالة السند ولا يزال مسودة؛ يمكنك إعادة المحاولة بأمان.';
+          _errorMessage = 'انقطع الاتصال بالخادم أثناء التأكيد. تم التحقق من حالة السند ولا يزال مسودة؛ يمكنك إعادة المحاولة بأمان.';
         });
       }
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _isConfirming = false;
-        _errorMessage =
-            'تعذر الاتصال بالخادم للتحقق من حالة السند. يرجى الضغط على "تحديث" قبل إعادة محاولة التأكيد.';
+        _errorMessage = 'تعذر الاتصال بالخادم للتحقق من حالة السند. يرجى الضغط على "تحديث" قبل إعادة محاولة التأكيد.';
       });
     }
   }
@@ -250,7 +248,9 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
       );
     } on UnsupportedError catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message ?? 'التنزيل متاح على الويب فقط.');
+      setState(
+        () => _errorMessage = e.message ?? 'التنزيل متاح على الويب فقط.',
+      );
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _errorMessage = e.message);
@@ -361,40 +361,45 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
     final reasonController = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('إلغاء مسودة السند'),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'هل أنت متأكد من إلغاء هذه المسودة؟ لا يمكن التراجع بعد الإلغاء.',
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: reasonController,
-                decoration: const InputDecoration(
-                  labelText: 'سبب الإلغاء (اختياري)',
+      builder: (ctx) => KeyboardDialogScope(
+        onSubmit: () => Navigator.of(ctx).pop(true),
+        onCancel: () => Navigator.of(ctx).pop(false),
+        child: AlertDialog(
+          scrollable: true,
+          title: const Text('إلغاء مسودة السند'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'هل أنت متأكد من إلغاء هذه المسودة؟ لا يمكن التراجع بعد الإلغاء.',
                 ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('تراجع'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: AppTheme.negativeColor,
+                const SizedBox(height: 12),
+                TextField(
+                  controller: reasonController,
+                  decoration: const InputDecoration(
+                    labelText: 'سبب الإلغاء (اختياري)',
+                  ),
+                ),
+              ],
             ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('تأكيد الإلغاء'),
           ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('تراجع'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppTheme.negativeColor,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('تأكيد الإلغاء'),
+            ),
+          ],
+        ),
       ),
     );
 
@@ -463,8 +468,8 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
   @override
   Widget build(BuildContext context) {
     final v = _voucher;
-    final hasTransferProof = v?.attachments
-            .any((a) => a.attachmentType == 'transfer_proof') ??
+    final hasTransferProof =
+        v?.attachments.any((a) => a.attachmentType == 'transfer_proof') ??
         false;
 
     return Dialog(
@@ -475,6 +480,11 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            ActiveCompanyBanner(
+              client: widget.apiService.client,
+              compact: true,
+            ),
+            const SizedBox(height: 10),
             // Header
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
@@ -495,7 +505,7 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
                               : (v.voucherNo ?? 'مسودة سند #${v.id}'),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: AppTypography.code(
                             fontSize: 17.5,
                             fontWeight: FontWeight.w800,
                           ),
@@ -510,8 +520,7 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
                       IconButton(
                         tooltip: 'إغلاق',
                         visualDensity: VisualDensity.compact,
-                        onPressed: () =>
-                            Navigator.of(context).pop(_didMutate),
+                        onPressed: () => Navigator.of(context).pop(_didMutate),
                         icon: const Icon(Icons.close),
                       ),
                     ],
@@ -559,12 +568,14 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
                                 vertical: 12,
                               ),
                               decoration: BoxDecoration(
-                                color:
-                                    AppTheme.positiveColor.withValues(alpha: 0.1),
+                                color: AppTheme.positiveColor.withValues(
+                                  alpha: 0.1,
+                                ),
                                 borderRadius: BorderRadius.circular(10),
                                 border: Border.all(
-                                  color: AppTheme.positiveColor
-                                      .withValues(alpha: 0.35),
+                                  color: AppTheme.positiveColor.withValues(
+                                    alpha: 0.35,
+                                  ),
                                 ),
                               ),
                               child: Row(
@@ -598,12 +609,14 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
                               Container(
                                 padding: const EdgeInsets.all(12),
                                 decoration: BoxDecoration(
-                                  color: AppTheme.warningColor
-                                      .withValues(alpha: 0.1),
+                                  color: AppTheme.warningColor.withValues(
+                                    alpha: 0.1,
+                                  ),
                                   borderRadius: BorderRadius.circular(10),
                                   border: Border.all(
-                                    color: AppTheme.warningColor
-                                        .withValues(alpha: 0.4),
+                                    color: AppTheme.warningColor.withValues(
+                                      alpha: 0.4,
+                                    ),
                                   ),
                                 ),
                                 child: const Row(
@@ -680,13 +693,16 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
                             style: OutlinedButton.styleFrom(
                               foregroundColor: AppTheme.negativeColor,
                               side: BorderSide(
-                                color: AppTheme.negativeColor
-                                    .withValues(alpha: 0.4),
+                                color: AppTheme.negativeColor.withValues(
+                                  alpha: 0.4,
+                                ),
                               ),
                             ),
                             icon: const Icon(Icons.cancel_outlined, size: 18),
                             label: Text(
-                              _isCancelling ? 'جاري الإلغاء...' : 'إلغاء المسودة',
+                              _isCancelling
+                                  ? 'جاري الإلغاء...'
+                                  : 'إلغاء المسودة',
                             ),
                           ),
                         ],
@@ -720,7 +736,10 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
                                       color: Colors.white,
                                     ),
                                   )
-                                : const Icon(Icons.check_circle_outline, size: 18),
+                                : const Icon(
+                                    Icons.check_circle_outline,
+                                    size: 18,
+                                  ),
                             label: Text(
                               _isConfirming
                                   ? 'جاري تأكيد السند...'
@@ -728,7 +747,8 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
                             ),
                           ),
                         OutlinedButton(
-                          onPressed: () => Navigator.of(context).pop(_didMutate),
+                          onPressed: () =>
+                              Navigator.of(context).pop(_didMutate),
                           child: const Text('إغلاق'),
                         ),
                       ],
@@ -757,8 +777,15 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
             spacing: 20,
             runSpacing: 12,
             children: [
-              _detailField('تاريخ السند', v.voucherDate),
-              _detailField('الغرض', AppFormatters.voucherPurposeLabel(v.purpose)),
+              _detailField(
+                'تاريخ السند',
+                v.voucherDate,
+                style: AppTypography.tabular(),
+              ),
+              _detailField(
+                'الغرض',
+                AppFormatters.voucherPurposeLabel(v.purpose),
+              ),
               _detailField(
                 'طريقة الدفع',
                 AppFormatters.paymentMethodLabel(v.paymentMethod),
@@ -791,14 +818,34 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
               if (v.bankAccount != null)
                 _detailField('الحساب البنكي', v.bankAccount!.displayName),
               if (v.bankReference != null && v.bankReference!.isNotEmpty)
-                _detailField('المرجع البنكي', v.bankReference!),
+                _detailField(
+                  'المرجع البنكي',
+                  v.bankReference!,
+                  style: AppTypography.code(),
+                ),
               if (v.bankExecutionDate != null &&
                   v.bankExecutionDate!.isNotEmpty)
-                _detailField('تاريخ تنفيذ التحويل', v.bankExecutionDate!),
+                _detailField(
+                  'تاريخ تنفيذ التحويل',
+                  v.bankExecutionDate!,
+                  style: AppTypography.tabular(),
+                ),
               if (v.cheque != null) ...[
-                _detailField('رقم الشيك', '#${v.cheque!.chequeNo}'),
-                _detailField('تاريخ إصدار الشيك', v.cheque!.issuedOn),
-                _detailField('تاريخ استحقاق الشيك', v.cheque!.dueOn),
+                _detailField(
+                  'رقم الشيك',
+                  '#${v.cheque!.chequeNo}',
+                  style: AppTypography.code(),
+                ),
+                _detailField(
+                  'تاريخ إصدار الشيك',
+                  v.cheque!.issuedOn,
+                  style: AppTypography.tabular(),
+                ),
+                _detailField(
+                  'تاريخ استحقاق الشيك',
+                  v.cheque!.dueOn,
+                  style: AppTypography.tabular(),
+                ),
                 SizedBox(
                   width: 170,
                   child: Column(
@@ -818,11 +865,23 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
                 ),
               ] else if (v.draftChequeNo != null &&
                   v.draftChequeNo!.isNotEmpty) ...[
-                _detailField('رقم الشيك (مسودة)', '#${v.draftChequeNo}'),
+                _detailField(
+                  'رقم الشيك (مسودة)',
+                  '#${v.draftChequeNo}',
+                  style: AppTypography.code(),
+                ),
                 if (v.draftChequeIssuedOn != null)
-                  _detailField('تاريخ الإصدار', v.draftChequeIssuedOn!),
+                  _detailField(
+                    'تاريخ الإصدار',
+                    v.draftChequeIssuedOn!,
+                    style: AppTypography.tabular(),
+                  ),
                 if (v.draftChequeDueOn != null)
-                  _detailField('تاريخ الاستحقاق', v.draftChequeDueOn!),
+                  _detailField(
+                    'تاريخ الاستحقاق',
+                    v.draftChequeDueOn!,
+                    style: AppTypography.tabular(),
+                  ),
               ],
               if (v.creator != null)
                 _detailField('أُنشئ بواسطة', v.creator!.fullName),
@@ -844,7 +903,7 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
     );
   }
 
-  Widget _detailField(String label, String value) {
+  Widget _detailField(String label, String value, {TextStyle? style}) {
     return SizedBox(
       width: 180,
       child: Column(
@@ -857,11 +916,13 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
           const SizedBox(height: 2),
           Text(
             value,
-            style: const TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w600,
-              color: AppTheme.textPrimary,
-            ),
+            style:
+                style ??
+                const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.textPrimary,
+                ),
           ),
         ],
       ),
@@ -966,7 +1027,7 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
                       Expanded(
                         child: Text(
                           'بند #${idx + 1}: ${line.project?.displayName ?? (line.projectId != null ? 'مشروع #${line.projectId}' : 'بند عام')}',
-                          style: const TextStyle(
+                          style: AppTypography.code(
                             fontWeight: FontWeight.w700,
                             fontSize: 13.5,
                           ),
@@ -1069,8 +1130,8 @@ class _VoucherDetailDialogState extends State<VoucherDetailDialog> {
                       _isUploading
                           ? 'جاري الرفع...'
                           : (v.paymentMethod == 'bank_transfer'
-                              ? 'رفع إثبات التحويل'
-                              : 'إرفاق مستند'),
+                                ? 'رفع إثبات التحويل'
+                                : 'إرفاق مستند'),
                     ),
                   ),
                   OutlinedButton.icon(
@@ -1211,10 +1272,7 @@ class _CorrectionVoucherDialogState extends State<_CorrectionVoucherDialog> {
         return;
       }
       chosenLines.add(
-        CorrectVoucherLineInput(
-          relatedLineId: line.id,
-          amount: amt,
-        ),
+        CorrectVoucherLineInput(relatedLineId: line.id, amount: amt),
       );
     }
 
@@ -1241,13 +1299,15 @@ class _CorrectionVoucherDialogState extends State<_CorrectionVoucherDialog> {
           paymentMethod: _paymentMethod,
           voucherDate: _voucherDate,
           reason: _reasonController.text.trim(),
-          bankAccountId:
-              _paymentMethod == 'bank_transfer' ? _bankAccountId : null,
+          bankAccountId: _paymentMethod == 'bank_transfer'
+              ? _bankAccountId
+              : null,
           bankReference: _paymentMethod == 'bank_transfer'
               ? _bankRefController.text.trim()
               : null,
-          bankExecutionDate:
-              _paymentMethod == 'bank_transfer' ? _bankExecutionDate : null,
+          bankExecutionDate: _paymentMethod == 'bank_transfer'
+              ? _bankExecutionDate
+              : null,
           lines: chosenLines,
         ),
       );
@@ -1274,240 +1334,259 @@ class _CorrectionVoucherDialogState extends State<_CorrectionVoucherDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(
-        'سند تصحيح / استرجاع للسند ${widget.originalVoucher.voucherNo ?? '#${widget.originalVoucher.id}'}',
-        style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
-      ),
-      content: SizedBox(
-        width: 580,
-        child: SingleChildScrollView(
-          child: Form(
-            key: _formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (_errorMessage != null) ...[
-                  ErrorBanner(message: _errorMessage!),
-                  const SizedBox(height: 12),
-                ],
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: [
-                    SizedBox(
-                      width: 220,
-                      child: DateField(
-                        label: 'تاريخ التصحيح *',
-                        value: _voucherDate,
-                        enabled: !_isSubmitting,
-                        onChanged: (v) {
-                          if (v != null) setState(() => _voucherDate = v);
-                        },
-                      ),
-                    ),
-                    SizedBox(
-                      width: 220,
-                      child: DropdownButtonFormField<String>(
-                        initialValue: _paymentMethod,
-                        decoration: const InputDecoration(
-                          labelText: 'طريقة الدفع *',
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'cash',
-                            child: Text('نقدي (عهدة)'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'bank_transfer',
-                            child: Text('تحويل بنكي'),
-                          ),
-                        ],
-                        onChanged: _isSubmitting
-                            ? null
-                            : (v) {
-                                if (v != null) {
-                                  setState(() => _paymentMethod = v);
-                                }
-                              },
-                      ),
-                    ),
-                  ],
-                ),
-                if (_paymentMethod == 'bank_transfer') ...[
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<int?>(
-                    initialValue: _bankAccountId,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'الحساب البنكي *',
-                    ),
-                    items: widget.bankAccounts
-                        .map(
-                          (b) => DropdownMenuItem<int?>(
-                            value: b.id,
-                            child: Text(b.displayName),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: _isSubmitting
-                        ? null
-                        : (v) => setState(() => _bankAccountId = v),
+    return KeyboardDialogScope(
+      onSubmit: _submit,
+      onCancel: () => Navigator.of(context).pop(),
+      isSubmitting: _isSubmitting,
+      child: AlertDialog(
+        title: Text(
+          'سند تصحيح / استرجاع للسند ${widget.originalVoucher.voucherNo ?? '#${widget.originalVoucher.id}'}',
+          style: AppTypography.code(
+            fontSize: 16.5,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 580),
+          child: SingleChildScrollView(
+            child: Form(
+              key: _formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ActiveCompanyBanner(
+                    client: widget.apiService.client,
+                    compact: true,
                   ),
                   const SizedBox(height: 10),
+                  if (_errorMessage != null) ...[
+                    ErrorBanner(message: _errorMessage!),
+                    const SizedBox(height: 12),
+                  ],
                   Wrap(
                     spacing: 12,
-                    runSpacing: 10,
+                    runSpacing: 12,
                     children: [
                       SizedBox(
-                        width: 240,
-                        child: TextFormField(
-                          controller: _bankRefController,
+                        width: 220,
+                        child: DateField(
+                          label: 'تاريخ التصحيح *',
+                          value: _voucherDate,
                           enabled: !_isSubmitting,
-                          decoration: const InputDecoration(
-                            labelText: 'المرجع البنكي (اختياري)',
-                          ),
+                          onChanged: (v) {
+                            if (v != null) setState(() => _voucherDate = v);
+                          },
                         ),
                       ),
                       SizedBox(
                         width: 220,
-                        child: DateField(
-                          label: 'تاريخ تنفيذ التحويل',
-                          value: _bankExecutionDate,
-                          allowClear: true,
-                          enabled: !_isSubmitting,
-                          onChanged: (v) =>
-                              setState(() => _bankExecutionDate = v),
+                        child: DropdownButtonFormField<String>(
+                          initialValue: _paymentMethod,
+                          decoration: const InputDecoration(
+                            labelText: 'طريقة الدفع *',
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                              value: 'cash',
+                              child: Text('نقدي (عهدة)'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'bank_transfer',
+                              child: Text('تحويل بنكي'),
+                            ),
+                          ],
+                          onChanged: _isSubmitting
+                              ? null
+                              : (v) {
+                                  if (v != null) {
+                                    setState(() => _paymentMethod = v);
+                                  }
+                                },
                         ),
                       ),
                     ],
                   ),
-                ],
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _reasonController,
-                  enabled: !_isSubmitting,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'سبب التصحيح / الاسترجاع *',
-                    hintText: 'مثال: استرجاع مبلغ زائد من المقاول',
-                  ),
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'يرجى إدخال سبب التصحيح'
-                      : null,
-                ),
-                const SizedBox(height: 14),
-                const Text(
-                  'البنود المشمولة بالتصحيح / الاسترجاع:',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
-                ),
-                const SizedBox(height: 8),
-                ...widget.originalVoucher.lines.map((line) {
-                  final checked = _selectedLines[line.id] == true;
-                  return Card(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    child: Padding(
-                      padding: const EdgeInsets.all(10),
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final isNarrow = constraints.maxWidth < 380;
-                          final amountField = SizedBox(
-                            width: isNarrow ? double.infinity : 150,
-                            child: TextFormField(
-                              controller: _amountControllers[line.id],
-                              enabled: !_isSubmitting && checked,
-                              textDirection: TextDirection.ltr,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                decimal: true,
-                              ),
-                              decoration: const InputDecoration(
-                                labelText: 'مبلغ التصحيح',
-                                isDense: true,
-                              ),
+                  if (_paymentMethod == 'bank_transfer') ...[
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<int?>(
+                      initialValue: _bankAccountId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'الحساب البنكي *',
+                      ),
+                      items: widget.bankAccounts
+                          .map(
+                            (b) => DropdownMenuItem<int?>(
+                              value: b.id,
+                              child: Text(b.displayName),
                             ),
-                          );
-                          final infoRow = Row(
-                            children: [
-                              Checkbox(
-                                value: checked,
-                                onChanged: _isSubmitting
-                                    ? null
-                                    : (val) {
-                                        setState(() {
-                                          _selectedLines[line.id] =
-                                              val ?? false;
-                                        });
-                                      },
-                              ),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      line.project?.displayName ??
-                                          'بند #${line.id}',
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 13,
-                                      ),
+                          )
+                          .toList(),
+                      onChanged: _isSubmitting
+                          ? null
+                          : (v) => setState(() => _bankAccountId = v),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 10,
+                      children: [
+                        SizedBox(
+                          width: 240,
+                          child: TextFormField(
+                            controller: _bankRefController,
+                            style: AppTypography.code(),
+                            enabled: !_isSubmitting,
+                            decoration: const InputDecoration(
+                              labelText: 'المرجع البنكي (اختياري)',
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 220,
+                          child: DateField(
+                            label: 'تاريخ تنفيذ التحويل',
+                            value: _bankExecutionDate,
+                            allowClear: true,
+                            enabled: !_isSubmitting,
+                            onChanged: (v) =>
+                                setState(() => _bankExecutionDate = v),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _reasonController,
+                    enabled: !_isSubmitting,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'سبب التصحيح / الاسترجاع *',
+                      hintText: 'مثال: استرجاع مبلغ زائد من المقاول',
+                    ),
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'يرجى إدخال سبب التصحيح'
+                        : null,
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'البنود المشمولة بالتصحيح / الاسترجاع:',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13.5,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  ...widget.originalVoucher.lines.map((line) {
+                    final checked = _selectedLines[line.id] == true;
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Builder(
+                          builder: (context) {
+                            final isNarrow =
+                                MediaQuery.sizeOf(context).width < 540;
+                            final amountField = SizedBox(
+                              width: isNarrow ? double.infinity : 150,
+                              child: TextFormField(
+                                controller: _amountControllers[line.id],
+                                enabled: !_isSubmitting && checked,
+                                textDirection: TextDirection.ltr,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                      decimal: true,
                                     ),
-                                    Text(
-                                      'الأصل: ${AppFormatters.formatMoney(line.amount, showCurrency: true)}',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: AppTheme.textSecondary,
-                                      ),
-                                    ),
-                                  ],
+                                decoration: const InputDecoration(
+                                  labelText: 'مبلغ التصحيح',
+                                  isDense: true,
                                 ),
                               ),
-                              if (!isNarrow) ...[
-                                const SizedBox(width: 8),
+                            );
+                            final infoRow = Row(
+                              children: [
+                                Checkbox(
+                                  value: checked,
+                                  onChanged: _isSubmitting
+                                      ? null
+                                      : (val) {
+                                          setState(() {
+                                            _selectedLines[line.id] =
+                                                val ?? false;
+                                          });
+                                        },
+                                ),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        line.project?.displayName ??
+                                            'بند #${line.id}',
+                                        style: AppTypography.code(
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                      Text(
+                                        'الأصل: ${AppFormatters.formatMoney(line.amount, showCurrency: true)}',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: AppTheme.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (!isNarrow) ...[
+                                  const SizedBox(width: 8),
+                                  amountField,
+                                ],
+                              ],
+                            );
+                            if (!isNarrow) return infoRow;
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                infoRow,
+                                const SizedBox(height: 8),
                                 amountField,
                               ],
-                            ],
-                          );
-                          if (!isNarrow) return infoRow;
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              infoRow,
-                              const SizedBox(height: 8),
-                              amountField,
-                            ],
-                          );
-                        },
+                            );
+                          },
+                        ),
                       ),
-                    ),
-                  );
-                }),
-              ],
+                    );
+                  }),
+                ],
+              ),
             ),
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton.icon(
+            onPressed: _isSubmitting ? null : _submit,
+            icon: _isSubmitting
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.check, size: 18),
+            label: Text(_isSubmitting ? 'جاري التنفيذ...' : 'تنفيذ التصحيح'),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(),
-          child: const Text('إلغاء'),
-        ),
-        FilledButton.icon(
-          onPressed: _isSubmitting ? null : _submit,
-          icon: _isSubmitting
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Colors.white,
-                  ),
-                )
-              : const Icon(Icons.check, size: 18),
-          label: Text(_isSubmitting ? 'جاري التنفيذ...' : 'تنفيذ التصحيح'),
-        ),
-      ],
     );
   }
 }

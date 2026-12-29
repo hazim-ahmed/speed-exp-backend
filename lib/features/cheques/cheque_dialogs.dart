@@ -1,4 +1,3 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/core.dart';
@@ -8,26 +7,15 @@ import '../../widgets/widgets.dart';
 import '../banks/bank_dialogs.dart';
 
 class ChequeTransitionInput {
-  const ChequeTransitionInput({
-    required this.eventDate,
-    this.note,
-  });
+  const ChequeTransitionInput({required this.eventDate, this.note});
 
   final String eventDate;
   final String? note;
 }
 
-String _inferMimeType(String filename) {
-  final lower = filename.toLowerCase();
-  if (lower.endsWith('.pdf')) return 'application/pdf';
-  if (lower.endsWith('.png')) return 'image/png';
-  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
-  if (lower.endsWith('.webp')) return 'image/webp';
-  return 'application/octet-stream';
-}
-
 Future<ChequeTransitionInput?> showChequeTransitionDialog(
   BuildContext context, {
+  required ApiService apiService,
   required ChequeModel cheque,
   required String actionTitle,
   required String actionDescription,
@@ -37,6 +25,7 @@ Future<ChequeTransitionInput?> showChequeTransitionDialog(
     context: context,
     barrierDismissible: false,
     builder: (_) => _ChequeTransitionDialog(
+      apiService: apiService,
       cheque: cheque,
       actionTitle: actionTitle,
       actionDescription: actionDescription,
@@ -47,12 +36,14 @@ Future<ChequeTransitionInput?> showChequeTransitionDialog(
 
 class _ChequeTransitionDialog extends StatefulWidget {
   const _ChequeTransitionDialog({
+    required this.apiService,
     required this.cheque,
     required this.actionTitle,
     required this.actionDescription,
     required this.accentColor,
   });
 
+  final ApiService apiService;
   final ChequeModel cheque;
   final String actionTitle;
   final String actionDescription;
@@ -73,86 +64,100 @@ class _ChequeTransitionDialogState extends State<_ChequeTransitionDialog> {
     super.dispose();
   }
 
+  void _submit() {
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    final note = _noteController.text.trim();
+    Navigator.of(context).pop(
+      ChequeTransitionInput(
+        eventDate: _eventDate,
+        note: note.isEmpty ? null : note,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.actionTitle),
-      content: SizedBox(
-        width: 440,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: widget.accentColor.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: widget.accentColor.withValues(alpha: 0.35),
+    return KeyboardDialogScope(
+      onSubmit: _submit,
+      onCancel: () => Navigator.of(context).pop(),
+      isSubmitting: false,
+      child: AlertDialog(
+        scrollable: true,
+        title: Text(widget.actionTitle),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ActiveCompanyBanner(
+                client: widget.apiService.client,
+                compact: true,
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: widget.accentColor.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: widget.accentColor.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'شيك رقم: ${widget.cheque.chequeNo}',
+                      style: AppTypography.code(
+                        fontWeight: FontWeight.w800,
+                        color: widget.accentColor,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      widget.actionDescription,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'شيك رقم: ${widget.cheque.chequeNo}',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      color: widget.accentColor,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    widget.actionDescription,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: AppTheme.textPrimary,
-                    ),
-                  ),
-                ],
+              const SizedBox(height: 14),
+              DateField(
+                label: 'تاريخ الحدث *',
+                value: _eventDate,
+                onChanged: (v) {
+                  if (v != null) setState(() => _eventDate = v);
+                },
               ),
-            ),
-            const SizedBox(height: 14),
-            DateField(
-              label: 'تاريخ الحدث *',
-              value: _eventDate,
-              onChanged: (v) {
-                if (v != null) setState(() => _eventDate = v);
-              },
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _noteController,
-              maxLines: 2,
-              decoration: const InputDecoration(
-                labelText: 'ملاحظة (اختياري)',
-                hintText: 'مثال: تم التسليم للمستفيد أو تم الصرف من البنك',
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _noteController,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'ملاحظة (اختياري)',
+                  hintText: 'مثال: تم التسليم للمستفيد أو تم الصرف من البنك',
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('تراجع'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: widget.accentColor),
+            onPressed: _submit,
+
+            child: const Text('تأكيد التنفيذ'),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('تراجع'),
-        ),
-        FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: widget.accentColor),
-          onPressed: () {
-            Navigator.of(context).pop(
-              ChequeTransitionInput(
-                eventDate: _eventDate,
-                note: _noteController.text.trim().isEmpty
-                    ? null
-                    : _noteController.text.trim(),
-              ),
-            );
-          },
-          child: const Text('تأكيد التنفيذ'),
-        ),
-      ],
     );
   }
 }
@@ -164,18 +169,13 @@ Future<void> showChequeDetailDialog(
 }) {
   return showDialog<void>(
     context: context,
-    builder: (_) => _ChequeDetailDialog(
-      apiService: apiService,
-      chequeId: chequeId,
-    ),
+    builder: (_) =>
+        _ChequeDetailDialog(apiService: apiService, chequeId: chequeId),
   );
 }
 
 class _ChequeDetailDialog extends StatefulWidget {
-  const _ChequeDetailDialog({
-    required this.apiService,
-    required this.chequeId,
-  });
+  const _ChequeDetailDialog({required this.apiService, required this.chequeId});
 
   final ApiService apiService;
   final int chequeId;
@@ -218,7 +218,10 @@ class _ChequeDetailDialogState extends State<_ChequeDetailDialog> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'تعذر تحميل تفاصيل الشيك: $e';
+        _error = AppErrorMessages.friendly(
+          e,
+          fallback: 'تعذر تحميل تفاصيل الشيك.',
+        );
         _loading = false;
       });
     }
@@ -226,45 +229,88 @@ class _ChequeDetailDialogState extends State<_ChequeDetailDialog> {
 
   Future<void> _uploadEventProof(ChequeEventModel event) async {
     if (_uploadingEventIds.contains(event.id)) return;
-    final picked = await FilePicker.platform.pickFiles(
-      withData: true,
-      type: FileType.custom,
-      allowedExtensions: const ['pdf', 'png', 'jpg', 'jpeg', 'webp'],
+    PickedAttachmentData? selected;
+    final file = await showDialog<PickedAttachmentData>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) {
+          void submit() {
+            if (selected != null && ModalRoute.of(ctx)?.isCurrent == true) {
+              Navigator.of(ctx).pop(selected);
+            }
+          }
+
+          return KeyboardDialogScope(
+            onSubmit: submit,
+            onCancel: () => Navigator.of(ctx).pop(),
+            child: AlertDialog(
+              scrollable: true,
+              title: Text(
+                'إثبات حدث الشيك • ${event.eventDate}',
+                style: AppTypography.tabular(fontSize: 16),
+              ),
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ActiveCompanyBanner(
+                      client: widget.apiService.client,
+                      compact: true,
+                    ),
+                    const SizedBox(height: 12),
+                    WebAttachmentDropZone(
+                      selectedFile: selected,
+                      isRequired: true,
+                      onChanged: (value) => update(() => selected = value),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('تراجع'),
+                ),
+                FilledButton(
+                  onPressed: selected == null ? null : submit,
+                  child: const Text('رفع الإثبات'),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
     );
-    if (picked == null || picked.files.isEmpty) return;
-    final file = picked.files.first;
-    final bytes = file.bytes;
-    if (bytes == null || bytes.isEmpty) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر قراءة محتوى الملف المختار.')),
-      );
-      return;
-    }
+    if (!mounted || file == null) return;
 
     setState(() => _uploadingEventIds.add(event.id));
     try {
       await widget.apiService.uploadAttachment(
-        bytes: bytes,
-        filename: file.name,
-        mimeType: _inferMimeType(file.name),
+        bytes: file.bytes,
+        filename: file.filename,
+        mimeType: file.mimeType,
         attachmentType: 'cheque_${event.status}',
         chequeEventId: event.id,
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('تم رفع المرفق "${file.name}" بنجاح')),
+        SnackBar(content: Text('تم رفع المرفق "${file.filename}" بنجاح')),
       );
       await _loadCheque();
     } on ApiException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('فشل رفع المرفق: ${e.message}')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('فشل رفع المرفق: ${e.message}')));
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('حدث خطأ أثناء رفع المرفق: $e')),
+        SnackBar(
+          content: Text(
+            AppErrorMessages.friendly(e, fallback: 'حدث خطأ أثناء رفع المرفق.'),
+          ),
+        ),
       );
     } finally {
       if (mounted) {
@@ -299,6 +345,11 @@ class _ChequeDetailDialogState extends State<_ChequeDetailDialog> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            ActiveCompanyBanner(
+              client: widget.apiService.client,
+              compact: true,
+            ),
+            const SizedBox(height: 10),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
               child: Row(
@@ -313,7 +364,7 @@ class _ChequeDetailDialogState extends State<_ChequeDetailDialog> {
                               : 'تفاصيل الشيك #${widget.chequeId}',
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: AppTypography.code(
                             fontSize: 17,
                             fontWeight: FontWeight.w800,
                           ),
@@ -351,39 +402,39 @@ class _ChequeDetailDialogState extends State<_ChequeDetailDialog> {
                       ),
                     )
                   : _loading || c == null
-                      ? const LoadingView(message: 'جاري تحميل تفاصيل الشيك...')
-                      : SingleChildScrollView(
-                          padding: const EdgeInsets.all(20),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              _buildInfoSummary(c),
-                              const SizedBox(height: 16),
-                              SectionCard(
-                                title:
-                                    'السجل الزمني لأحداث الشيك والمرفقات (${c.events.length})',
-                                subtitle:
-                                    'يمكنك رفع صورة الشيك أو إشعار التسليم/الصرف على أي حدث',
-                                child: c.events.isEmpty
-                                    ? const EmptyState(
-                                        title: 'لا توجد أحداث مسجلة',
-                                        icon: Icons.timeline_outlined,
-                                      )
-                                    : Column(
-                                        children: [
-                                          for (var i = 0;
-                                              i < c.events.length;
-                                              i++) ...[
-                                            if (i > 0)
-                                              const SizedBox(height: 12),
-                                            _buildEventCard(c.events[i]),
-                                          ],
-                                        ],
-                                      ),
-                              ),
-                            ],
+                  ? const LoadingView(message: 'جاري تحميل تفاصيل الشيك...')
+                  : SingleChildScrollView(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _buildInfoSummary(c),
+                          const SizedBox(height: 16),
+                          SectionCard(
+                            title:
+                                'السجل الزمني لأحداث الشيك والمرفقات (${c.events.length})',
+                            subtitle: 'يمكنك رفع صورة الشيك أو إشعار التسليم/الصرف على أي حدث',
+                            child: c.events.isEmpty
+                                ? const EmptyState(
+                                    title: 'لا توجد أحداث مسجلة',
+                                    icon: Icons.timeline_outlined,
+                                  )
+                                : Column(
+                                    children: [
+                                      for (
+                                        var i = 0;
+                                        i < c.events.length;
+                                        i++
+                                      ) ...[
+                                        if (i > 0) const SizedBox(height: 12),
+                                        _buildEventCard(c.events[i]),
+                                      ],
+                                    ],
+                                  ),
                           ),
-                        ),
+                        ],
+                      ),
+                    ),
             ),
             const Divider(),
             Padding(
@@ -426,23 +477,23 @@ class _ChequeDetailDialogState extends State<_ChequeDetailDialog> {
           ),
           _InfoItem(
             label: 'تاريخ الإصدار',
-            value: c.issuedOn,
+            valueWidget: Text(c.issuedOn, style: AppTypography.tabular()),
           ),
           _InfoItem(
             label: 'تاريخ الاستحقاق',
-            value: c.dueOn,
+            valueWidget: Text(c.dueOn, style: AppTypography.tabular()),
           ),
           _InfoItem(
             label: 'السند المرتبط',
-            value: c.voucher != null
-                ? '${c.voucher!.voucherNo ?? '#${c.voucher!.id}'} (${AppFormatters.voucherDirectionLabel(c.voucher!.direction)})'
-                : 'سند #${c.voucherId}',
+            valueWidget: Text(
+              c.voucher != null
+                  ? '${c.voucher!.voucherNo ?? '#${c.voucher!.id}'} (${AppFormatters.voucherDirectionLabel(c.voucher!.direction)})'
+                  : 'سند #${c.voucherId}',
+              style: AppTypography.code(),
+            ),
           ),
           if (c.voucher != null)
-            _InfoItem(
-              label: 'الطرف / المستفيد',
-              value: c.voucher!.partyName,
-            ),
+            _InfoItem(label: 'الطرف / المستفيد', value: c.voucher!.partyName),
         ],
       ),
     );
@@ -474,7 +525,7 @@ class _ChequeDetailDialogState extends State<_ChequeDetailDialog> {
                   StatusBadge.chequeStatus(event.status),
                   Text(
                     'تاريخ الحدث: ${event.eventDate}',
-                    style: const TextStyle(
+                    style: AppTypography.tabular(
                       fontWeight: FontWeight.w700,
                       fontSize: 13.5,
                     ),
@@ -506,10 +557,7 @@ class _ChequeDetailDialogState extends State<_ChequeDetailDialog> {
           ],
           if (event.note != null && event.note!.isNotEmpty) ...[
             const SizedBox(height: 6),
-            Text(
-              'ملاحظة: ${event.note}',
-              style: const TextStyle(fontSize: 13),
-            ),
+            Text('ملاحظة: ${event.note}', style: const TextStyle(fontSize: 13)),
           ],
           if (event.attachments.isNotEmpty) ...[
             const SizedBox(height: 10),
@@ -547,11 +595,7 @@ class _ChequeDetailDialogState extends State<_ChequeDetailDialog> {
 }
 
 class _InfoItem extends StatelessWidget {
-  const _InfoItem({
-    required this.label,
-    this.value,
-    this.valueWidget,
-  });
+  const _InfoItem({required this.label, this.value, this.valueWidget});
 
   final String label;
   final String? value;
@@ -566,10 +610,7 @@ class _InfoItem extends StatelessWidget {
         children: [
           Text(
             label,
-            style: const TextStyle(
-              fontSize: 12,
-              color: AppTheme.textSecondary,
-            ),
+            style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
           ),
           const SizedBox(height: 3),
           valueWidget ??

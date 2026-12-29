@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/core.dart';
@@ -172,6 +174,7 @@ class _ProjectCategoryDetailDialogState
   bool _loading = true;
   String? _error;
   ProjectCategoryDetailReport? _report;
+  int _requestSeq = 0;
 
   @override
   void initState() {
@@ -188,6 +191,7 @@ class _ProjectCategoryDetailDialogState
   }
 
   Future<void> _loadDetail() async {
+    final seq = ++_requestSeq;
     setState(() {
       _loading = true;
       _error = null;
@@ -198,21 +202,18 @@ class _ProjectCategoryDetailDialogState
         widget.initialCategory.expenseCategoryId,
         asOfDate: _asOfDate,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
         _report = detail;
         _loading = false;
       });
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.message;
-        _loading = false;
-      });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
-        _error = 'تعذر تحميل الكشف التفصيلي للبند: $e';
+        _error = AppErrorMessages.friendly(
+          e,
+          fallback: 'تعذر تحميل الكشف التفصيلي للبند.',
+        );
         _loading = false;
       });
     }
@@ -220,6 +221,10 @@ class _ProjectCategoryDetailDialogState
 
   @override
   Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final maxWidth = math.max(0.0, math.min(1080.0, size.width - 24));
+    final maxHeight = size.height * 0.90;
+
     final cat = _report?.category ?? widget.initialCategory;
     final projectCode =
         _report?.project.costCenterCode ?? widget.initialProjectCode;
@@ -230,149 +235,180 @@ class _ProjectCategoryDetailDialogState
         ? 'مشروع $projectCode — بند ${cat.expenseCategoryName}'
         : 'كشف تفصيلي لبند: ${cat.expenseCategoryName}';
 
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1080, maxHeight: 780),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Header
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 14, 12, 12),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: AppTheme.primaryColor.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(12),
+    return KeyboardDialogScope(
+      onCancel: () => Navigator.of(context).pop(),
+      child: Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Header
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 14, 12, 12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppTheme.primaryColor.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.analytics_outlined,
+                        color: AppTheme.primaryColor,
+                        size: 24,
+                      ),
                     ),
-                    child: const Icon(
-                      Icons.analytics_outlined,
-                      color: AppTheme.primaryColor,
-                      size: 24,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              titleText,
-                              style: const TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w800,
-                                color: AppTheme.textPrimary,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                titleText,
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppTheme.textPrimary,
+                                ),
                               ),
-                            ),
-                            StatusBadge(
-                              label:
-                                  '${cat.shareOfPaidPercent}% من صرف المشروع',
-                              color: AppTheme.primaryColor,
-                              icon: Icons.pie_chart_outline_rounded,
-                            ),
-                            if (projectStatus != null &&
-                                projectStatus.isNotEmpty)
-                              StatusBadge.projectStatus(projectStatus),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          [
-                            if (projectName != null &&
-                                projectName.trim().isNotEmpty)
-                              'اسم المشروع: $projectName',
-                            if ((_report?.asOfDate ?? _asOfDate) != null)
-                              'حتى تاريخ: ${_report?.asOfDate ?? _asOfDate}',
-                            'تفصيل حركات الصرف الفعلي والتكلفة المنفذة والالتزامات على البند',
-                          ].join(' • '),
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            color: AppTheme.textSecondary,
+                              if (projectCode != null &&
+                                  projectCode.trim().isNotEmpty)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.primaryContainer,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: AppTheme.primaryColor
+                                          .withValues(alpha: 0.25),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    projectCode.trim(),
+                                    style: AppTypography.code(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTheme.primaryColor,
+                                    ),
+                                  ),
+                                ),
+                              StatusBadge(
+                                label:
+                                    '${cat.shareOfPaidPercent}% من صرف المشروع',
+                                color: AppTheme.primaryColor,
+                                icon: Icons.pie_chart_outline_rounded,
+                              ),
+                              if (projectStatus != null &&
+                                  projectStatus.isNotEmpty)
+                                StatusBadge.projectStatus(projectStatus),
+                            ],
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 4),
+                          Text(
+                            [
+                              if (projectName != null &&
+                                  projectName.trim().isNotEmpty)
+                                'اسم المشروع: $projectName',
+                              if ((_report?.asOfDate ?? _asOfDate) != null)
+                                'حتى تاريخ: ${_report?.asOfDate ?? _asOfDate}',
+                              'تفصيل حركات الصرف الفعلي والتكلفة المنفذة والالتزامات على البند',
+                            ].join(' • '),
+                            style: AppTypography.tabular(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: 'إغلاق',
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
+                    IconButton(
+                      tooltip: 'إغلاق (Esc)',
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const Divider(),
-            // Filter & Refresh Toolbar
-            Container(
-              color: AppTheme.surfaceBg,
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-              child: Wrap(
-                spacing: 12,
-                runSpacing: 10,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                alignment: WrapAlignment.spaceBetween,
-                children: [
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      SizedBox(
-                        width: 230,
-                        child: DateField(
-                          label: 'حتى تاريخ (اختياري)',
-                          value: _asOfDate,
-                          allowClear: true,
-                          onChanged: (v) {
-                            setState(() => _asOfDate = v);
-                            _loadDetail();
-                          },
-                        ),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: _loading ? null : _loadDetail,
-                        icon: const Icon(Icons.refresh, size: 18),
-                        label: const Text('تحديث الكشف'),
-                      ),
-                    ],
-                  ),
-                  if (_loading && _report != null)
-                    const Row(
-                      mainAxisSize: MainAxisSize.min,
+              const Divider(height: 1),
+              // Filter & Refresh Toolbar
+              Container(
+                color: AppTheme.surfaceBg,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  alignment: WrapAlignment.spaceBetween,
+                  children: [
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                        SizedBox(width: 8),
-                        Text(
-                          'جاري التحديث...',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: AppTheme.textSecondary,
+                          width: 230,
+                          child: DateField(
+                            label: 'حتى تاريخ (اختياري)',
+                            value: _asOfDate,
+                            allowClear: true,
+                            onChanged: (v) {
+                              setState(() => _asOfDate = v);
+                              _loadDetail();
+                            },
                           ),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: _loading ? null : _loadDetail,
+                          icon: const Icon(Icons.refresh, size: 18),
+                          label: const Text('تحديث الكشف'),
                         ),
                       ],
                     ),
-                ],
+                    if (_loading && _report != null)
+                      const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                          SizedBox(width: 8),
+                          Text(
+                            'جاري التحديث...',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
               ),
-            ),
-            const Divider(),
-            // Body: KPI cards + Tabbed details
-            Expanded(
-              child: _buildBody(cat),
-            ),
-          ],
+              const Divider(height: 1),
+              if (_loading && _report != null)
+                const LinearProgressIndicator(minHeight: 3),
+              // Body: KPI cards + Tabbed details
+              Expanded(
+                child: _buildBody(cat),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -543,8 +579,7 @@ class _ProjectCategoryDetailDialogState
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
+      child: WebDataTableScroll(
         child: DataTable(
           columns: const [
             DataColumn(label: Text('رقم السند')),
@@ -562,10 +597,21 @@ class _ProjectCategoryDetailDialogState
                 DataCell(
                   Text(
                     _textOrDash(v.voucherNo),
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                    style: AppTypography.code(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-                DataCell(Text(_textOrDash(v.voucherDate))),
+                DataCell(
+                  Text(
+                    _textOrDash(v.voucherDate),
+                    style: AppTypography.tabular(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
                 DataCell(
                   Row(
                     mainAxisSize: MainAxisSize.min,
@@ -643,8 +689,7 @@ class _ProjectCategoryDetailDialogState
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
+      child: WebDataTableScroll(
         child: DataTable(
           columns: const [
             DataColumn(label: Text('المقاول')),
@@ -702,8 +747,9 @@ class _ProjectCategoryDetailDialogState
                       if (hasOpening)
                         Text(
                           'يشمل افتتاحي: ${AppFormatters.formatMoney(c.openingPaidAmount)}',
-                          style: const TextStyle(
-                            fontSize: 10.5,
+                          style: AppTypography.tabular(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
                             color: AppTheme.textSecondary,
                           ),
                         ),
@@ -785,8 +831,7 @@ class _ProjectCategoryDetailDialogState
                       ),
                     ),
                   )
-                : SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
+                : WebDataTableScroll(
                     child: DataTable(
                       columns: const [
                         DataColumn(label: Text('رقم المستخلص')),
@@ -803,12 +848,21 @@ class _ProjectCategoryDetailDialogState
                             DataCell(
                               Text(
                                 _textOrDash(ext.extractNo),
-                                style: const TextStyle(
+                                style: AppTypography.code(
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
                             ),
-                            DataCell(Text(_textOrDash(ext.extractDate))),
+                            DataCell(
+                              Text(
+                                _textOrDash(ext.extractDate),
+                                style: AppTypography.tabular(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
                             DataCell(
                               Text(
                                 _textOrDash(ext.contractorName),
@@ -870,8 +924,7 @@ class _ProjectCategoryDetailDialogState
                       ),
                     ),
                   )
-                : SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
+                : WebDataTableScroll(
                     child: DataTable(
                       columns: const [
                         DataColumn(label: Text('التاريخ')),
@@ -885,7 +938,15 @@ class _ProjectCategoryDetailDialogState
                         final hasExtract = _hasPositiveId(ce.extractId);
                         return DataRow(
                           cells: [
-                            DataCell(Text(_textOrDash(ce.effectiveDate))),
+                            DataCell(
+                              Text(
+                                _textOrDash(ce.effectiveDate),
+                                style: AppTypography.tabular(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
                             DataCell(
                               Row(
                                 mainAxisSize: MainAxisSize.min,
@@ -914,7 +975,16 @@ class _ProjectCategoryDetailDialogState
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
-                            DataCell(Text(_textOrDash(ce.referenceNo))),
+                            DataCell(
+                              Text(
+                                _textOrDash(ce.referenceNo),
+                                style: AppTypography.code(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.textSecondary,
+                                ),
+                              ),
+                            ),
                             DataCell(
                               ConstrainedBox(
                                 constraints:
@@ -953,8 +1023,7 @@ class _ProjectCategoryDetailDialogState
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
+      child: WebDataTableScroll(
         child: DataTable(
           columns: const [
             DataColumn(label: Text('رقم الأمر')),
@@ -972,10 +1041,21 @@ class _ProjectCategoryDetailDialogState
                 DataCell(
                   Text(
                     _textOrDash(o.orderNo),
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                    style: AppTypography.code(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-                DataCell(Text(_textOrDash(o.orderDate))),
+                DataCell(
+                  Text(
+                    _textOrDash(o.orderDate),
+                    style: AppTypography.tabular(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
                 DataCell(
                   Text(
                     _textOrDash(o.beneficiaryName),
@@ -1119,8 +1199,9 @@ class _CategoryKpiCard extends StatelessWidget {
             const SizedBox(height: 5),
             Text(
               footnote!,
-              style: const TextStyle(
-                fontSize: 11,
+              style: AppTypography.tabular(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
                 color: AppTheme.textSecondary,
               ),
             ),
@@ -1230,7 +1311,7 @@ class _ProjectCategoryBreakdownViewState
                 if (_searchController.text.trim().isNotEmpty)
                   Text(
                     'عرض ${filtered.length} من ${widget.categories.length} بند',
-                    style: const TextStyle(
+                    style: AppTypography.tabular(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
                       color: AppTheme.textSecondary,
@@ -1347,8 +1428,7 @@ class _ProjectCategoryBreakdownViewState
   }
 
   Widget _buildComparativeTable(List<ProjectCategoryBreakdown> items) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
+    return WebDataTableScroll(
       child: DataTable(
         showCheckboxColumn: false,
         columns: const [
@@ -1381,8 +1461,9 @@ class _ProjectCategoryBreakdownViewState
                     if (cat.contractorsCount > 0)
                       Text(
                         'عقود مقاولين: ${cat.contractorsCount}',
-                        style: const TextStyle(
-                          fontSize: 11,
+                        style: AppTypography.tabular(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
                           color: AppTheme.textSecondary,
                         ),
                       ),
@@ -1398,7 +1479,7 @@ class _ProjectCategoryBreakdownViewState
                     children: [
                       Text(
                         '${cat.shareOfPaidPercent}%',
-                        style: const TextStyle(
+                        style: AppTypography.tabular(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w800,
                           color: AppTheme.primaryColor,
@@ -1430,8 +1511,9 @@ class _ProjectCategoryBreakdownViewState
                     ),
                     Text(
                       'مباشر: ${AppFormatters.formatMoney(cat.directPaidAmount)} • مقاولون: ${AppFormatters.formatMoney(cat.contractorsPaidAmount)}',
-                      style: const TextStyle(
-                        fontSize: 10.5,
+                      style: AppTypography.tabular(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
                         color: AppTheme.textSecondary,
                       ),
                     ),
@@ -1458,8 +1540,9 @@ class _ProjectCategoryBreakdownViewState
                         cat.contractorsCount > 0)
                       Text(
                         'متبقي: ${AppFormatters.formatMoney(cat.remainingContractAmount)}',
-                        style: const TextStyle(
-                          fontSize: 10.5,
+                        style: AppTypography.tabular(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
                           color: AppTheme.textSecondary,
                         ),
                       ),
@@ -1481,8 +1564,9 @@ class _ProjectCategoryBreakdownViewState
                     if (!AppFormatters.isZeroAmount(cat.pendingCommitments))
                       Text(
                         'شيكات: ${AppFormatters.formatMoney(cat.pendingCheques)} • أوامر: ${AppFormatters.formatMoney(cat.openDisbursementOrders)}',
-                        style: const TextStyle(
-                          fontSize: 10.5,
+                        style: AppTypography.tabular(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
                           color: AppTheme.textSecondary,
                         ),
                       ),
@@ -1575,8 +1659,9 @@ class _InteractiveCategoryCard extends StatelessWidget {
                           category.contractorsCount > 0
                               ? 'عقود مقاولين مرتبطة: ${category.contractorsCount}'
                               : 'مصروفات مباشرة / بدون عقود مقاولين',
-                          style: const TextStyle(
-                            fontSize: 11.5,
+                          style: AppTypography.tabular(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
                             color: AppTheme.textSecondary,
                           ),
                         ),
@@ -1597,7 +1682,7 @@ class _InteractiveCategoryCard extends StatelessWidget {
                     ),
                     child: Text(
                       '${category.shareOfPaidPercent}%',
-                      style: const TextStyle(
+                      style: AppTypography.tabular(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
                         color: AppTheme.primaryColor,
@@ -1651,8 +1736,9 @@ class _InteractiveCategoryCard extends StatelessWidget {
                     const SizedBox(height: 3),
                     Text(
                       'مباشر: ${AppFormatters.formatMoney(category.directPaidAmount)} • مقاولون: ${AppFormatters.formatMoney(category.contractorsPaidAmount)}',
-                      style: const TextStyle(
-                        fontSize: 11,
+                      style: AppTypography.tabular(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
                         color: AppTheme.textSecondary,
                       ),
                     ),
@@ -1785,8 +1871,9 @@ class _MetricRow extends StatelessWidget {
           const SizedBox(height: 2),
           Text(
             subLabel!,
-            style: const TextStyle(
-              fontSize: 10.5,
+            style: AppTypography.tabular(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
               color: AppTheme.textSecondary,
             ),
           ),

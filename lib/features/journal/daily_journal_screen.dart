@@ -1,3 +1,4 @@
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/core.dart';
@@ -9,8 +10,10 @@ class DailyJournalScreen extends StatefulWidget {
   const DailyJournalScreen({
     super.key,
     required this.apiService,
+    this.initialQuery = const {},
   });
 
+  final Map<String, String> initialQuery;
   final ApiService apiService;
 
   @override
@@ -38,14 +41,58 @@ class _DailyJournalScreenState extends State<DailyJournalScreen> {
   @override
   void initState() {
     super.initState();
+    final q = widget.initialQuery;
+    _selectedDate = _validDate(q['date']) ?? AppFormatters.todayIso();
+    _fromDate = _validDate(q['from']);
+    _toDate = _validDate(q['to']);
+    _useDateRange = _fromDate != null || _toDate != null;
+    _selectedProjectId = int.tryParse(q['projectId'] ?? '');
+    _selectedPaymentMethod = const {
+      'bank_transfer',
+      'cheque',
+      'cash',
+    }.lookup(q['paymentMethod']);
+    _selectedDirection = const {
+      'receipt',
+      'disbursement',
+    }.lookup(q['direction']);
     _loadInitial();
   }
 
+  String? _validDate(String? value) {
+    final date = AppFormatters.parseIsoDate(value);
+    return date != null &&
+            date.year >= 2020 &&
+            date.year <= 2100 &&
+            AppFormatters.formatIsoDate(date) == value
+        ? value
+        : null;
+  }
+
+  void _syncUrl() {
+    final router = GoRouter.maybeOf(context);
+    if (router == null) return;
+    final uri = router.routeInformationProvider.value.uri;
+    if (uri.path != '/journal') return;
+    final params = <String, String>{
+      if (!_useDateRange) 'date': _selectedDate,
+      if (_useDateRange && _fromDate != null) 'from': _fromDate!,
+      if (_useDateRange && _toDate != null) 'to': _toDate!,
+      if (_selectedProjectId != null) 'projectId': '$_selectedProjectId',
+      'paymentMethod': ?_selectedPaymentMethod,
+      'direction': ?_selectedDirection,
+    };
+    final next = Uri(
+      path: '/journal',
+      queryParameters: params.isEmpty ? null : params,
+    );
+    if (next != uri) {
+      Router.neglect(context, () => router.go(next.toString()));
+    }
+  }
+
   Future<void> _loadInitial() async {
-    await Future.wait([
-      _loadProjects(),
-      _loadJournal(),
-    ]);
+    await Future.wait([_loadProjects(), _loadJournal()]);
   }
 
   Future<void> _loadProjects() async {
@@ -63,6 +110,7 @@ class _DailyJournalScreenState extends State<DailyJournalScreen> {
 
   Future<void> _loadJournal() async {
     final requestSeq = ++_journalRequestSeq;
+    if (requestSeq > 1) _syncUrl();
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -129,7 +177,9 @@ class _DailyJournalScreenState extends State<DailyJournalScreen> {
         projects: _projects,
         initialFromDate: _useDateRange ? _fromDate : _selectedDate,
         initialToDate: _useDateRange ? _toDate : _selectedDate,
-        initialProjectId: _selectedProjectId,
+        initialProjectId: _projectMap.containsKey(_selectedProjectId)
+            ? _selectedProjectId
+            : null,
         initialPaymentMethod: _selectedPaymentMethod,
       ),
     );
@@ -149,13 +199,16 @@ class _DailyJournalScreenState extends State<DailyJournalScreen> {
             _buildFilterCard(),
             const SizedBox(height: 16),
             if (_errorMessage != null) ...[
-              ErrorBanner(
-                message: _errorMessage!,
-                onRetry: _loadJournal,
-              ),
+              ErrorBanner(message: _errorMessage!, onRetry: _loadJournal),
               const SizedBox(height: 16),
             ],
-            if (_isLoading)
+            SizedBox(
+              height: 3,
+              child: _isLoading && _journal != null
+                  ? const LinearProgressIndicator(minHeight: 3)
+                  : null,
+            ),
+            if (_isLoading && _journal == null)
               const LoadingView(message: 'جاري تحميل دفتر اليومية...')
             else if (_journal != null) ...[
               _buildKpiRow(_journal!),
@@ -205,8 +258,8 @@ class _DailyJournalScreenState extends State<DailyJournalScreen> {
     final periodLabel = period == null
         ? 'عرض الحركات المالية اليومية وحركة العهدة والبنوك والشيكات'
         : period.fromDate == period.toDate
-            ? 'الفترة: يوم ${period.fromDate}'
-            : 'الفترة: من ${period.fromDate} إلى ${period.toDate}';
+        ? 'الفترة: يوم ${period.fromDate}'
+        : 'الفترة: من ${period.fromDate} إلى ${period.toDate}';
 
     return Wrap(
       alignment: WrapAlignment.spaceBetween,
@@ -228,7 +281,7 @@ class _DailyJournalScreenState extends State<DailyJournalScreen> {
             const SizedBox(height: 4),
             Text(
               periodLabel,
-              style: const TextStyle(
+              style: AppTypography.tabular(
                 fontSize: 13.5,
                 color: AppTheme.textSecondary,
               ),
@@ -310,7 +363,9 @@ class _DailyJournalScreenState extends State<DailyJournalScreen> {
             ),
           ],
           DropdownButtonFormField<int?>(
-            initialValue: _selectedProjectId,
+            initialValue: _projectMap.containsKey(_selectedProjectId)
+                ? _selectedProjectId
+                : null,
             isExpanded: true,
             decoration: const InputDecoration(
               labelText: 'المشروع / مركز التكلفة',
@@ -325,6 +380,7 @@ class _DailyJournalScreenState extends State<DailyJournalScreen> {
                   value: p.id,
                   child: Text(
                     p.displayName,
+                    style: AppTypography.code(),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -335,14 +391,9 @@ class _DailyJournalScreenState extends State<DailyJournalScreen> {
           DropdownButtonFormField<String?>(
             initialValue: _selectedPaymentMethod,
             isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'طريقة الدفع',
-            ),
+            decoration: const InputDecoration(labelText: 'طريقة الدفع'),
             items: const [
-              DropdownMenuItem<String?>(
-                value: null,
-                child: Text('الكل'),
-              ),
+              DropdownMenuItem<String?>(value: null, child: Text('الكل')),
               DropdownMenuItem<String?>(
                 value: 'cash',
                 child: Text('نقدي (عهدة)'),
@@ -351,24 +402,16 @@ class _DailyJournalScreenState extends State<DailyJournalScreen> {
                 value: 'bank_transfer',
                 child: Text('تحويل بنكي'),
               ),
-              DropdownMenuItem<String?>(
-                value: 'cheque',
-                child: Text('شيك'),
-              ),
+              DropdownMenuItem<String?>(value: 'cheque', child: Text('شيك')),
             ],
             onChanged: (v) => setState(() => _selectedPaymentMethod = v),
           ),
           DropdownButtonFormField<String?>(
             initialValue: _selectedDirection,
             isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'نوع الحركة',
-            ),
+            decoration: const InputDecoration(labelText: 'نوع الحركة'),
             items: const [
-              DropdownMenuItem<String?>(
-                value: null,
-                child: Text('الكل'),
-              ),
+              DropdownMenuItem<String?>(value: null, child: Text('الكل')),
               DropdownMenuItem<String?>(
                 value: 'receipt',
                 child: Text('سند قبض'),
@@ -489,10 +532,10 @@ class _DailyJournalScreenState extends State<DailyJournalScreen> {
                 icon: Icons.receipt_outlined,
               ),
             )
-          : SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 880),
+          : _JournalTable(
+              rows: entries,
+              builder: (start, end) => WebDataTableScroll(
+                minWidth: 880,
                 child: DataTable(
                   columns: [
                     const DataColumn(label: Text('رقم السند')),
@@ -508,7 +551,7 @@ class _DailyJournalScreenState extends State<DailyJournalScreen> {
                     const DataColumn(label: Text('المبلغ'), numeric: true),
                     const DataColumn(label: Text('التفاصيل')),
                   ],
-                  rows: entries.map((entry) {
+                  rows: entries.getRange(start, end).map((entry) {
                     final projectLabels = entry.lines
                         .map((l) => l.projectId)
                         .whereType<int>()
@@ -521,23 +564,39 @@ class _DailyJournalScreenState extends State<DailyJournalScreen> {
                         DataCell(
                           Text(
                             entry.voucherNo ?? '#${entry.voucherId}',
-                            style: const TextStyle(fontWeight: FontWeight.w700),
+                            style: AppTypography.code(
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
-                        DataCell(Text(entry.voucherDate)),
+                        DataCell(
+                          Text(
+                            entry.voucherDate,
+                            style: AppTypography.tabular(),
+                          ),
+                        ),
                         DataCell(StatusBadge.direction(entry.direction)),
                         DataCell(
-                          Text(AppFormatters.voucherPurposeLabel(entry.purpose)),
+                          Text(
+                            AppFormatters.voucherPurposeLabel(entry.purpose),
+                          ),
                         ),
                         DataCell(Text(entry.partyName)),
                         DataCell(
                           Text(
                             projectLabels.isEmpty ? '-' : projectLabels,
-                            style: const TextStyle(color: AppTheme.textSecondary),
+                            style: AppTypography.code(
+                              color: AppTheme.textSecondary,
+                            ),
                           ),
                         ),
                         if (showBankRef)
-                          DataCell(Text(entry.bankReference ?? '-')),
+                          DataCell(
+                            Text(
+                              entry.bankReference ?? '-',
+                              style: AppTypography.code(),
+                            ),
+                          ),
                         if (showChequeCol)
                           DataCell(
                             entry.cheque == null
@@ -545,7 +604,10 @@ class _DailyJournalScreenState extends State<DailyJournalScreen> {
                                 : Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Text('#${entry.cheque!.chequeNo}'),
+                                      Text(
+                                        '#${entry.cheque!.chequeNo}',
+                                        style: AppTypography.code(),
+                                      ),
                                       const SizedBox(width: 6),
                                       StatusBadge.chequeStatus(
                                         entry.cheque!.currentStatus,
@@ -587,8 +649,7 @@ class _DailyJournalScreenState extends State<DailyJournalScreen> {
   ) {
     return SectionCard(
       title: 'تسويات الشيكات (الصرف البنكي الفعلي)',
-      subtitle:
-          'الشيكات التي تمت تسويتها في البنك خلال الفترة مع ربطها بالسند الأصلي',
+      subtitle: 'الشيكات التي تمت تسويتها في البنك خلال الفترة مع ربطها بالسند الأصلي',
       trailing: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
@@ -625,10 +686,10 @@ class _DailyJournalScreenState extends State<DailyJournalScreen> {
                 icon: Icons.fact_check_outlined,
               ),
             )
-          : SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 880),
+          : _JournalTable(
+              rows: settlements,
+              builder: (start, end) => WebDataTableScroll(
+                minWidth: 880,
                 child: DataTable(
                   columns: const [
                     DataColumn(label: Text('تاريخ التسوية')),
@@ -639,7 +700,7 @@ class _DailyJournalScreenState extends State<DailyJournalScreen> {
                     DataColumn(label: Text('السند الأصلي')),
                     DataColumn(label: Text('المبلغ'), numeric: true),
                   ],
-                  rows: settlements.map((item) {
+                  rows: settlements.getRange(start, end).map((item) {
                     final bankLabel = item.bankAccount == null
                         ? '-'
                         : '${item.bankAccount!.bankName} - ${item.bankAccount!.accountLabel} (****${item.bankAccount!.accountLast4})';
@@ -650,10 +711,17 @@ class _DailyJournalScreenState extends State<DailyJournalScreen> {
                         DataCell(
                           Text(
                             item.settlementDate,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
+                            style: AppTypography.tabular(
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
-                        DataCell(Text('#${item.chequeNo}')),
+                        DataCell(
+                          Text(
+                            '#${item.chequeNo}',
+                            style: AppTypography.code(),
+                          ),
+                        ),
                         DataCell(StatusBadge.direction(item.direction)),
                         DataCell(Text(item.partyName)),
                         DataCell(Text(bankLabel)),
@@ -679,12 +747,13 @@ class _DailyJournalScreenState extends State<DailyJournalScreen> {
                                         const SizedBox(width: 4),
                                         Text(
                                           '${orig.voucherNo ?? '#${orig.id}'} (${orig.voucherDate})',
-                                          style: const TextStyle(
-                                            color: AppTheme.primaryColor,
-                                            fontWeight: FontWeight.w700,
-                                            decoration:
-                                                TextDecoration.underline,
-                                          ),
+                                          style:
+                                              AppTypography.code(
+                                                color: AppTheme.primaryColor,
+                                              ).copyWith(
+                                                decoration:
+                                                    TextDecoration.underline,
+                                              ),
                                         ),
                                       ],
                                     ),
@@ -839,7 +908,7 @@ class _VoucherQuickPreviewDialogState
                   _voucher?.voucherNo ?? 'تفاصيل السند #${widget.voucherId}',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: AppTypography.code(
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
                   ),
@@ -860,16 +929,16 @@ class _VoucherQuickPreviewDialogState
           ],
         ],
       ),
-      content: SizedBox(
-        width: 560,
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
         child: _loading
             ? const SizedBox(
                 height: 160,
                 child: LoadingView(message: 'جاري تحميل السند...'),
               )
             : _error != null
-                ? ErrorBanner(message: _error!)
-                : _buildContent(_voucher!),
+            ? ErrorBanner(message: _error!)
+            : _buildContent(_voucher!),
       ),
       actions: [
         TextButton(
@@ -890,8 +959,15 @@ class _VoucherQuickPreviewDialogState
             spacing: 16,
             runSpacing: 10,
             children: [
-              _infoTile('التاريخ', v.voucherDate),
-              _infoTile('النوع', AppFormatters.voucherDirectionLabel(v.direction)),
+              _infoTile(
+                'التاريخ',
+                v.voucherDate,
+                style: AppTypography.tabular(),
+              ),
+              _infoTile(
+                'النوع',
+                AppFormatters.voucherDirectionLabel(v.direction),
+              ),
               _infoTile('الغرض', AppFormatters.voucherPurposeLabel(v.purpose)),
               _infoTile(
                 'طريقة الدفع',
@@ -936,8 +1012,10 @@ class _VoucherQuickPreviewDialogState
                 contentPadding: EdgeInsets.zero,
                 title: Text(
                   l.project?.displayName ??
-                      (l.projectId != null ? 'مشروع #${l.projectId}' : 'بند عام'),
-                  style: const TextStyle(fontWeight: FontWeight.w600),
+                      (l.projectId != null
+                          ? 'مشروع #${l.projectId}'
+                          : 'بند عام'),
+                  style: AppTypography.code(fontWeight: FontWeight.w600),
                 ),
                 subtitle: l.description != null && l.description!.isNotEmpty
                     ? Text(l.description!)
@@ -951,7 +1029,7 @@ class _VoucherQuickPreviewDialogState
     );
   }
 
-  Widget _infoTile(String label, String value) {
+  Widget _infoTile(String label, String value, {TextStyle? style}) {
     return SizedBox(
       width: 160,
       child: Column(
@@ -964,11 +1042,13 @@ class _VoucherQuickPreviewDialogState
           const SizedBox(height: 2),
           Text(
             value,
-            style: const TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w600,
-              color: AppTheme.textPrimary,
-            ),
+            style:
+                style ??
+                const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.textPrimary,
+                ),
           ),
         ],
       ),
@@ -1056,8 +1136,15 @@ class _ExpensesExcelExportDialogState
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('ملخص المصروفات'),
-          content: Text("عدد العمليات ${summary['count']}\nإجمالي المدفوع ${summary['grossPaid']}\nالمرتجعات ${summary['totalRefunds']}\nصافي المدفوع ${summary['netPaid']}\nشيكات معلقة ${summary['pendingChequesTotal']}"),
-          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق'))],
+          content: Text(
+            "عدد العمليات ${summary['count']}\nإجمالي المدفوع ${summary['grossPaid']}\nالمرتجعات ${summary['totalRefunds']}\nصافي المدفوع ${summary['netPaid']}\nشيكات معلقة ${summary['pendingChequesTotal']}",
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('إغلاق'),
+            ),
+          ],
         ),
       );
     } catch (_) {
@@ -1101,9 +1188,7 @@ class _ExpensesExcelExportDialogState
       WebFileHelper.downloadBytes(
         file.bytes,
         filename: filename,
-        mimeType: file.contentType.isNotEmpty
-            ? file.contentType
-            : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        mimeType: file.contentType.isNotEmpty ? file.contentType : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       );
       Navigator.of(context).pop();
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1118,7 +1203,10 @@ class _ExpensesExcelExportDialogState
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'تعذر تصدير تقرير المصروفات: $e';
+        _error = AppErrorMessages.friendly(
+          e,
+          fallback: 'تعذر تصدير تقرير المصروفات.',
+        );
         _isExporting = false;
       });
     }
@@ -1128,8 +1216,8 @@ class _ExpensesExcelExportDialogState
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('تصدير تقرير المصروفات (Excel)'),
-      content: SizedBox(
-        width: 500,
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 500),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1219,6 +1307,7 @@ class _ExpensesExcelExportDialogState
                       value: p.id,
                       child: Text(
                         p.displayName,
+                        style: AppTypography.code(),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -1245,10 +1334,7 @@ class _ExpensesExcelExportDialogState
                   ..._categories.map(
                     (c) => DropdownMenuItem<int?>(
                       value: c.id,
-                      child: Text(
-                        c.name,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      child: Text(c.name, overflow: TextOverflow.ellipsis),
                     ),
                   ),
                 ],
@@ -1310,6 +1396,61 @@ class _ExpensesExcelExportDialogState
                 )
               : const Icon(Icons.download_rounded, size: 18),
           label: Text(_isExporting ? 'جاري التصدير...' : 'تصدير Excel'),
+        ),
+      ],
+    );
+  }
+}
+
+class _JournalTable extends StatefulWidget {
+  const _JournalTable({required this.rows, required this.builder});
+  final List<Object> rows;
+  int get count => rows.length;
+  final Widget Function(int, int) builder;
+  @override
+  State<_JournalTable> createState() => _JournalTableState();
+}
+
+class _JournalTableState extends State<_JournalTable> {
+  static const _pageSize = 50;
+  int _page = 0;
+  @override
+  void didUpdateWidget(_JournalTable oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(widget.rows, oldWidget.rows)) _page = 0;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final start = _page * _pageSize;
+    final end = (start + _pageSize).clamp(0, widget.count);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        widget.builder(start, end),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            children: [
+              OutlinedButton(
+                onPressed: start == 0 ? null : () => setState(() => _page--),
+                child: const Text('السابق'),
+              ),
+              Text(
+                'عرض \u200e${start + 1}–$end من ${widget.count}',
+                style: AppTypography.tabular(),
+              ),
+              OutlinedButton(
+                onPressed: end >= widget.count
+                    ? null
+                    : () => setState(() => _page++),
+                child: const Text('التالي'),
+              ),
+            ],
+          ),
         ),
       ],
     );

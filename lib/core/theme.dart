@@ -25,8 +25,14 @@ class AppTheme {
   static const Color infoColor = Color(0xFF0369A1);
   static const Color infoContainer = Color(0xFFF0F9FF);
 
+  static Color companyPrimaryColor({required bool advanced}) =>
+      advanced ? const Color(0xFF0F766E) : primaryColor;
+
+  static Color companyContainerColor({required bool advanced}) =>
+      advanced ? const Color(0xFFF0FDFA) : primaryContainer;
+
   static ThemeData light({bool advanced = false}) {
-    final branchColor = advanced ? const Color(0xFF0F766E) : primaryColor;
+    final branchColor = companyPrimaryColor(advanced: advanced);
     final colorScheme = ColorScheme.fromSeed(
       seedColor: branchColor,
       primary: branchColor,
@@ -95,7 +101,7 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: primaryColor, width: 1.5),
+          borderSide: BorderSide(color: branchColor, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
@@ -104,7 +110,7 @@ class AppTheme {
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: primaryColor,
+          backgroundColor: branchColor,
           foregroundColor: Colors.white,
           minimumSize: const Size(44, 44),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -126,13 +132,27 @@ class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
+          minimumSize: const Size(44, 44),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          side: const BorderSide(color: borderColor),
+          side: const BorderSide(color: borderStrong),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
           ),
           textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
         ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+      ),
+      tabBarTheme: TabBarThemeData(
+        labelColor: branchColor,
+        indicatorColor: branchColor,
+        unselectedLabelColor: textSecondary,
+      ),
+      scrollbarTheme: const ScrollbarThemeData(
+        thickness: WidgetStatePropertyAll(7),
+        radius: Radius.circular(999),
+        thumbColor: WidgetStatePropertyAll(borderStrong),
       ),
       dataTableTheme: const DataTableThemeData(
         headingRowColor: WidgetStatePropertyAll(Color(0xFFF1F5F9)),
@@ -149,9 +169,9 @@ class AppTheme {
       ),
       navigationRailTheme: NavigationRailThemeData(
         backgroundColor: Colors.white,
-        selectedIconTheme: const IconThemeData(color: primaryColor),
-        selectedLabelTextStyle: const TextStyle(
-          color: primaryColor,
+        selectedIconTheme: IconThemeData(color: branchColor),
+        selectedLabelTextStyle: TextStyle(
+          color: branchColor,
           fontWeight: FontWeight.w700,
           fontSize: 13,
         ),
@@ -161,7 +181,7 @@ class AppTheme {
           fontWeight: FontWeight.w500,
           fontSize: 13,
         ),
-        indicatorColor: primaryColor.withValues(alpha: 0.12),
+        indicatorColor: branchColor.withValues(alpha: 0.12),
       ),
       bottomSheetTheme: const BottomSheetThemeData(
         backgroundColor: cardColor,

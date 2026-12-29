@@ -1,3 +1,4 @@
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/core.dart';
@@ -11,8 +12,12 @@ class ChequesScreen extends StatefulWidget {
     super.key,
     required this.apiService,
     this.currentUser,
+    this.initialChequeId,
+    this.initialQuery = const {},
   });
 
+  final int? initialChequeId;
+  final Map<String, String> initialQuery;
   final ApiService apiService;
   final UserModel? currentUser;
 
@@ -30,6 +35,12 @@ class _ChequesScreenState extends State<ChequesScreen> {
   String? _toDueDate;
 
   bool _loading = true;
+  bool _hasLoaded = false;
+  int _requestSeq = 0;
+  int _page = 0;
+  (String, int?, String?, String?)? _loadedFilters;
+  static const _pageSize = 50;
+  int? _pendingChequeId;
   String? _error;
   List<ChequeModel> _cheques = const [];
   List<BankAccountModel> _banks = const [];
@@ -38,46 +49,76 @@ class _ChequesScreenState extends State<ChequesScreen> {
   @override
   void initState() {
     super.initState();
-    _loadInitial();
+    _pendingChequeId = widget.initialChequeId;
+    final q = widget.initialQuery;
+    _statusFilter =
+        const {
+          'issued',
+          'delivered',
+          'cleared',
+          'bounced',
+          'cancelled',
+        }.lookup(q['status']) ??
+        '';
+    _bankAccountIdFilter = int.tryParse(q['bankAccountId'] ?? '');
+    _fromDueDate = _validDate(q['fromDueDate']);
+    _toDueDate = _validDate(q['toDueDate']);
+    _loadBanks();
+    _loadCheques();
   }
 
-  Future<void> _loadInitial() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  String? _validDate(String? value) {
+    final date = AppFormatters.parseIsoDate(value);
+    return date != null &&
+            date.year >= 2020 &&
+            date.year <= 2100 &&
+            AppFormatters.formatIsoDate(date) == value
+        ? value
+        : null;
+  }
+
+  Future<void> _loadBanks() async {
     try {
-      final results = await Future.wait([
-        widget.apiService.listBankAccounts(),
-        widget.apiService.listCheques(
-          status: _statusFilter.isEmpty ? null : _statusFilter,
-          bankAccountId: _bankAccountIdFilter,
-          fromDueDate: _fromDueDate,
-          toDueDate: _toDueDate,
-        ),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _banks = results[0] as List<BankAccountModel>;
-        _cheques = results[1] as List<ChequeModel>;
-        _loading = false;
-      });
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.message;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = 'تعذر تحميل الشيكات: $e';
-        _loading = false;
-      });
+      final banks = await widget.apiService.listBankAccounts();
+      if (mounted) setState(() => _banks = banks);
+    } catch (_) {
+      /* The cheque list remains available without bank labels. */
+    }
+  }
+
+  void _syncUrl({bool closeDialog = false}) {
+    final router = GoRouter.maybeOf(context);
+    if (router == null) return;
+    final uri = router.routeInformationProvider.value.uri;
+    if (uri.path != '/cheques' &&
+        !(closeDialog && uri.path.startsWith('/cheques/'))) {
+      return;
+    }
+    final params = <String, String>{
+      if (_statusFilter.isNotEmpty) 'status': _statusFilter,
+      if (_bankAccountIdFilter != null)
+        'bankAccountId': '$_bankAccountIdFilter',
+      'fromDueDate': ?_fromDueDate,
+      'toDueDate': ?_toDueDate,
+    };
+    final next = Uri(
+      path: '/cheques',
+      queryParameters: params.isEmpty ? null : params,
+    );
+    if (next != uri) {
+      Router.neglect(context, () => router.go(next.toString()));
     }
   }
 
   Future<void> _loadCheques() async {
+    final filters = (
+      _statusFilter,
+      _bankAccountIdFilter,
+      _fromDueDate,
+      _toDueDate,
+    );
+    final seq = ++_requestSeq;
+    if (seq > 1 && widget.initialChequeId == null) _syncUrl();
     setState(() {
       _loading = true;
       _error = null;
@@ -89,21 +130,39 @@ class _ChequesScreenState extends State<ChequesScreen> {
         fromDueDate: _fromDueDate,
         toDueDate: _toDueDate,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
+      final id = _pendingChequeId;
+      _pendingChequeId = null;
+      if (id != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          if (!mounted) return;
+          await showChequeDetailDialog(
+            context,
+            apiService: widget.apiService,
+            chequeId: id,
+          );
+          if (mounted) _syncUrl(closeDialog: true);
+        });
+      }
       setState(() {
+        _hasLoaded = true;
+        _page = filters == _loadedFilters && list.isNotEmpty
+            ? _page.clamp(0, (list.length - 1) ~/ _pageSize)
+            : 0;
+        _loadedFilters = filters;
         _cheques = list;
         _loading = false;
       });
     } on ApiException catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
         _error = e.message;
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
-        _error = 'تعذر تحميل الشيكات: $e';
+        _error = AppErrorMessages.friendly(e, fallback: 'تعذر تحميل الشيكات.');
         _loading = false;
       });
     }
@@ -119,6 +178,7 @@ class _ChequesScreenState extends State<ChequesScreen> {
     if (_submittingChequeIds.contains(cheque.id)) return;
     final input = await showChequeTransitionDialog(
       context,
+      apiService: widget.apiService,
       cheque: cheque,
       actionTitle: title,
       actionDescription: description,
@@ -174,13 +234,16 @@ class _ChequesScreenState extends State<ChequesScreen> {
       await _loadCheques();
     } on ApiException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('تعذر تنفيذ الإجراء: $e')),
+        SnackBar(
+          content: Text(
+            AppErrorMessages.friendly(e, fallback: 'تعذر تنفيذ الإجراء.'),
+          ),
+        ),
       );
     } finally {
       if (mounted) {
@@ -191,16 +254,23 @@ class _ChequesScreenState extends State<ChequesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final issuedCount =
-        _cheques.where((c) => c.currentStatus == 'issued').length;
-    final deliveredCount =
-        _cheques.where((c) => c.currentStatus == 'delivered').length;
-    final clearedCount =
-        _cheques.where((c) => c.currentStatus == 'cleared').length;
-    final bouncedCount =
-        _cheques.where((c) => c.currentStatus == 'bounced').length;
-    final cancelledCount =
-        _cheques.where((c) => c.currentStatus == 'cancelled').length;
+    final start = _page * _pageSize;
+    final end = (start + _pageSize).clamp(0, _cheques.length);
+    final issuedCount = _cheques
+        .where((c) => c.currentStatus == 'issued')
+        .length;
+    final deliveredCount = _cheques
+        .where((c) => c.currentStatus == 'delivered')
+        .length;
+    final clearedCount = _cheques
+        .where((c) => c.currentStatus == 'cleared')
+        .length;
+    final bouncedCount = _cheques
+        .where((c) => c.currentStatus == 'bounced')
+        .length;
+    final cancelledCount = _cheques
+        .where((c) => c.currentStatus == 'cancelled')
+        .length;
 
     return RefreshIndicator(
       onRefresh: _loadCheques,
@@ -210,187 +280,237 @@ class _ChequesScreenState extends State<ChequesScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-          SectionCard(
-            title: 'تصفية الشيكات',
-            trailing: OutlinedButton.icon(
-              onPressed: _loading ? null : _loadCheques,
-              icon: const Icon(Icons.refresh, size: 18),
-              label: const Text('تحديث'),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    SizedBox(
-                      width: 190,
-                      child: DropdownButtonFormField<String>(
-                        initialValue: _statusFilter,
-                        decoration: const InputDecoration(labelText: 'الحالة'),
-                        items: const [
-                          DropdownMenuItem(value: '', child: Text('الكل')),
-                          DropdownMenuItem(value: 'issued', child: Text('صادر')),
-                          DropdownMenuItem(
-                            value: 'delivered',
-                            child: Text('مسلّم (معلّق)'),
+            SectionCard(
+              title: 'تصفية الشيكات',
+              trailing: OutlinedButton.icon(
+                onPressed: _loading ? null : _loadCheques,
+                icon: const Icon(Icons.refresh, size: 18),
+                label: const Text('تحديث'),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      SizedBox(
+                        width: 190,
+                        child: DropdownButtonFormField<String>(
+                          initialValue: _statusFilter,
+                          decoration: const InputDecoration(
+                            labelText: 'الحالة',
                           ),
-                          DropdownMenuItem(
-                            value: 'cleared',
-                            child: Text('مصروف / مسوّى'),
-                          ),
-                          DropdownMenuItem(value: 'bounced', child: Text('مرتجع')),
-                          DropdownMenuItem(value: 'cancelled', child: Text('ملغى')),
-                        ],
-                        onChanged: (v) {
-                          setState(() => _statusFilter = v ?? '');
-                          _loadCheques();
-                        },
+                          items: const [
+                            DropdownMenuItem(value: '', child: Text('الكل')),
+                            DropdownMenuItem(
+                              value: 'issued',
+                              child: Text('صادر'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'delivered',
+                              child: Text('مسلّم (معلّق)'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'cleared',
+                              child: Text('مصروف / مسوّى'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'bounced',
+                              child: Text('مرتجع'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'cancelled',
+                              child: Text('ملغى'),
+                            ),
+                          ],
+                          onChanged: (v) {
+                            setState(() => _statusFilter = v ?? '');
+                            _loadCheques();
+                          },
+                        ),
                       ),
-                    ),
-                    SizedBox(
-                      width: 240,
-                      child: DropdownButtonFormField<int?>(
-                        initialValue: _bankAccountIdFilter,
-                        isExpanded: true,
-                        decoration:
-                            const InputDecoration(labelText: 'الحساب البنكي'),
-                        items: [
-                          const DropdownMenuItem<int?>(
-                            value: null,
-                            child: Text('جميع الحسابات البنكية'),
+                      SizedBox(
+                        width: 240,
+                        child: DropdownButtonFormField<int?>(
+                          initialValue:
+                              _banks.any((b) => b.id == _bankAccountIdFilter)
+                              ? _bankAccountIdFilter
+                              : null,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'الحساب البنكي',
                           ),
-                          ..._banks.map(
-                            (b) => DropdownMenuItem<int?>(
-                              value: b.id,
-                              child: Text(
-                                b.displayName,
-                                overflow: TextOverflow.ellipsis,
+                          items: [
+                            const DropdownMenuItem<int?>(
+                              value: null,
+                              child: Text('جميع الحسابات البنكية'),
+                            ),
+                            ..._banks.map(
+                              (b) => DropdownMenuItem<int?>(
+                                value: b.id,
+                                child: Text(
+                                  b.displayName,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
-                        onChanged: (v) {
-                          setState(() => _bankAccountIdFilter = v);
-                          _loadCheques();
-                        },
+                          ],
+                          onChanged: (v) {
+                            setState(() => _bankAccountIdFilter = v);
+                            _loadCheques();
+                          },
+                        ),
                       ),
-                    ),
-                    SizedBox(
-                      width: 190,
-                      child: DateField(
-                        label: 'الاستحقاق من',
-                        value: _fromDueDate,
-                        allowClear: true,
-                        onChanged: (v) => setState(() => _fromDueDate = v),
+                      SizedBox(
+                        width: 190,
+                        child: DateField(
+                          label: 'الاستحقاق من',
+                          value: _fromDueDate,
+                          allowClear: true,
+                          onChanged: (v) => setState(() => _fromDueDate = v),
+                        ),
                       ),
-                    ),
-                    SizedBox(
-                      width: 190,
-                      child: DateField(
-                        label: 'الاستحقاق إلى',
-                        value: _toDueDate,
-                        allowClear: true,
-                        onChanged: (v) => setState(() => _toDueDate = v),
+                      SizedBox(
+                        width: 190,
+                        child: DateField(
+                          label: 'الاستحقاق إلى',
+                          value: _toDueDate,
+                          allowClear: true,
+                          onChanged: (v) => setState(() => _toDueDate = v),
+                        ),
                       ),
-                    ),
-                    FilledButton.icon(
-                      onPressed: _loading ? null : _loadCheques,
-                      icon: const Icon(Icons.search, size: 18),
-                      label: const Text('تطبيق'),
-                    ),
-                    if (_statusFilter.isNotEmpty ||
-                        _bankAccountIdFilter != null ||
-                        _fromDueDate != null ||
-                        _toDueDate != null)
-                      TextButton.icon(
-                        onPressed: _loading
-                            ? null
-                            : () {
-                                setState(() {
-                                  _statusFilter = '';
-                                  _bankAccountIdFilter = null;
-                                  _fromDueDate = null;
-                                  _toDueDate = null;
-                                });
-                                _loadCheques();
-                              },
-                        icon: const Icon(Icons.clear, size: 17),
-                        label: const Text('مسح الكل'),
+                      FilledButton.icon(
+                        onPressed: _loading ? null : _loadCheques,
+                        icon: const Icon(Icons.search, size: 18),
+                        label: const Text('تطبيق'),
                       ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    StatusBadge(
-                      label: 'صادر: $issuedCount',
-                      color: AppTheme.infoColor,
-                    ),
-                    StatusBadge(
-                      label: 'مسلّم (معلّق): $deliveredCount',
-                      color: AppTheme.warningColor,
-                    ),
-                    StatusBadge(
-                      label: 'مصروف / مسوّى: $clearedCount',
-                      color: AppTheme.positiveColor,
-                    ),
-                    StatusBadge(
-                      label: 'مرتجع: $bouncedCount',
-                      color: AppTheme.negativeColor,
-                    ),
-                    StatusBadge(
-                      label: 'ملغى: $cancelledCount',
-                      color: AppTheme.textSecondary,
-                    ),
-                  ],
-                ),
-              ],
+                      if (_statusFilter.isNotEmpty ||
+                          _bankAccountIdFilter != null ||
+                          _fromDueDate != null ||
+                          _toDueDate != null)
+                        TextButton.icon(
+                          onPressed: _loading
+                              ? null
+                              : () {
+                                  setState(() {
+                                    _statusFilter = '';
+                                    _bankAccountIdFilter = null;
+                                    _fromDueDate = null;
+                                    _toDueDate = null;
+                                  });
+                                  _loadCheques();
+                                },
+                          icon: const Icon(Icons.clear, size: 17),
+                          label: const Text('مسح الكل'),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      StatusBadge(
+                        label: 'صادر: $issuedCount',
+                        color: AppTheme.infoColor,
+                      ),
+                      StatusBadge(
+                        label: 'مسلّم (معلّق): $deliveredCount',
+                        color: AppTheme.warningColor,
+                      ),
+                      StatusBadge(
+                        label: 'مصروف / مسوّى: $clearedCount',
+                        color: AppTheme.positiveColor,
+                      ),
+                      StatusBadge(
+                        label: 'مرتجع: $bouncedCount',
+                        color: AppTheme.negativeColor,
+                      ),
+                      StatusBadge(
+                        label: 'ملغى: $cancelledCount',
+                        color: AppTheme.textSecondary,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 16),
-          SectionCard(
-            title: 'سجل الشيكات (${_cheques.length})',
-            subtitle:
-                'إدارة دورة حياة الشيك: صادر ← مسلّم ← مصروف/مرتجع/ملغى مع أرشفة إثباتات كل حدث',
-            child: _error != null
-                ? ErrorBanner(message: _error!, onRetry: _loadCheques)
-                : _loading
-                    ? const LoadingView(message: 'جاري تحميل الشيكات...')
-                    : _cheques.isEmpty
-                        ? const EmptyState(
-                            title: 'لا توجد شيكات مطابقة للتصفية',
-                            subtitle:
-                                'تُنشأ الشيكات تلقائيًا عند تأكيد سندات الصرف أو القبض بطريقة دفع "شيك".',
-                            icon: Icons.payments_outlined,
-                          )
-                        : SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: DataTable(
-                              dataRowMinHeight: 54,
-                              dataRowMaxHeight: 68,
-                              columns: [
-                                const DataColumn(label: Text('رقم الشيك')),
-                                const DataColumn(label: Text('البنك')),
-                                const DataColumn(label: Text('المستفيد / السند')),
-                                const DataColumn(label: Text('المبلغ')),
-                                const DataColumn(label: Text('الإصدار')),
-                                const DataColumn(label: Text('الاستحقاق')),
-                                const DataColumn(label: Text('الحالة')),
-                                if (!_isReadOnly)
-                                  const DataColumn(label: Text('إجراءات الحالة')),
-                                const DataColumn(label: Text('التفاصيل')),
-                              ],
-                              rows: _cheques.map(_buildChequeRow).toList(),
-                            ),
+            const SizedBox(height: 16),
+            SectionCard(
+              title: 'سجل الشيكات (${_cheques.length})',
+              subtitle: 'إدارة دورة حياة الشيك: صادر ← مسلّم ← مصروف/مرتجع/ملغى مع أرشفة إثباتات كل حدث',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    height: 3,
+                    child: _loading && _hasLoaded
+                        ? const LinearProgressIndicator(minHeight: 3)
+                        : null,
+                  ),
+                  _error != null
+                      ? ErrorBanner(message: _error!, onRetry: _loadCheques)
+                      : _loading && !_hasLoaded
+                      ? const LoadingView(message: 'جاري تحميل الشيكات...')
+                      : _cheques.isEmpty
+                      ? const EmptyState(
+                          title: 'لا توجد شيكات مطابقة للتصفية',
+                          subtitle: 'تُنشأ الشيكات تلقائيًا عند تأكيد سندات الصرف أو القبض بطريقة دفع "شيك".',
+                          icon: Icons.payments_outlined,
+                        )
+                      : WebDataTableScroll(
+                          child: DataTable(
+                            dataRowMinHeight: 54,
+                            dataRowMaxHeight: 68,
+                            columns: [
+                              const DataColumn(label: Text('رقم الشيك')),
+                              const DataColumn(label: Text('البنك')),
+                              const DataColumn(label: Text('المستفيد / السند')),
+                              const DataColumn(label: Text('المبلغ')),
+                              const DataColumn(label: Text('الإصدار')),
+                              const DataColumn(label: Text('الاستحقاق')),
+                              const DataColumn(label: Text('الحالة')),
+                              if (!_isReadOnly)
+                                const DataColumn(label: Text('إجراءات الحالة')),
+                              const DataColumn(label: Text('التفاصيل')),
+                            ],
+                            rows: _cheques
+                                .getRange(start, end)
+                                .map(_buildChequeRow)
+                                .toList(),
                           ),
-          ),
-        ],
-      ),
+                        ),
+                  if (_cheques.isNotEmpty && _error == null)
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 12,
+                      children: [
+                        OutlinedButton(
+                          onPressed: _loading || start == 0
+                              ? null
+                              : () => setState(() => _page--),
+                          child: const Text('السابق'),
+                        ),
+                        Text(
+                          'عرض \u200e${start + 1}–$end من ${_cheques.length}',
+                          style: AppTypography.tabular(),
+                        ),
+                        OutlinedButton(
+                          onPressed: _loading || end >= _cheques.length
+                              ? null
+                              : () => setState(() => _page++),
+                          child: const Text('التالي'),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -406,14 +526,15 @@ class _ChequesScreenState extends State<ChequesScreen> {
         DataCell(
           Text(
             cheque.chequeNo,
-            style: const TextStyle(fontWeight: FontWeight.w800),
+            style: AppTypography.code(fontWeight: FontWeight.w800),
           ),
         ),
         DataCell(
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 190),
             child: Text(
-              cheque.bankAccount?.displayName ?? 'حساب #${cheque.bankAccountId}',
+              cheque.bankAccount?.displayName ??
+                  'حساب #${cheque.bankAccountId}',
               overflow: TextOverflow.ellipsis,
             ),
           ),
@@ -423,19 +544,17 @@ class _ChequesScreenState extends State<ChequesScreen> {
             constraints: const BoxConstraints(maxWidth: 210),
             child: Text(
               partyText,
+              style: AppTypography.code(),
               overflow: TextOverflow.ellipsis,
               maxLines: 2,
             ),
           ),
         ),
         DataCell(
-          MoneyText(
-            cheque.effectiveAmount,
-            color: AppTheme.primaryColor,
-          ),
+          MoneyText(cheque.effectiveAmount, color: AppTheme.primaryColor),
         ),
-        DataCell(Text(cheque.issuedOn)),
-        DataCell(Text(cheque.dueOn)),
+        DataCell(Text(cheque.issuedOn, style: AppTypography.tabular())),
+        DataCell(Text(cheque.dueOn, style: AppTypography.tabular())),
         DataCell(StatusBadge.chequeStatus(cheque.currentStatus)),
         if (!_isReadOnly) DataCell(_buildTransitionActions(cheque, busy)),
         DataCell(
@@ -472,8 +591,7 @@ class _ChequesScreenState extends State<ChequesScreen> {
               cheque,
               action: 'deliver',
               title: 'تسليم الشيك',
-              description:
-                  'سيتم تحويل حالة الشيك إلى "مسلّم (معلّق)" وتسجيل حدث التسليم.',
+              description: 'سيتم تحويل حالة الشيك إلى "مسلّم (معلّق)" وتسجيل حدث التسليم.',
               accentColor: AppTheme.warningColor,
             ),
             child: const Text('تسليم الشيك'),
@@ -486,8 +604,7 @@ class _ChequesScreenState extends State<ChequesScreen> {
               cheque,
               action: 'cancel',
               title: 'إلغاء الشيك',
-              description:
-                  'سيتم إلغاء الشيك نهائيًا ولن يؤثر على رصيد البنك.',
+              description: 'سيتم إلغاء الشيك نهائيًا ولن يؤثر على رصيد البنك.',
               accentColor: AppTheme.negativeColor,
             ),
             child: const Text('إلغاء'),
@@ -509,8 +626,7 @@ class _ChequesScreenState extends State<ChequesScreen> {
               cheque,
               action: 'clear',
               title: 'تسوية / صرف الشيك',
-              description:
-                  'سيتم اعتماد صرف الشيك وتسجيل حركة بنكية فعلية وتحديث رصيد الحساب.',
+              description: 'سيتم اعتماد صرف الشيك وتسجيل حركة بنكية فعلية وتحديث رصيد الحساب.',
               accentColor: AppTheme.positiveColor,
             ),
             child: const Text('تسوية / صرف'),

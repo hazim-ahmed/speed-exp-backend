@@ -17,18 +17,13 @@ Future<ContractorModel?> showContractorFormDialog(
   return showDialog<ContractorModel>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => _ContractorFormDialog(
-      apiService: apiService,
-      existing: existing,
-    ),
+    builder: (_) =>
+        _ContractorFormDialog(apiService: apiService, existing: existing),
   );
 }
 
 class _ContractorFormDialog extends StatefulWidget {
-  const _ContractorFormDialog({
-    required this.apiService,
-    this.existing,
-  });
+  const _ContractorFormDialog({required this.apiService, this.existing});
 
   final ApiService apiService;
   final ContractorModel? existing;
@@ -52,10 +47,12 @@ class _ContractorFormDialogState extends State<_ContractorFormDialog> {
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.existing?.name ?? '');
-    _phoneController =
-        TextEditingController(text: widget.existing?.phone ?? '');
-    _refController =
-        TextEditingController(text: widget.existing?.referenceNo ?? '');
+    _phoneController = TextEditingController(
+      text: widget.existing?.phone ?? '',
+    );
+    _refController = TextEditingController(
+      text: widget.existing?.referenceNo ?? '',
+    );
     _isActive = widget.existing?.isActive ?? true;
   }
 
@@ -102,7 +99,7 @@ class _ContractorFormDialogState extends State<_ContractorFormDialog> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'حدث خطأ غير متوقع: $e';
+        _error = AppErrorMessages.friendly(e);
         _submitting = false;
       });
     }
@@ -110,83 +107,90 @@ class _ContractorFormDialogState extends State<_ContractorFormDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(_isEdit ? 'تعديل بيانات المقاول' : 'إضافة مقاول جديد'),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (_error != null) ...[
-                ErrorBanner(
-                  message: _error!,
-                  onDismiss: () => setState(() => _error = null),
-                ),
-                const SizedBox(height: 12),
-              ],
-              TextFormField(
-                controller: _nameController,
-                enabled: !_submitting,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'اسم المقاول *',
-                  hintText: 'مثال: علي حميد',
-                ),
-                validator: (v) => (v == null || v.trim().isEmpty)
-                    ? 'يرجى إدخال اسم المقاول'
-                    : null,
+    return KeyboardDialogScope(
+      isSubmitting: _submitting,
+      onSubmit: _submit,
+      onCancel: () => Navigator.of(context).pop(),
+      child: AlertDialog(
+        title: Text(_isEdit ? 'تعديل بيانات المقاول' : 'إضافة مقاول جديد'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: SingleChildScrollView(
+            child: Form(
+              key: _formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_error != null) ...[
+                    ErrorBanner(
+                      message: _error!,
+                      onDismiss: () => setState(() => _error = null),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  TextFormField(
+                    controller: _nameController,
+                    enabled: !_submitting,
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      labelText: 'اسم المقاول *',
+                      hintText: 'مثال: علي حميد',
+                    ),
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'يرجى إدخال اسم المقاول'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _phoneController,
+                    enabled: !_submitting,
+                    textDirection: TextDirection.ltr,
+                    decoration: const InputDecoration(
+                      labelText: 'رقم الجوال (اختياري)',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _refController,
+                    enabled: !_submitting,
+                    decoration: const InputDecoration(
+                      labelText: 'الرقم المرجعي / السجل (اختياري)',
+                    ),
+                  ),
+                  if (_isEdit) ...[
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('حالة المقاول نشط'),
+                      value: _isActive,
+                      onChanged: _submitting
+                          ? null
+                          : (v) => setState(() => _isActive = v),
+                    ),
+                  ],
+                ],
               ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _phoneController,
-                enabled: !_submitting,
-                textDirection: TextDirection.ltr,
-                decoration: const InputDecoration(
-                  labelText: 'رقم الجوال (اختياري)',
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _refController,
-                enabled: !_submitting,
-                decoration: const InputDecoration(
-                  labelText: 'الرقم المرجعي / السجل (اختياري)',
-                ),
-              ),
-              if (_isEdit) ...[
-                const SizedBox(height: 8),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('حالة المقاول نشط'),
-                  value: _isActive,
-                  onChanged: _submitting
-                      ? null
-                      : (v) => setState(() => _isActive = v),
-                ),
-              ],
-            ],
+            ),
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: _submitting ? null : _submit,
+            child: _submitting
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Text(_isEdit ? 'حفظ التعديلات' : 'إضافة المقاول'),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
-          child: const Text('إلغاء'),
-        ),
-        FilledButton(
-          onPressed: _submitting ? null : _submit,
-          child: _submitting
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Text(_isEdit ? 'حفظ التعديلات' : 'إضافة المقاول'),
-        ),
-      ],
     );
   }
 }
@@ -307,8 +311,9 @@ class _CreateContractorAccountDialogState
         projectId: _selectedProjectId!,
         expenseCategoryId: _selectedCategoryId,
         agreementMode: _agreementMode,
-        originalAgreedAmount:
-            _agreementMode == 'open' ? '0.00' : _amountController.text.trim(),
+        originalAgreedAmount: _agreementMode == 'open'
+            ? '0.00'
+            : _amountController.text.trim(),
         openingPaidAmount: openingPaid.isEmpty ? null : openingPaid,
         agreedOn: _agreedOn,
         workDescription: _workDescController.text.trim(),
@@ -327,7 +332,7 @@ class _CreateContractorAccountDialogState
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'حدث خطأ غير متوقع: $e';
+        _error = AppErrorMessages.friendly(e);
         _submitting = false;
       });
     }
@@ -335,240 +340,259 @@ class _CreateContractorAccountDialogState
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('فتح حساب مشروع جديد للمقاول'),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 500),
-        child: SingleChildScrollView(
-          child: Form(
-            key: _formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppTheme.primaryColor.withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    'المقاول: ${widget.contractor.name}',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.primaryColor,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                if (_error != null) ...[
-                  ErrorBanner(
-                    message: _error!,
-                    onDismiss: () => setState(() => _error = null),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                if (widget.projects.isEmpty)
-                  const ErrorBanner(
-                    message:
-                        'لا توجد مشاريع مسجلة. يرجى إنشاء مشروع أولًا من شاشة المشاريع.',
-                  )
-                else
-                  DropdownButtonFormField<int>(
-                    initialValue: _selectedProjectId,
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'المشروع *'),
-                    items: widget.projects
-                        .map(
-                          (p) => DropdownMenuItem<int>(
-                            value: p.id,
-                            child: Text(p.displayName),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: _submitting
-                        ? null
-                        : (v) => setState(() => _selectedProjectId = v),
-                    validator: (v) => v == null ? 'يرجى اختيار المشروع' : null,
-                  ),
-                const SizedBox(height: 12),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    return KeyboardDialogScope(
+      isSubmitting: _submitting,
+      onSubmit: widget.projects.isEmpty ? null : _submit,
+      onCancel: () => Navigator.of(context).pop(),
+      child: Focus(
+        autofocus: true,
+        skipTraversal: true,
+        child: AlertDialog(
+          title: const Text('فتح حساب مشروع جديد للمقاول'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 500),
+            child: SingleChildScrollView(
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(
-                      child: DropdownButtonFormField<int?>(
-                        initialValue: _categories.any(
-                                  (c) => c.id == _selectedCategoryId,
-                                )
-                            ? _selectedCategoryId
-                            : null,
+                    ActiveCompanyBanner(
+                      client: widget.apiService.client,
+                      actionLabel: 'بطاقة المقاول مشتركة بين الشركات، أما هذا الحساب المالي فيخص الشركة النشطة فقط',
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppTheme.primaryColor.withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        'المقاول: ${widget.contractor.name}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.primaryColor,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    if (_error != null) ...[
+                      ErrorBanner(
+                        message: _error!,
+                        onDismiss: () => setState(() => _error = null),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    if (widget.projects.isEmpty)
+                      const ErrorBanner(
+                        message: 'لا توجد مشاريع مسجلة. يرجى إنشاء مشروع أولًا من شاشة المشاريع.',
+                      )
+                    else
+                      DropdownButtonFormField<int>(
+                        initialValue: _selectedProjectId,
                         isExpanded: true,
                         decoration: const InputDecoration(
-                          labelText: 'بند المصروف / تصنيف الأعمال *',
-                          helperText:
-                              'اختر البند لفتح أكثر من عقد منفصل لنفس المقاول في المشروع',
+                          labelText: 'المشروع *',
                         ),
-                        items: [
-                          ..._categories
-                              .where((c) => c.isActive)
-                              .map(
-                                (c) => DropdownMenuItem<int?>(
-                                  value: c.id,
-                                  child: Text(
-                                    c.name,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
+                        items: widget.projects
+                            .map(
+                              (p) => DropdownMenuItem<int>(
+                                value: p.id,
+                                child: Text(p.displayName),
                               ),
-                        ],
+                            )
+                            .toList(),
                         onChanged: _submitting
                             ? null
-                            : (v) => setState(() => _selectedCategoryId = v),
-                        validator: (v) => v == null ? 'يرجى اختيار بند المصروف' : null,
+                            : (v) => setState(() => _selectedProjectId = v),
+                        validator: (v) =>
+                            v == null ? 'يرجى اختيار المشروع' : null,
                       ),
+                    const SizedBox(height: 12),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<int?>(
+                            initialValue:
+                                _categories.any(
+                                  (c) => c.id == _selectedCategoryId,
+                                )
+                                ? _selectedCategoryId
+                                : null,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'بند المصروف / تصنيف الأعمال *',
+                              helperText: 'اختر البند لفتح أكثر من عقد منفصل لنفس المقاول في المشروع',
+                            ),
+                            items: [
+                              ..._categories
+                                  .where((c) => c.isActive)
+                                  .map(
+                                    (c) => DropdownMenuItem<int?>(
+                                      value: c.id,
+                                      child: Text(
+                                        c.name,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ),
+                            ],
+                            onChanged: _submitting
+                                ? null
+                                : (v) =>
+                                      setState(() => _selectedCategoryId = v),
+                            validator: (v) =>
+                                v == null ? 'يرجى اختيار بند المصروف' : null,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: IconButton.outlined(
+                            tooltip: 'إضافة بند جديد',
+                            onPressed: _submitting ? null : _onQuickAddCategory,
+                            icon: const Icon(Icons.add_rounded),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: IconButton.outlined(
-                        tooltip: 'إضافة بند جديد',
-                        onPressed: _submitting ? null : _onQuickAddCategory,
-                        icon: const Icon(Icons.add_rounded),
-                      ),
+                    const SizedBox(height: 12),
+                    SegmentedButton<String>(
+                      segments: const [
+                        ButtonSegment<String>(
+                          value: 'fixed',
+                          label: Text('اتفاق بمبلغ محدد'),
+                          icon: Icon(Icons.assignment_outlined, size: 18),
+                        ),
+                        ButtonSegment<String>(
+                          value: 'open',
+                          label: Text('بدون اتفاق (حساب مفتوح)'),
+                          icon: Icon(Icons.all_inclusive_rounded, size: 18),
+                        ),
+                      ],
+                      selected: {_agreementMode},
+                      onSelectionChanged: _submitting
+                          ? null
+                          : (selection) {
+                              final next = selection.first;
+                              setState(() {
+                                _agreementMode = next;
+                                if (next == 'open') {
+                                  _amountController.clear();
+                                }
+                              });
+                            },
                     ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment<String>(
-                      value: 'fixed',
-                      label: Text('اتفاق بمبلغ محدد'),
-                      icon: Icon(Icons.assignment_outlined, size: 18),
-                    ),
-                    ButtonSegment<String>(
-                      value: 'open',
-                      label: Text('بدون اتفاق (حساب مفتوح)'),
-                      icon: Icon(Icons.all_inclusive_rounded, size: 18),
-                    ),
-                  ],
-                  selected: {_agreementMode},
-                  onSelectionChanged: _submitting
-                      ? null
-                      : (selection) {
-                          final next = selection.first;
-                          setState(() {
-                            _agreementMode = next;
-                            if (next == 'open') {
-                              _amountController.clear();
-                            }
-                          });
-                        },
-                ),
-                const SizedBox(height: 12),
-                Builder(
-                  builder: (context) {
-                    final isNarrow = MediaQuery.sizeOf(context).width < 480;
-                    final dateField = DateField(
-                      label: 'تاريخ الاتفاق *',
-                      value: _agreedOn,
-                      enabled: !_submitting,
-                      onChanged: (v) {
-                        if (v != null) setState(() => _agreedOn = v);
+                    const SizedBox(height: 12),
+                    Builder(
+                      builder: (context) {
+                        final isNarrow = MediaQuery.sizeOf(context).width < 480;
+                        final dateField = DateField(
+                          label: 'تاريخ الاتفاق *',
+                          value: _agreedOn,
+                          enabled: !_submitting,
+                          onChanged: (v) {
+                            if (v != null) setState(() => _agreedOn = v);
+                          },
+                        );
+                        if (_agreementMode == 'open') {
+                          return dateField;
+                        }
+                        final amountField = TextFormField(
+                          controller: _amountController,
+                          enabled: !_submitting,
+                          textDirection: TextDirection.ltr,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          decoration: const InputDecoration(
+                            labelText: 'قيمة الاتفاق الأصلي *',
+                            hintText: '0.00',
+                          ),
+                          validator: validatePositiveMoneyString,
+                        );
+                        if (isNarrow) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              amountField,
+                              const SizedBox(height: 12),
+                              dateField,
+                            ],
+                          );
+                        }
+                        return Row(
+                          children: [
+                            Expanded(child: amountField),
+                            const SizedBox(width: 12),
+                            Expanded(child: dateField),
+                          ],
+                        );
                       },
-                    );
-                    if (_agreementMode == 'open') {
-                      return dateField;
-                    }
-                    final amountField = TextFormField(
-                      controller: _amountController,
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _workDescController,
+                      enabled: !_submitting,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        labelText: 'وصف الأعمال المتفق عليها *',
+                        hintText: 'مثال: أعمال لياسة ودهانات للدور الأرضي',
+                      ),
+                      validator: (v) => (v == null || v.trim().isEmpty)
+                          ? 'يرجى إدخال وصف الأعمال'
+                          : null,
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _openingPaidController,
                       enabled: !_submitting,
                       textDirection: TextDirection.ltr,
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
                       decoration: const InputDecoration(
-                        labelText: 'قيمة الاتفاق الأصلي *',
+                        labelText: 'المدفوع السابق قبل النظام (اختياري)',
                         hintText: '0.00',
+                        helperText: 'يُخصم من المتبقي في العقد دون التأثير على رصيد العهدة الحالية',
                       ),
-                      validator: validatePositiveMoneyString,
-                    );
-                    if (isNarrow) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          amountField,
-                          const SizedBox(height: 12),
-                          dateField,
-                        ],
-                      );
-                    }
-                    return Row(
-                      children: [
-                        Expanded(child: amountField),
-                        const SizedBox(width: 12),
-                        Expanded(child: dateField),
-                      ],
-                    );
-                  },
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _refController,
+                      enabled: !_submitting,
+                      decoration: const InputDecoration(
+                        labelText: 'رقم العقد / مرجع الاتفاق (اختياري)',
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _workDescController,
-                  enabled: !_submitting,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'وصف الأعمال المتفق عليها *',
-                    hintText: 'مثال: أعمال لياسة ودهانات للدور الأرضي',
-                  ),
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'يرجى إدخال وصف الأعمال'
-                      : null,
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _openingPaidController,
-                  enabled: !_submitting,
-                  textDirection: TextDirection.ltr,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: const InputDecoration(
-                    labelText: 'المدفوع السابق قبل النظام (اختياري)',
-                    hintText: '0.00',
-                    helperText:
-                        'يُخصم من المتبقي في العقد دون التأثير على رصيد العهدة الحالية',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _refController,
-                  enabled: !_submitting,
-                  decoration: const InputDecoration(
-                    labelText: 'رقم العقد / مرجع الاتفاق (اختياري)',
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: _submitting || widget.projects.isEmpty
+                  ? null
+                  : _submit,
+              child: _submitting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('فتح الحساب'),
+            ),
+          ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
-          child: const Text('إلغاء'),
-        ),
-        FilledButton(
-          onPressed: _submitting || widget.projects.isEmpty ? null : _submit,
-          child: _submitting
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('فتح الحساب'),
-        ),
-      ],
     );
   }
 }
@@ -581,10 +605,8 @@ Future<AdjustmentResult?> showContractorAdjustmentDialog(
   return showDialog<AdjustmentResult>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => _ContractorAdjustmentDialog(
-      apiService: apiService,
-      account: account,
-    ),
+    builder: (_) =>
+        _ContractorAdjustmentDialog(apiService: apiService, account: account),
   );
 }
 
@@ -644,7 +666,7 @@ class _ContractorAdjustmentDialogState
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'حدث خطأ غير متوقع: $e';
+        _error = AppErrorMessages.friendly(e);
         _submitting = false;
       });
     }
@@ -652,154 +674,175 @@ class _ContractorAdjustmentDialogState
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('تعديل قيمة اتفاق المقاول'),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480),
-        child: SingleChildScrollView(
-          child: Form(
-            key: _formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppTheme.surfaceBg,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: AppTheme.borderColor),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${widget.account.contractorName} — ${widget.account.costCenterCode} ${widget.account.projectName}',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
+    return KeyboardDialogScope(
+      isSubmitting: _submitting,
+      onSubmit: _submit,
+      onCancel: () => Navigator.of(context).pop(),
+      child: Focus(
+        autofocus: true,
+        skipTraversal: true,
+        child: AlertDialog(
+          title: const Text('تعديل قيمة اتفاق المقاول'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: SingleChildScrollView(
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ActiveCompanyBanner(
+                      client: widget.apiService.client,
+                      actionLabel: 'الأمر التغييري يخص حساب المقاول لدى الشركة النشطة فقط',
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppTheme.surfaceBg,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: AppTheme.borderColor),
                       ),
-                      const SizedBox(height: 4),
-                      Row(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'الاتفاق الحالي: ',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: AppTheme.textSecondary,
-                            ),
+                          Text(
+                            '${widget.account.contractorName} — ${widget.account.costCenterCode} ${widget.account.projectName}',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
-                          MoneyText(
-                            widget.account.currentAgreedAmount,
-                            fontSize: 13,
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              const Text(
+                                'الاتفاق الحالي: ',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppTheme.textSecondary,
+                                ),
+                              ),
+                              MoneyText(
+                                widget.account.currentAgreedAmount,
+                                fontSize: 13,
+                              ),
+                            ],
                           ),
                         ],
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                if (_error != null) ...[
-                  ErrorBanner(
-                    message: _error!,
-                    onDismiss: () => setState(() => _error = null),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(
-                      value: 'increase',
-                      label: Text('زيادة (+)', overflow: TextOverflow.ellipsis),
-                      icon: Icon(Icons.add_circle_outline, size: 18),
                     ),
-                    ButtonSegment(
-                      value: 'decrease',
-                      label: Text('تخفيض (-)', overflow: TextOverflow.ellipsis),
-                      icon: Icon(Icons.remove_circle_outline, size: 18),
+                    const SizedBox(height: 12),
+                    if (_error != null) ...[
+                      ErrorBanner(
+                        message: _error!,
+                        onDismiss: () => setState(() => _error = null),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    SegmentedButton<String>(
+                      segments: const [
+                        ButtonSegment(
+                          value: 'increase',
+                          label: Text(
+                            'زيادة (+)',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          icon: Icon(Icons.add_circle_outline, size: 18),
+                        ),
+                        ButtonSegment(
+                          value: 'decrease',
+                          label: Text(
+                            'تخفيض (-)',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          icon: Icon(Icons.remove_circle_outline, size: 18),
+                        ),
+                      ],
+                      selected: {_adjustmentType},
+                      onSelectionChanged: _submitting
+                          ? null
+                          : (s) => setState(() => _adjustmentType = s.first),
+                    ),
+                    const SizedBox(height: 12),
+                    Builder(
+                      builder: (context) {
+                        final isNarrow = MediaQuery.sizeOf(context).width < 480;
+                        final amountField = TextFormField(
+                          controller: _amountController,
+                          enabled: !_submitting,
+                          textDirection: TextDirection.ltr,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          decoration: const InputDecoration(
+                            labelText: 'مبلغ التعديل *',
+                            hintText: '0.00',
+                          ),
+                          validator: validatePositiveMoneyString,
+                        );
+                        final dateField = DateField(
+                          label: 'تاريخ التعديل *',
+                          value: _effectiveDate,
+                          enabled: !_submitting,
+                          onChanged: (v) {
+                            if (v != null) setState(() => _effectiveDate = v);
+                          },
+                        );
+                        if (isNarrow) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              amountField,
+                              const SizedBox(height: 12),
+                              dateField,
+                            ],
+                          );
+                        }
+                        return Row(
+                          children: [
+                            Expanded(child: amountField),
+                            const SizedBox(width: 12),
+                            Expanded(child: dateField),
+                          ],
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _reasonController,
+                      enabled: !_submitting,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        labelText: 'سبب التعديل *',
+                        hintText:
+                            'مثال: أعمال إضافية معتمدة / خصم بنود غير منفذة',
+                      ),
+                      validator: (v) => (v == null || v.trim().isEmpty)
+                          ? 'يرجى إدخال سبب التعديل'
+                          : null,
                     ),
                   ],
-                  selected: {_adjustmentType},
-                  onSelectionChanged: _submitting
-                      ? null
-                      : (s) => setState(() => _adjustmentType = s.first),
                 ),
-                const SizedBox(height: 12),
-                Builder(
-                  builder: (context) {
-                    final isNarrow = MediaQuery.sizeOf(context).width < 480;
-                    final amountField = TextFormField(
-                      controller: _amountController,
-                      enabled: !_submitting,
-                      textDirection: TextDirection.ltr,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      decoration: const InputDecoration(
-                        labelText: 'مبلغ التعديل *',
-                        hintText: '0.00',
-                      ),
-                      validator: validatePositiveMoneyString,
-                    );
-                    final dateField = DateField(
-                      label: 'تاريخ التعديل *',
-                      value: _effectiveDate,
-                      enabled: !_submitting,
-                      onChanged: (v) {
-                        if (v != null) setState(() => _effectiveDate = v);
-                      },
-                    );
-                    if (isNarrow) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          amountField,
-                          const SizedBox(height: 12),
-                          dateField,
-                        ],
-                      );
-                    }
-                    return Row(
-                      children: [
-                        Expanded(child: amountField),
-                        const SizedBox(width: 12),
-                        Expanded(child: dateField),
-                      ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _reasonController,
-                  enabled: !_submitting,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'سبب التعديل *',
-                    hintText: 'مثال: أعمال إضافية معتمدة / خصم بنود غير منفذة',
-                  ),
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'يرجى إدخال سبب التعديل'
-                      : null,
-                ),
-              ],
+              ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: _submitting ? null : _submit,
+              child: _submitting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('اعتماد التعديل'),
+            ),
+          ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
-          child: const Text('إلغاء'),
-        ),
-        FilledButton(
-          onPressed: _submitting ? null : _submit,
-          child: _submitting
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('اعتماد التعديل'),
-        ),
-      ],
     );
   }
 }
@@ -839,6 +882,8 @@ class _ContractorAccountStatementDialogState
   bool _loading = false;
   bool _exportingPdf = false;
   String? _error;
+  String? _loadError;
+  int _requestSeq = 0;
 
   @override
   void initState() {
@@ -848,30 +893,29 @@ class _ContractorAccountStatementDialogState
   }
 
   Future<void> _refreshStatement() async {
+    final seq = ++_requestSeq;
     setState(() {
       _loading = true;
       _error = null;
+      _loadError = null;
     });
     try {
       final fresh = await widget.apiService.getContractorAccountStatement(
         _statement.accountId,
         asOfDate: _asOfDate,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
         _statement = fresh;
         _loading = false;
       });
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.message;
-        _loading = false;
-      });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
-        _error = 'تعذر تحميل كشف الحساب: $e';
+        _loadError = AppErrorMessages.friendly(
+          e,
+          fallback: 'تعذر تحميل كشف الحساب.',
+        );
         _loading = false;
       });
     }
@@ -906,12 +950,14 @@ class _ContractorAccountStatementDialogState
       } else {
         await Printing.sharePdf(bytes: bytes, filename: name);
       }
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() => _error = e.message);
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = 'تعذر تصدير PDF لكشف الحساب: $e');
+      setState(
+        () => _error = AppErrorMessages.friendly(
+          e,
+          fallback: 'تعذر تصدير PDF لكشف الحساب.',
+        ),
+      );
     } finally {
       if (mounted) setState(() => _exportingPdf = false);
     }
@@ -920,217 +966,267 @@ class _ContractorAccountStatementDialogState
   @override
   Widget build(BuildContext context) {
     final s = _statement;
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 820, maxHeight: 740),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'كشف حساب المقاول: ${s.contractorName}',
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w800,
-                            color: AppTheme.textPrimary,
-                          ),
+    return KeyboardDialogScope(
+      onCancel: () => Navigator.of(context).pop(),
+      child: Focus(
+        autofocus: true,
+        skipTraversal: true,
+        child: Dialog(
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 20,
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 820, maxHeight: 740),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'كشف حساب المقاول: ${s.contractorName}',
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text.rich(
+                              TextSpan(
+                                text: 'المشروع: ',
+                                children: [
+                                  TextSpan(
+                                    text: s.costCenterCode,
+                                    style: AppTypography.code(
+                                      color: AppTheme.textSecondary,
+                                    ),
+                                  ),
+                                  TextSpan(
+                                    text:
+                                        ' - ${s.projectName} • ${s.workDescription}',
+                                  ),
+                                ],
+                              ),
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'المشروع: ${s.costCenterCode} - ${s.projectName} • ${s.workDescription}',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: AppTheme.textSecondary,
-                          ),
+                      ),
+                      IconButton(
+                        tooltip: 'إغلاق',
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 12,
+                  ),
+                  child: Wrap(
+                    spacing: 12,
+                    runSpacing: 10,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 240),
+                        child: DateField(
+                          label: 'حتى تاريخ (اختياري)',
+                          value: _asOfDate,
+                          allowClear: true,
+                          onChanged: (v) {
+                            setState(() => _asOfDate = v);
+                            _refreshStatement();
+                          },
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _loading ? null : _refreshStatement,
+                        icon: const Icon(Icons.refresh, size: 18),
+                        label: const Text('تحديث الكشف'),
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed:
+                            _loading || _exportingPdf || _loadError != null
+                            ? null
+                            : _exportPdf,
+                        icon: _exportingPdf
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.picture_as_pdf_outlined,
+                                size: 18,
+                              ),
+                        label: Text(
+                          _exportingPdf ? 'جاري التجهيز...' : 'مشاركة / PDF',
+                        ),
+                      ),
+                      if (s.agreementReference != null &&
+                          s.agreementReference!.isNotEmpty)
+                        Chip(
+                          label: Text('مرجع العقد: ${s.agreementReference}'),
+                        ),
+                      Chip(
+                        label: Text(
+                          'تاريخ الاتفاق: ${s.agreedOn}',
+                          style: AppTypography.tabular(fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (_loading) const LinearProgressIndicator(minHeight: 3),
+                if (_loadError != null || _error != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: ErrorBanner(
+                      message: _loadError != null
+                          ? '$_loadError الأرقام المعروضة من آخر تحميل ناجح.'
+                          : _error!,
+                      onRetry: _refreshStatement,
+                    ),
+                  ),
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ActiveCompanyBanner(
+                          client: widget.apiService.client,
+                          actionLabel: 'بطاقة المقاول مشتركة بين الشركات، وهذا الكشف يخص حسابه لدى الشركة النشطة فقط',
+                        ),
+                        const SizedBox(height: 12),
+                        _StatementGroupCard(
+                          title: '1) ملخص الاتفاق والتعديلات',
+                          rows: [
+                            _StatementRow(
+                              label: 'الاتفاق الأصلي',
+                              amount: s.originalAgreedAmount,
+                            ),
+                            _StatementRow(
+                              label: 'إجمالي الزيادات (+)',
+                              amount: s.totalIncreases,
+                              color: AppTheme.positiveColor,
+                            ),
+                            _StatementRow(
+                              label: 'إجمالي التخفيضات (-)',
+                              amount: s.totalDecreases,
+                              color: AppTheme.negativeColor,
+                            ),
+                            _StatementRow(
+                              label: 'الاتفاق الحالي المعتمد',
+                              amount: s.currentAgreedAmount,
+                              highlight: true,
+                              color: AppTheme.primaryColor,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        _StatementGroupCard(
+                          title: '2) المدفوع فعليًا وتفصيل طرق الدفع',
+                          rows: [
+                            _StatementRow(
+                              label: 'مدفوع نقدًا (عهدة)',
+                              amount: s.paidCash,
+                            ),
+                            _StatementRow(
+                              label: 'مدفوع تحويل بنكي',
+                              amount: s.paidBankTransfer,
+                            ),
+                            _StatementRow(
+                              label: 'شيكات مصروفة / مسوّاة',
+                              amount: s.paidChequesCleared,
+                            ),
+                            _StatementRow(
+                              label: 'مبالغ مسترجعة (-)',
+                              amount: s.refundedAmount,
+                              color: AppTheme.warningColor,
+                            ),
+                            _StatementRow(
+                              label: 'صافي المدفوع فعليًا',
+                              amount: s.netPaid,
+                              highlight: true,
+                              color: AppTheme.positiveColor,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        _StatementGroupCard(
+                          title:
+                              '3) المتبقي من الاتفاق والالتزامات والعمل المنفذ',
+                          rows: [
+                            _StatementRow(
+                              label: 'المتبقي من الاتفاق',
+                              amount: s.remainingFromAgreement,
+                              highlight: true,
+                            ),
+                            _StatementRow(
+                              label: 'الشيكات المعلقة (صادرة / مسلّمة)',
+                              amount: s.pendingCheques,
+                              color: AppTheme.warningColor,
+                            ),
+                            _StatementRow(
+                              label:
+                                  'المتاح للدفع الآن (بعد خصم الشيكات المعلقة)',
+                              amount: s.availableToPay,
+                              color: AppTheme.infoColor,
+                            ),
+                            _StatementRow(
+                              label: 'قيمة العمل المنفذ المثبت',
+                              amount: s.executedWorkAmount,
+                              color: AppTheme.primaryColor,
+                            ),
+                            _StatementRow(
+                              label:
+                                  'المستحق عن العمل المنفذ (المنفذ - المدفوع)',
+                              amount: s.dueForExecutedWork,
+                              highlight: true,
+                              colorBySign: true,
+                            ),
+                          ],
                         ),
                       ],
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'إغلاق',
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              child: Wrap(
-                spacing: 12,
-                runSpacing: 10,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  SizedBox(
-                    width: 240,
-                    child: DateField(
-                      label: 'حتى تاريخ (اختياري)',
-                      value: _asOfDate,
-                      allowClear: true,
-                      onChanged: (v) {
-                        setState(() => _asOfDate = v);
-                        _refreshStatement();
-                      },
-                    ),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: _loading ? null : _refreshStatement,
-                    icon: const Icon(Icons.refresh, size: 18),
-                    label: const Text('تحديث الكشف'),
-                  ),
-                  FilledButton.tonalIcon(
-                    onPressed: _loading || _exportingPdf ? null : _exportPdf,
-                    icon: _exportingPdf
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.picture_as_pdf_outlined, size: 18),
-                    label: Text(
-                      _exportingPdf ? 'جاري التجهيز...' : 'مشاركة / PDF',
-                    ),
-                  ),
-                  if (s.agreementReference != null &&
-                      s.agreementReference!.isNotEmpty)
-                    Chip(
-                      label: Text('مرجع العقد: ${s.agreementReference}'),
-                    ),
-                  Chip(
-                    label: Text('تاريخ الاتفاق: ${s.agreedOn}'),
-                  ),
-                ],
-              ),
-            ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: ErrorBanner(
-                  message: _error!,
-                  onRetry: _refreshStatement,
                 ),
-              ),
-            Expanded(
-              child: _loading
-                  ? const LoadingView(message: 'جاري احتساب كشف الحساب...')
-                  : SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _StatementGroupCard(
-                            title: '1) ملخص الاتفاق والتعديلات',
-                            rows: [
-                              _StatementRow(
-                                label: 'الاتفاق الأصلي',
-                                amount: s.originalAgreedAmount,
-                              ),
-                              _StatementRow(
-                                label: 'إجمالي الزيادات (+)',
-                                amount: s.totalIncreases,
-                                color: AppTheme.positiveColor,
-                              ),
-                              _StatementRow(
-                                label: 'إجمالي التخفيضات (-)',
-                                amount: s.totalDecreases,
-                                color: AppTheme.negativeColor,
-                              ),
-                              _StatementRow(
-                                label: 'الاتفاق الحالي المعتمد',
-                                amount: s.currentAgreedAmount,
-                                highlight: true,
-                                color: AppTheme.primaryColor,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          _StatementGroupCard(
-                            title: '2) المدفوع فعليًا وتفصيل طرق الدفع',
-                            rows: [
-                              _StatementRow(
-                                label: 'مدفوع نقدًا (عهدة)',
-                                amount: s.paidCash,
-                              ),
-                              _StatementRow(
-                                label: 'مدفوع تحويل بنكي',
-                                amount: s.paidBankTransfer,
-                              ),
-                              _StatementRow(
-                                label: 'شيكات مصروفة / مسوّاة',
-                                amount: s.paidChequesCleared,
-                              ),
-                              _StatementRow(
-                                label: 'مبالغ مسترجعة (-)',
-                                amount: s.refundedAmount,
-                                color: AppTheme.warningColor,
-                              ),
-                              _StatementRow(
-                                label: 'صافي المدفوع فعليًا',
-                                amount: s.netPaid,
-                                highlight: true,
-                                color: AppTheme.positiveColor,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          _StatementGroupCard(
-                            title: '3) المتبقي من الاتفاق والالتزامات والعمل المنفذ',
-                            rows: [
-                              _StatementRow(
-                                label: 'المتبقي من الاتفاق',
-                                amount: s.remainingFromAgreement,
-                                highlight: true,
-                              ),
-                              _StatementRow(
-                                label: 'الشيكات المعلقة (صادرة / مسلّمة)',
-                                amount: s.pendingCheques,
-                                color: AppTheme.warningColor,
-                              ),
-                              _StatementRow(
-                                label: 'المتاح للدفع الآن (بعد خصم الشيكات المعلقة)',
-                                amount: s.availableToPay,
-                                color: AppTheme.infoColor,
-                              ),
-                              _StatementRow(
-                                label: 'قيمة العمل المنفذ المثبت',
-                                amount: s.executedWorkAmount,
-                                color: AppTheme.primaryColor,
-                              ),
-                              _StatementRow(
-                                label: 'المستحق عن العمل المنفذ (المنفذ - المدفوع)',
-                                amount: s.dueForExecutedWork,
-                                highlight: true,
-                                colorBySign: true,
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-            ),
-            const Divider(),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  FilledButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('إغلاق'),
+                const Divider(),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 12,
                   ),
-                ],
-              ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      FilledButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: const Text('إغلاق'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -1138,10 +1234,7 @@ class _ContractorAccountStatementDialogState
 }
 
 class _StatementGroupCard extends StatelessWidget {
-  const _StatementGroupCard({
-    required this.title,
-    required this.rows,
-  });
+  const _StatementGroupCard({required this.title, required this.rows});
 
   final String title;
   final List<_StatementRow> rows;

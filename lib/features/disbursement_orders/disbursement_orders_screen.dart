@@ -52,23 +52,20 @@ class _DisbursementOrdersScreenState extends State<DisbursementOrdersScreen> {
   }
 
   Future<void> _loadInitial() async {
-    await Future.wait([
-      _loadReferenceData(),
-      _loadOrders(),
-    ]);
+    await Future.wait([_loadReferenceData(), _loadOrders()]);
   }
 
   Future<void> _loadReferenceData() async {
     final canReadBanks = _canPayOrReject;
     final results = await Future.wait([
       widget.apiService.listProjects().catchError((_) => <ProjectModel>[]),
-      widget.apiService
-          .listExpenseCategories()
-          .catchError((_) => <ExpenseCategoryModel>[]),
+      widget.apiService.listExpenseCategories().catchError(
+        (_) => <ExpenseCategoryModel>[],
+      ),
       canReadBanks
-          ? widget.apiService
-              .listBankAccounts()
-              .catchError((_) => <BankAccountModel>[])
+          ? widget.apiService.listBankAccounts().catchError(
+              (_) => <BankAccountModel>[],
+            )
           : Future.value(<BankAccountModel>[]),
     ]);
     if (!mounted) return;
@@ -162,32 +159,41 @@ class _DisbursementOrdersScreenState extends State<DisbursementOrdersScreen> {
     final reasonCtrl = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('رفض أمر الصرف ${order.orderNo}'),
-        content: TextField(
-          controller: reasonCtrl,
-          maxLines: 3,
-          decoration: const InputDecoration(
-            labelText: 'سبب الرفض',
-            border: OutlineInputBorder(),
+      builder: (ctx) => KeyboardDialogScope(
+        onSubmit: () {
+          if (reasonCtrl.text.trim().length >= 2) Navigator.of(ctx).pop(true);
+        },
+        onCancel: () => Navigator.of(ctx).pop(false),
+        child: AlertDialog(
+          title: Text(
+            'رفض أمر الصرف ${order.orderNo}',
+            style: AppTypography.code(fontSize: 17),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: AppTheme.negativeColor,
+          content: TextField(
+            controller: reasonCtrl,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'سبب الرفض',
+              border: OutlineInputBorder(),
             ),
-            onPressed: () {
-              if (reasonCtrl.text.trim().length < 2) return;
-              Navigator.of(ctx).pop(true);
-            },
-            child: const Text('تأكيد الرفض'),
           ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppTheme.negativeColor,
+              ),
+              onPressed: () {
+                if (reasonCtrl.text.trim().length < 2) return;
+                Navigator.of(ctx).pop(true);
+              },
+              child: const Text('تأكيد الرفض'),
+            ),
+          ],
+        ),
       ),
     );
     final reason = reasonCtrl.text.trim();
@@ -207,9 +213,8 @@ class _DisbursementOrdersScreenState extends State<DisbursementOrdersScreen> {
           .showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر رفض أمر الصرف.')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('تعذر رفض أمر الصرف.')));
     }
   }
 
@@ -249,9 +254,8 @@ class _DisbursementOrdersScreenState extends State<DisbursementOrdersScreen> {
           .showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر إلغاء أمر الصرف.')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('تعذر إلغاء أمر الصرف.')));
     }
   }
 
@@ -390,12 +394,15 @@ class _DisbursementOrdersScreenState extends State<DisbursementOrdersScreen> {
   Widget _buildOrderCard(DisbursementOrderModel order) {
     final color = _statusColor(order);
     final isCreator =
-        widget.currentUser != null && order.createdByUserId == widget.currentUser!.id;
+        widget.currentUser != null &&
+        order.createdByUserId == widget.currentUser!.id;
     final canCancel =
-        order.isIssued && order.paidAmountNum == 0 && (_canPayOrReject || isCreator);
-    final canReject = order.isIssued && order.paidAmountNum == 0 && _canPayOrReject;
-    final canPay =
-        (order.isIssued || order.isPartiallyPaid) && _canPayOrReject;
+        order.isIssued &&
+        order.paidAmountNum == 0 &&
+        (_canPayOrReject || isCreator);
+    final canReject =
+        order.isIssued && order.paidAmountNum == 0 && _canPayOrReject;
+    final canPay = (order.isIssued || order.isPartiallyPaid) && _canPayOrReject;
 
     return Card(
       child: Padding(
@@ -416,7 +423,7 @@ class _DisbursementOrdersScreenState extends State<DisbursementOrdersScreen> {
                   children: [
                     Text(
                       order.orderNo,
-                      style: const TextStyle(
+                      style: AppTypography.code(
                         fontSize: 16,
                         fontWeight: FontWeight.w800,
                         color: AppTheme.primaryColor,
@@ -430,7 +437,9 @@ class _DisbursementOrdersScreenState extends State<DisbursementOrdersScreen> {
                       decoration: BoxDecoration(
                         color: color.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: color.withValues(alpha: 0.35)),
+                        border: Border.all(
+                          color: color.withValues(alpha: 0.35),
+                        ),
                       ),
                       child: Text(
                         order.statusLabel,
@@ -445,7 +454,7 @@ class _DisbursementOrdersScreenState extends State<DisbursementOrdersScreen> {
                 ),
                 Text(
                   'التاريخ: ${order.orderDate}',
-                  style: const TextStyle(
+                  style: AppTypography.tabular(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
                     color: AppTheme.textSecondary,
@@ -461,22 +470,36 @@ class _DisbursementOrdersScreenState extends State<DisbursementOrdersScreen> {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.person_outline, size: 16, color: AppTheme.textSecondary),
+                    const Icon(
+                      Icons.person_outline,
+                      size: 16,
+                      color: AppTheme.textSecondary,
+                    ),
                     const SizedBox(width: 6),
                     Text(
                       'المستفيد: ${order.beneficiaryName}${order.beneficiaryPhone != null ? ' (${order.beneficiaryPhone})' : ''}',
-                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ],
                 ),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.apartment_outlined, size: 16, color: AppTheme.textSecondary),
+                    const Icon(
+                      Icons.apartment_outlined,
+                      size: 16,
+                      color: AppTheme.textSecondary,
+                    ),
                     const SizedBox(width: 6),
                     Text(
                       order.projectDisplayName,
-                      style: const TextStyle(fontSize: 13, color: AppTheme.textPrimary),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppTheme.textPrimary,
+                      ),
                     ),
                   ],
                 ),
@@ -484,11 +507,18 @@ class _DisbursementOrdersScreenState extends State<DisbursementOrdersScreen> {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.category_outlined, size: 16, color: AppTheme.textSecondary),
+                      const Icon(
+                        Icons.category_outlined,
+                        size: 16,
+                        color: AppTheme.textSecondary,
+                      ),
                       const SizedBox(width: 6),
                       Text(
                         order.expenseCategoryName!,
-                        style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: AppTheme.textSecondary,
+                        ),
                       ),
                     ],
                   ),
@@ -507,7 +537,10 @@ class _DisbursementOrdersScreenState extends State<DisbursementOrdersScreen> {
                 children: [
                   Text(
                     order.purposeSummary,
-                    style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Wrap(
@@ -552,7 +585,10 @@ class _DisbursementOrdersScreenState extends State<DisbursementOrdersScreen> {
                   if (order.creatorName != null)
                     Text(
                       'صدر بواسطة: ${order.creatorName}',
-                      style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.textSecondary,
+                      ),
                     ),
                   if (order.paidVoucherNo != null)
                     Text(
@@ -570,10 +606,14 @@ class _DisbursementOrdersScreenState extends State<DisbursementOrdersScreen> {
               const SizedBox(height: 6),
               Text(
                 'ملاحظات: ${order.notes}',
-                style: const TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  color: AppTheme.textSecondary,
+                ),
               ),
             ],
-            if (order.rejectReason != null && order.rejectReason!.isNotEmpty) ...[
+            if (order.rejectReason != null &&
+                order.rejectReason!.isNotEmpty) ...[
               const SizedBox(height: 6),
               Text(
                 'السبب: ${order.rejectReason}',
@@ -594,7 +634,9 @@ class _DisbursementOrdersScreenState extends State<DisbursementOrdersScreen> {
                   if (canCancel)
                     TextButton.icon(
                       onPressed: () => _confirmCancel(order),
-                      style: TextButton.styleFrom(foregroundColor: AppTheme.negativeColor),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppTheme.negativeColor,
+                      ),
                       icon: const Icon(Icons.cancel_outlined, size: 17),
                       label: const Text('إلغاء'),
                     ),
@@ -667,6 +709,7 @@ class _CreateDisbursementOrderDialogState
   }
 
   Future<void> _submit() async {
+    if (_submitting) return;
     if (!_formKey.currentState!.validate()) return;
     setState(() {
       _submitting = true;
@@ -702,144 +745,168 @@ class _CreateDisbursementOrderDialogState
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('أمر صرف جديد'),
-      content: SizedBox(
-        width: 480,
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (_error != null) ...[
-                  ErrorBanner(message: _error!),
+    return KeyboardDialogScope(
+      onSubmit: _submit,
+      onCancel: () => Navigator.of(context).pop(),
+      isSubmitting: _submitting,
+      child: AlertDialog(
+        title: const Text('أمر صرف جديد'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Form(
+            key: _formKey,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ActiveCompanyBanner(
+                    client: widget.apiService.client,
+                    compact: true,
+                  ),
                   const SizedBox(height: 10),
-                ],
-                TextFormField(
-                  controller: _beneficiaryCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'اسم المستفيد / الشخص المصروف له *',
-                    border: OutlineInputBorder(),
-                  ),
-                  validator: (v) =>
-                      v == null || v.trim().length < 2 ? 'اسم المستفيد مطلوب' : null,
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _phoneCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'رقم الهاتف (اختياري)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _amountCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(
-                    labelText: 'المبلغ المطلوب *',
-                    border: OutlineInputBorder(),
-                  ),
-                  validator: (v) {
-                    final parsed = double.tryParse((v ?? '').trim());
-                    if (parsed == null || parsed <= 0) {
-                      return 'أدخل مبلغاً صحيحاً أكبر من صفر';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 10),
-                DateField(
-                  label: 'تاريخ أمر الصرف',
-                  value: _orderDate,
-                  onChanged: (d) {
-                    if (d != null && d.isNotEmpty) {
-                      setState(() => _orderDate = d);
-                    }
-                  },
-                ),
-                if (widget.projects.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<int?>(
-                    initialValue: _projectId,
+                  if (_error != null) ...[
+                    ErrorBanner(message: _error!),
+                    const SizedBox(height: 10),
+                  ],
+                  TextFormField(
+                    controller: _beneficiaryCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'المشروع (اختياري)',
+                      labelText: 'اسم المستفيد / الشخص المصروف له *',
                       border: OutlineInputBorder(),
                     ),
-                    items: [
-                      const DropdownMenuItem<int?>(
-                        value: null,
-                        child: Text('مصروف عام (بدون مشروع)'),
-                      ),
-                      for (final p in widget.projects)
-                        DropdownMenuItem<int?>(
-                          value: p.id,
-                          child: Text(p.displayName),
-                        ),
-                    ],
-                    onChanged: (v) => setState(() => _projectId = v),
+                    validator: (v) => v == null || v.trim().length < 2
+                        ? 'اسم المستفيد مطلوب'
+                        : null,
                   ),
-                ],
-                if (_projectId != null || widget.categories.isNotEmpty) ...[
                   const SizedBox(height: 10),
-                  DropdownButtonFormField<int?>(
-                    initialValue: _categoryId,
-                    decoration: InputDecoration(
-                      labelText: _projectId == null ? 'بند المصروف (اختياري)' : 'بند المصروف *',
-                      border: const OutlineInputBorder(),
+                  TextFormField(
+                    controller: _phoneCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'رقم الهاتف (اختياري)',
+                      border: OutlineInputBorder(),
                     ),
-                    items: [
-                      const DropdownMenuItem<int?>(
-                        value: null,
-                        child: Text('بدون بند محدد'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: _amountCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'المبلغ المطلوب *',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (v) {
+                      final parsed = double.tryParse((v ?? '').trim());
+                      if (parsed == null || parsed <= 0) {
+                        return 'أدخل مبلغاً صحيحاً أكبر من صفر';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  DateField(
+                    label: 'تاريخ أمر الصرف',
+                    value: _orderDate,
+                    onChanged: (d) {
+                      if (d != null && d.isNotEmpty) {
+                        setState(() => _orderDate = d);
+                      }
+                    },
+                  ),
+                  if (widget.projects.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<int?>(
+                      isExpanded: true,
+                      initialValue: _projectId,
+                      decoration: const InputDecoration(
+                        labelText: 'المشروع (اختياري)',
+                        border: OutlineInputBorder(),
                       ),
-                      for (final c in widget.categories)
-                        DropdownMenuItem<int?>(
-                          value: c.id,
-                          child: Text(c.name),
+                      items: [
+                        const DropdownMenuItem<int?>(
+                          value: null,
+                          child: Text('مصروف عام (بدون مشروع)'),
                         ),
-                    ],
-                    onChanged: (v) => setState(() => _categoryId = v),
-                    validator: (v) => _projectId != null && v == null ? 'يرجى اختيار بند المصروف للمشروع' : null,
+                        for (final p in widget.projects)
+                          DropdownMenuItem<int?>(
+                            value: p.id,
+                            child: Text(
+                              p.displayName,
+                              style: AppTypography.code(),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (v) => setState(() => _projectId = v),
+                    ),
+                  ],
+                  if (_projectId != null || widget.categories.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<int?>(
+                      isExpanded: true,
+                      initialValue: _categoryId,
+                      decoration: InputDecoration(
+                        labelText: _projectId == null
+                            ? 'بند المصروف (اختياري)'
+                            : 'بند المصروف *',
+                        border: const OutlineInputBorder(),
+                      ),
+                      items: [
+                        const DropdownMenuItem<int?>(
+                          value: null,
+                          child: Text('بدون بند محدد'),
+                        ),
+                        for (final c in widget.categories)
+                          DropdownMenuItem<int?>(
+                            value: c.id,
+                            child: Text(c.name),
+                          ),
+                      ],
+                      onChanged: (v) => setState(() => _categoryId = v),
+                      validator: (v) => _projectId != null && v == null
+                          ? 'يرجى اختيار بند المصروف للمشروع'
+                          : null,
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: _purposeCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'بيان الصرف / السبب *',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (v) => v == null || v.trim().length < 2
+                        ? 'بيان الصرف مطلوب'
+                        : null,
+                  ),
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: _notesCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'ملاحظات إضافية (اختياري)',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
                 ],
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _purposeCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'بيان الصرف / السبب *',
-                    border: OutlineInputBorder(),
-                  ),
-                  validator: (v) =>
-                      v == null || v.trim().length < 2 ? 'بيان الصرف مطلوب' : null,
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _notesCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'ملاحظات إضافية (اختياري)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: _submitting ? null : _submit,
+            child: Text(_submitting ? 'جاري الحفظ...' : 'إصدار أمر الصرف'),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
-          child: const Text('إلغاء'),
-        ),
-        FilledButton(
-          onPressed: _submitting ? null : _submit,
-          child: Text(_submitting ? 'جاري الحفظ...' : 'إصدار أمر الصرف'),
-        ),
-      ],
     );
   }
 }
@@ -894,6 +961,7 @@ class _PayDisbursementOrderDialogState
   }
 
   Future<void> _submit() async {
+    if (_submitting) return;
     if (!_formKey.currentState!.validate()) return;
     if (_paymentMethod == 'bank_transfer' && _proof == null) {
       setState(() => _error = 'أرفق إثبات التحويل البنكي');
@@ -909,8 +977,12 @@ class _PayDisbursementOrderDialogState
         amount: _amountCtrl.text,
         paymentMethod: _paymentMethod,
         voucherDate: _voucherDate,
-        bankAccountId: _paymentMethod == 'bank_transfer' ? _bankAccountId : null,
-        bankReference: _paymentMethod == 'bank_transfer' ? _bankRefCtrl.text : null,
+        bankAccountId: _paymentMethod == 'bank_transfer'
+            ? _bankAccountId
+            : null,
+        bankReference: _paymentMethod == 'bank_transfer'
+            ? _bankRefCtrl.text
+            : null,
         notes: _notesCtrl.text,
         proof: _paymentMethod == 'bank_transfer' ? _proof : null,
         idempotencyKey: _idempotencyKey,
@@ -934,134 +1006,158 @@ class _PayDisbursementOrderDialogState
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text('صرف أمر الصرف ${widget.order.orderNo}'),
-      content: SizedBox(
-        width: 440,
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (_error != null) ...[
-                  ErrorBanner(message: _error!),
+    return KeyboardDialogScope(
+      onSubmit: _submit,
+      onCancel: () => Navigator.of(context).pop(),
+      isSubmitting: _submitting,
+      child: AlertDialog(
+        title: Text(
+          'صرف أمر الصرف ${widget.order.orderNo}',
+          style: AppTypography.code(fontSize: 17),
+        ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Form(
+            key: _formKey,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ActiveCompanyBanner(
+                    client: widget.apiService.client,
+                    compact: true,
+                  ),
                   const SizedBox(height: 10),
-                ],
-                Text(
-                  'المستفيد: ${widget.order.beneficiaryName}',
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _amountCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(
-                    labelText: 'المبلغ المصروف (المتبقي ${widget.order.remainingAmount}) *',
-                    border: const OutlineInputBorder(),
-                  ),
-                  validator: (v) {
-                    final parsed = double.tryParse((v ?? '').trim());
-                    if (parsed == null || parsed <= 0) {
-                      return 'أدخل مبلغاً صحيحاً';
-                    }
-                    if (parsed > widget.order.remainingAmountNum + 0.001) {
-                      return 'المبلغ يتجاوز المتبقي';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  initialValue: _paymentMethod,
-                  decoration: const InputDecoration(
-                    labelText: 'طريقة الصرف',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: const [
-                    DropdownMenuItem(value: 'cash', child: Text('نقداً من العهدة')),
-                    DropdownMenuItem(value: 'bank_transfer', child: Text('تحويل بنكي')),
+                  if (_error != null) ...[
+                    ErrorBanner(message: _error!),
+                    const SizedBox(height: 10),
                   ],
-                  onChanged: (v) {
-                    if (v != null) setState(() => _paymentMethod = v);
-                  },
-                ),
-                if (_paymentMethod == 'bank_transfer') ...[
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<int>(
-                    initialValue: _bankAccountId,
-                    decoration: const InputDecoration(
-                      labelText: 'الحساب البنكي *',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: [
-                      for (final b in widget.bankAccounts)
-                        DropdownMenuItem(value: b.id, child: Text(b.displayName)),
-                    ],
-                    validator: (v) =>
-                        _paymentMethod == 'bank_transfer' && v == null
-                            ? 'اختر الحساب البنكي'
-                            : null,
-                    onChanged: (v) => setState(() => _bankAccountId = v),
+                  Text(
+                    'المستفيد: ${widget.order.beneficiaryName}',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 10),
                   TextFormField(
-                    controller: _bankRefCtrl,
-                    maxLength: 120,
-                    validator: (v) => (v ?? '').trim().isEmpty ? 'أدخل مرجع التحويل' : null,
+                    controller: _amountCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: InputDecoration(
+                      labelText:
+                          'المبلغ المصروف (المتبقي ${widget.order.remainingAmount}) *',
+                      border: const OutlineInputBorder(),
+                    ),
+                    validator: (v) {
+                      final parsed = double.tryParse((v ?? '').trim());
+                      if (parsed == null || parsed <= 0) {
+                        return 'أدخل مبلغاً صحيحاً';
+                      }
+                      if (parsed > widget.order.remainingAmountNum + 0.001) {
+                        return 'المبلغ يتجاوز المتبقي';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    initialValue: _paymentMethod,
                     decoration: const InputDecoration(
-                      labelText: 'مرجع التحويل',
+                      labelText: 'طريقة الصرف',
                       border: OutlineInputBorder(),
                     ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'cash',
+                        child: Text('نقداً من العهدة'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'bank_transfer',
+                        child: Text('تحويل بنكي'),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _paymentMethod = v);
+                    },
                   ),
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.attach_file),
-                    label: Text(_proof?.filename ?? 'إرفاق إثبات التحويل'),
-                    onPressed: _submitting ? null : () async {
-                      try {
-                        final file = await AttachmentPickerHelper.pickFromFiles();
-                        if (mounted && file != null) setState(() => _proof = file);
-                      } catch (_) {
-                        if (mounted) setState(() => _error = 'تعذر فتح الملف');
+                  if (_paymentMethod == 'bank_transfer') ...[
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<int>(
+                      isExpanded: true,
+                      initialValue: _bankAccountId,
+                      decoration: const InputDecoration(
+                        labelText: 'الحساب البنكي *',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: [
+                        for (final b in widget.bankAccounts)
+                          DropdownMenuItem(
+                            value: b.id,
+                            child: Text(b.displayName),
+                          ),
+                      ],
+                      validator: (v) =>
+                          _paymentMethod == 'bank_transfer' && v == null
+                          ? 'اختر الحساب البنكي'
+                          : null,
+                      onChanged: (v) => setState(() => _bankAccountId = v),
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: _bankRefCtrl,
+                      style: AppTypography.code(),
+                      maxLength: 120,
+                      validator: (v) =>
+                          (v ?? '').trim().isEmpty ? 'أدخل مرجع التحويل' : null,
+                      decoration: const InputDecoration(
+                        labelText: 'مرجع التحويل',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    WebAttachmentDropZone(
+                      label: 'إثبات التحويل البنكي',
+                      isRequired: true,
+                      enabled: !_submitting,
+                      selectedFile: _proof,
+                      onChanged: (file) => setState(() => _proof = file),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  DateField(
+                    label: 'تاريخ الصرف',
+                    value: _voucherDate,
+                    onChanged: (d) {
+                      if (d != null && d.isNotEmpty) {
+                        setState(() => _voucherDate = d);
                       }
                     },
                   ),
-                ],
-                const SizedBox(height: 10),
-                DateField(
-                  label: 'تاريخ الصرف',
-                  value: _voucherDate,
-                  onChanged: (d) {
-                    if (d != null && d.isNotEmpty) {
-                      setState(() => _voucherDate = d);
-                    }
-                  },
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _notesCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'ملاحظات السند (اختياري)',
-                    border: OutlineInputBorder(),
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: _notesCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'ملاحظات السند (اختياري)',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: _submitting ? null : _submit,
+            child: Text(_submitting ? 'جاري الصرف...' : 'تأكيد الصرف'),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
-          child: const Text('إلغاء'),
-        ),
-        FilledButton(
-          onPressed: _submitting ? null : _submit,
-          child: Text(_submitting ? 'جاري الصرف...' : 'تأكيد الصرف'),
-        ),
-      ],
     );
   }
 }

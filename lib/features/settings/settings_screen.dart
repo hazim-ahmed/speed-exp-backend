@@ -1,19 +1,13 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/api_exception.dart';
-import '../../core/auth_controller.dart';
-import '../../core/config.dart';
-import '../../core/formatters.dart';
-import '../../core/theme.dart';
-import '../../core/web_file_helper.dart';
-import '../../core/web_push_helper.dart';
+import '../../core/core.dart';
 import '../../models/models.dart';
 import '../../services/api_service.dart';
 import '../../services/biometric_auth_service.dart';
 import '../../services/offline_queue_service.dart';
 import '../../services/saved_accounts_service.dart';
-import '../../widgets/brand_logo.dart';
+import '../../widgets/widgets.dart';
 import '../offline/offline_queue_dialog.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -159,15 +153,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SnackBar(content: Text('تم إيقاف إشعارات المتصفح.')),
         );
       }
-    } on ApiException catch (e) {
+    } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر تحديث إعدادات إشعارات المتصفح.')),
+        SnackBar(
+          content: Text(
+            AppErrorMessages.friendly(
+              e,
+              fallback: 'تعذر تحديث إعدادات إشعارات المتصفح.',
+            ),
+          ),
+        ),
       );
     } finally {
       if (mounted) setState(() => _webPushBusy = false);
@@ -259,15 +255,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SnackBar(content: Text('تم إنشاء النسخة الاحتياطية بنجاح.')),
       );
       await _loadBackups();
-    } on ApiException catch (e) {
+    } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر إنشاء النسخة الاحتياطية.')),
+        SnackBar(
+          content: Text(
+            AppErrorMessages.friendly(
+              e,
+              fallback: 'تعذر إنشاء النسخة الاحتياطية.',
+            ),
+          ),
+        ),
       );
     } finally {
       if (mounted) setState(() => _runningBackup = false);
@@ -287,15 +285,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
       );
-    } on ApiException catch (e) {
+    } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر تشغيل فحص التنبيهات.')),
+        SnackBar(
+          content: Text(
+            AppErrorMessages.friendly(
+              e,
+              fallback: 'تعذر تشغيل فحص التنبيهات.',
+            ),
+          ),
+        ),
       );
     } finally {
       if (mounted) setState(() => _runningAlerts = false);
@@ -320,222 +320,248 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text('تعديل المستخدم: ${target.fullName}'),
-          content: SizedBox(
-            width: 440,
-            child: Form(
-              key: formKey,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Text('الشركات المصرّح بها'),
-                    for (final branch in branches)
-                      CheckboxListTile(
-                        title: Text(branch.name),
-                        value: selectedBranches.contains(branch.id),
-                        onChanged: saving ? null : (enabled) => setDialogState(() {
-                          if (enabled == true) {
-                            selectedBranches.add(branch.id);
-                          } else {
-                            selectedBranches.remove(branch.id);
-                          }
-                        }),
-                      ),
-                    if (dialogError != null) ...[
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: Theme.of(ctx).colorScheme.errorContainer,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          dialogError!,
-                          style: TextStyle(
-                            color: Theme.of(ctx).colorScheme.onErrorContainer,
+        builder: (ctx, setDialogState) {
+          Future<void> submitEditUser() async {
+            if (saving) return;
+            if (!(formKey.currentState?.validate() ?? false)) return;
+            if (selectedBranches.isEmpty) {
+              setDialogState(() {
+                dialogError = 'يجب اختيار شركة واحدة على الأقل للمستخدم.';
+              });
+              return;
+            }
+            setDialogState(() {
+              saving = true;
+              dialogError = null;
+            });
+            try {
+              final res = await widget.apiService.updateUser(
+                target.id,
+                companyIds: selectedBranches.toList(),
+                fullName: nameCtrl.text.trim(),
+                role: selectedRole,
+                contractorId:
+                    selectedRole == 'contractor' ? selectedContractor : null,
+                canCreateDisbursementOrders: canCreateDisbursementOrders,
+                password: passCtrl.text.isNotEmpty ? passCtrl.text : null,
+              );
+              if (ctx.mounted) Navigator.of(ctx).pop(res);
+            } catch (e) {
+              setDialogState(() {
+                saving = false;
+                dialogError = AppErrorMessages.friendly(
+                  e,
+                  fallback: 'تعذر تحديث بيانات المستخدم.',
+                );
+              });
+            }
+          }
+
+          return KeyboardDialogScope(
+            isSubmitting: saving,
+            onSubmit: submitEditUser,
+            onCancel: () => Navigator.of(ctx).pop(),
+            child: AlertDialog(
+              title: Text('تعديل المستخدم: ${target.fullName}'),
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: Form(
+                  key: formKey,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text('الشركات المصرّح بها'),
+                        for (final branch in branches)
+                          CheckboxListTile(
+                            title: Text(branch.name),
+                            value: selectedBranches.contains(branch.id),
+                            onChanged: saving
+                                ? null
+                                : (enabled) => setDialogState(() {
+                                      if (enabled == true) {
+                                        selectedBranches.add(branch.id);
+                                      } else {
+                                        selectedBranches.remove(branch.id);
+                                      }
+                                    }),
                           ),
+                        if (dialogError != null) ...[
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: Theme.of(ctx).colorScheme.errorContainer,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              dialogError!,
+                              style: TextStyle(
+                                color:
+                                    Theme.of(ctx).colorScheme.onErrorContainer,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                        TextFormField(
+                          controller: nameCtrl,
+                          enabled: !saving,
+                          decoration: const InputDecoration(
+                            labelText: 'الاسم الكامل *',
+                            prefixIcon: Icon(Icons.badge_outlined),
+                          ),
+                          validator: (v) => (v == null || v.trim().isEmpty)
+                              ? 'الاسم الكامل مطلوب'
+                              : null,
                         ),
-                      ),
-                      const SizedBox(height: 10),
-                    ],
-                    TextFormField(
-                      controller: nameCtrl,
-                      enabled: !saving,
-                      decoration: const InputDecoration(
-                        labelText: 'الاسم الكامل *',
-                        prefixIcon: Icon(Icons.badge_outlined),
-                      ),
-                      validator: (v) => (v == null || v.trim().isEmpty)
-                          ? 'الاسم الكامل مطلوب'
-                          : null,
-                    ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      initialValue: selectedRole,
-                      decoration: const InputDecoration(
-                        labelText: 'الدور والصلاحية',
-                        prefixIcon: Icon(Icons.admin_panel_settings_outlined),
-                      ),
-                      items: const [
-                        DropdownMenuItem(
-                          value: 'admin',
-                          child: Text('المحاسب العام (admin)'),
+                        const SizedBox(height: 12),
+                        DropdownButtonFormField<String>(
+                          initialValue: selectedRole,
+                          decoration: const InputDecoration(
+                            labelText: 'الدور والصلاحية',
+                            prefixIcon:
+                                Icon(Icons.admin_panel_settings_outlined),
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                              value: 'admin',
+                              child: Text('المحاسب العام (admin)'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'treasury',
+                              child: Text('الصندوق (treasury)'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'supervisor',
+                              child: Text('مشرف مشاريع (supervisor)'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'board_member',
+                              child: Text('عضو مجلس إدارة (board_member)'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'contractor',
+                              child: Text('مقاول (contractor)'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'guard',
+                              child: Text('حارس مشروع (guard)'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'procurement',
+                              child: Text('مسؤول المشتريات (procurement)'),
+                            ),
+                          ],
+                          onChanged: saving
+                              ? null
+                              : (v) {
+                                  if (v != null) {
+                                    setDialogState(() => selectedRole = v);
+                                  }
+                                },
                         ),
-                        DropdownMenuItem(
-                          value: 'treasury',
-                          child: Text('الصندوق (treasury)'),
+                        if (selectedRole == 'contractor')
+                          DropdownButtonFormField<int>(
+                            isExpanded: true,
+                            initialValue: selectedContractor,
+                            decoration: const InputDecoration(
+                              labelText: 'المقاول المرتبط',
+                            ),
+                            items: [
+                              for (final c in _contractors)
+                                DropdownMenuItem(
+                                  value: c.id,
+                                  child: Text(c.name),
+                                ),
+                              if (selectedContractor != null &&
+                                  !_contractors
+                                      .any((c) => c.id == selectedContractor))
+                                DropdownMenuItem(
+                                  value: selectedContractor,
+                                  child: Text(
+                                    'المقاول الحالي #$selectedContractor',
+                                  ),
+                                ),
+                            ],
+                            onChanged: saving
+                                ? null
+                                : (id) => setDialogState(
+                                      () => selectedContractor = id,
+                                    ),
+                            validator: (id) =>
+                                id == null ? 'اختر المقاول المرتبط' : null,
+                          ),
+                        const SizedBox(height: 12),
+                        SwitchListTile.adaptive(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('صلاحية إنشاء أوامر الصرف'),
+                          subtitle: const Text(
+                            'السماح لهذا المستخدم بإصدار أوامر صرف لأي مستفيد',
+                          ),
+                          value: canCreateDisbursementOrders,
+                          onChanged: saving
+                              ? null
+                              : (val) => setDialogState(
+                                    () => canCreateDisbursementOrders = val,
+                                  ),
                         ),
-                        DropdownMenuItem(
-                          value: 'supervisor',
-                          child: Text('مشرف مشاريع (supervisor)'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'board_member',
-                          child: Text('عضو مجلس إدارة (board_member)'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'contractor',
-                          child: Text('مقاول (contractor)'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'guard',
-                          child: Text('حارس مشروع (guard)'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'procurement',
-                          child: Text('مسؤول المشتريات (procurement)'),
+                        const SizedBox(height: 8),
+                        TextFormField(
+                          controller: passCtrl,
+                          enabled: !saving,
+                          obscureText: obscure,
+                          onFieldSubmitted: (_) => submitEditUser(),
+                          decoration: InputDecoration(
+                            labelText: 'إعادة تعيين كلمة المرور (اختياري)',
+                            hintText:
+                                'اتركه فارغاً للإبقاء على كلمة المرور الحالية',
+                            prefixIcon: const Icon(Icons.lock_reset_outlined),
+                            suffixIcon: IconButton(
+                              icon: Icon(
+                                obscure
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                              ),
+                              onPressed: () =>
+                                  setDialogState(() => obscure = !obscure),
+                            ),
+                          ),
+                          validator: (v) {
+                            if (v != null && v.isNotEmpty && v.length < 6) {
+                              return 'يجب أن تكون 6 أحرف على الأقل';
+                            }
+                            return null;
+                          },
                         ),
                       ],
-                      onChanged: saving
-                          ? null
-                          : (v) {
-                              if (v != null) {
-                                setDialogState(() => selectedRole = v);
-                              }
-                            },
                     ),
-                    if (selectedRole == 'contractor')
-                      DropdownButtonFormField<int>(
-                        isExpanded: true,
-                        initialValue: selectedContractor,
-                        decoration: const InputDecoration(labelText: 'المقاول المرتبط'),
-                        items: [
-                          for (final c in _contractors)
-                            DropdownMenuItem(value: c.id, child: Text(c.name)),
-                          if (selectedContractor != null &&
-                              !_contractors.any((c) => c.id == selectedContractor))
-                            DropdownMenuItem(value: selectedContractor, child: Text('المقاول الحالي #$selectedContractor')),
-                        ],
-                        onChanged: saving ? null : (id) => setDialogState(() => selectedContractor = id),
-                        validator: (id) => id == null ? 'اختر المقاول المرتبط' : null,
-                      ),
-                    const SizedBox(height: 12),
-                    SwitchListTile.adaptive(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('صلاحية إنشاء أوامر الصرف'),
-                      subtitle: const Text(
-                        'السماح لهذا المستخدم بإصدار أوامر صرف لأي مستفيد',
-                      ),
-                      value: canCreateDisbursementOrders,
-                      onChanged: saving
-                          ? null
-                          : (val) => setDialogState(
-                                () => canCreateDisbursementOrders = val,
-                              ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextFormField(
-                      controller: passCtrl,
-                      enabled: !saving,
-                      obscureText: obscure,
-                      decoration: InputDecoration(
-                        labelText: 'إعادة تعيين كلمة المرور (اختياري)',
-                        hintText: 'اتركه فارغاً للإبقاء على كلمة المرور الحالية',
-                        prefixIcon: const Icon(Icons.lock_reset_outlined),
-                        suffixIcon: IconButton(
-                          icon: Icon(
-                            obscure
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                          ),
-                          onPressed: () =>
-                              setDialogState(() => obscure = !obscure),
-                        ),
-                      ),
-                      validator: (v) {
-                        if (v != null && v.isNotEmpty && v.length < 6) {
-                          return 'يجب أن تكون 6 أحرف على الأقل';
-                        }
-                        return null;
-                      },
-                    ),
-                  ],
+                  ),
                 ),
               ),
+              actions: [
+                TextButton(
+                  onPressed: saving ? null : () => Navigator.of(ctx).pop(),
+                  child: const Text('إلغاء'),
+                ),
+                FilledButton.icon(
+                  onPressed: saving ? null : submitEditUser,
+                  icon: saving
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.save_outlined, size: 18),
+                  label: const Text('حفظ التعديلات'),
+                ),
+              ],
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: saving ? null : () => Navigator.of(ctx).pop(),
-              child: const Text('إلغاء'),
-            ),
-            FilledButton.icon(
-              onPressed: saving
-                  ? null
-                  : () async {
-                      if (!(formKey.currentState?.validate() ?? false)) return;
-                      if (selectedBranches.isEmpty) {
-                        setDialogState(() {
-                          dialogError = 'يجب اختيار شركة واحدة على الأقل للمستخدم.';
-                        });
-                        return;
-                      }
-                      setDialogState(() {
-                        saving = true;
-                        dialogError = null;
-                      });
-                      try {
-                        final res = await widget.apiService.updateUser(
-                          target.id,
-                          companyIds: selectedBranches.toList(),
-                          fullName: nameCtrl.text.trim(),
-                          role: selectedRole,
-                          contractorId: selectedRole == 'contractor' ? selectedContractor : null,
-                          canCreateDisbursementOrders:
-                              canCreateDisbursementOrders,
-                          password: passCtrl.text.isNotEmpty
-                              ? passCtrl.text
-                              : null,
-                        );
-                        if (ctx.mounted) Navigator.of(ctx).pop(res);
-                      } on ApiException catch (e) {
-                        setDialogState(() {
-                          saving = false;
-                          dialogError = e.message;
-                        });
-                      } catch (_) {
-                        setDialogState(() {
-                          saving = false;
-                          dialogError = 'تعذر تحديث بيانات المستخدم.';
-                        });
-                      }
-                    },
-              icon: saving
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : const Icon(Icons.save_outlined, size: 18),
-              label: const Text('حفظ التعديلات'),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
     nameCtrl.dispose();
@@ -572,10 +598,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         );
       }
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر تنزيل النسخة الاحتياطية.')),
+        SnackBar(
+          content: Text(
+            AppErrorMessages.friendly(
+              e,
+              fallback: 'تعذر تنزيل النسخة الاحتياطية.',
+            ),
+          ),
+        ),
       );
     }
   }
@@ -610,15 +643,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       setState(() {
         _successMessage = 'تم تغيير كلمة المرور بنجاح';
       });
-    } on ApiException catch (e) {
+    } catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = e.message;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _errorMessage = 'تعذر تغيير كلمة المرور، حاول مرة أخرى';
+        _errorMessage = AppErrorMessages.friendly(
+          e,
+          fallback: 'تعذر تغيير كلمة المرور، حاول مرة أخرى',
+        );
       });
     } finally {
       if (mounted) {
@@ -638,7 +669,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final results = await Future.wait([
         widget.apiService.listUsers(),
         widget.apiService.listProjects().catchError((_) => <ProjectModel>[]),
-        widget.apiService.listContractors().catchError((_) => <ContractorModel>[]),
+        widget.apiService
+            .listContractors()
+            .catchError((_) => <ContractorModel>[]),
       ]);
       if (!mounted) return;
       setState(() {
@@ -647,16 +680,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _contractors = results[2] as List<ContractorModel>;
         _loadingUsers = false;
       });
-    } on ApiException catch (e) {
+    } catch (e) {
       if (!mounted) return;
       setState(() {
-        _usersError = e.message;
-        _loadingUsers = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _usersError = 'تعذر تحميل قائمة المستخدمين.';
+        _usersError = AppErrorMessages.friendly(
+          e,
+          fallback: 'تعذر تحميل قائمة المستخدمين.',
+        );
         _loadingUsers = false;
       });
     }
@@ -676,15 +706,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
             .map((u) => u.id == updated.id ? updated : u)
             .toList();
       });
-    } on ApiException catch (e) {
+    } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر تحديث حالة المستخدم.')),
+        SnackBar(
+          content: Text(
+            AppErrorMessages.friendly(
+              e,
+              fallback: 'تعذر تحديث حالة المستخدم.',
+            ),
+          ),
+        ),
       );
     } finally {
       if (mounted) {
@@ -716,15 +748,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
       );
-    } on ApiException catch (e) {
+    } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر تحديث صلاحية إنشاء المشرفين.')),
+        SnackBar(
+          content: Text(
+            AppErrorMessages.friendly(
+              e,
+              fallback: 'تعذر تحديث صلاحية إنشاء المشرفين.',
+            ),
+          ),
+        ),
       );
     } finally {
       if (mounted) {
@@ -741,7 +775,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return;
     }
 
-    final selectedIds = target.assignedProjectIds.toSet().intersection(_projects.map((p) => p.id).toSet());
+    final selectedIds = target.assignedProjectIds
+        .toSet()
+        .intersection(_projects.map((p) => p.id).toSet());
     bool saving = false;
     String? dialogError;
 
@@ -749,103 +785,109 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text('تحديد مشاريع المشرف: ${target.fullName}'),
-          content: SizedBox(
-            width: 440,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'اختر مشاريع الشركة الحالية لهذا المشرف. لن تُحذف تعييناته في الشركات الأخرى.',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: AppTheme.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  if (dialogError != null) ...[
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: Theme.of(ctx).colorScheme.errorContainer,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        dialogError!,
+        builder: (ctx, setDialogState) {
+          Future<void> submitProjects() async {
+            if (saving) return;
+            setDialogState(() {
+              saving = true;
+              dialogError = null;
+            });
+            try {
+              final res = await widget.apiService.updateUser(
+                target.id,
+                assignedProjectIds: selectedIds.toList(),
+              );
+              if (ctx.mounted) Navigator.of(ctx).pop(res);
+            } catch (e) {
+              setDialogState(() {
+                dialogError = AppErrorMessages.friendly(
+                  e,
+                  fallback: 'تعذر حفظ المشاريع المخصصة.',
+                );
+                saving = false;
+              });
+            }
+          }
+
+          return KeyboardDialogScope(
+            isSubmitting: saving,
+            onSubmit: submitProjects,
+            onCancel: () => Navigator.of(ctx).pop(),
+            child: AlertDialog(
+              title: Text('تحديد مشاريع المشرف: ${target.fullName}'),
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'اختر مشاريع الشركة الحالية لهذا المشرف. لن تُحذف تعييناته في الشركات الأخرى.',
                         style: TextStyle(
-                          color: Theme.of(ctx).colorScheme.onErrorContainer,
                           fontSize: 12.5,
+                          color: AppTheme.textSecondary,
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                  ],
-                  ..._projects.map((p) {
-                    final checked = selectedIds.contains(p.id);
-                    return CheckboxListTile(
-                      value: checked,
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      title: Text(
-                        '${p.costCenterCode} - ${p.name}',
-                        style: const TextStyle(fontSize: 13.5),
-                      ),
-                      onChanged: saving
-                          ? null
-                          : (val) {
-                              setDialogState(() {
-                                if (val == true) {
-                                  selectedIds.add(p.id);
-                                } else {
-                                  selectedIds.remove(p.id);
-                                }
-                              });
-                            },
-                    );
-                  }),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: saving ? null : () => Navigator.of(ctx).pop(),
-              child: const Text('إلغاء'),
-            ),
-            FilledButton(
-              onPressed: saving
-                  ? null
-                  : () async {
-                      setDialogState(() {
-                        saving = true;
-                        dialogError = null;
-                      });
-                      try {
-                        final res = await widget.apiService.updateUser(
-                          target.id,
-                          assignedProjectIds: selectedIds.toList(),
+                      const SizedBox(height: 10),
+                      if (dialogError != null) ...[
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Theme.of(ctx).colorScheme.errorContainer,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            dialogError!,
+                            style: TextStyle(
+                              color: Theme.of(ctx).colorScheme.onErrorContainer,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                      ..._projects.map((p) {
+                        final checked = selectedIds.contains(p.id);
+                        return CheckboxListTile(
+                          value: checked,
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          title: Text(
+                            '${p.costCenterCode} - ${p.name}',
+                            style: const TextStyle(fontSize: 13.5),
+                          ),
+                          onChanged: saving
+                              ? null
+                              : (val) {
+                                  setDialogState(() {
+                                    if (val == true) {
+                                      selectedIds.add(p.id);
+                                    } else {
+                                      selectedIds.remove(p.id);
+                                    }
+                                  });
+                                },
                         );
-                        if (ctx.mounted) Navigator.of(ctx).pop(res);
-                      } on ApiException catch (e) {
-                        setDialogState(() {
-                          dialogError = e.message;
-                          saving = false;
-                        });
-                      } catch (_) {
-                        setDialogState(() {
-                          dialogError = 'تعذر حفظ المشاريع المخصصة.';
-                          saving = false;
-                        });
-                      }
-                    },
-              child: Text(saving ? 'جاري الحفظ...' : 'حفظ المشاريع'),
+                      }),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: saving ? null : () => Navigator.of(ctx).pop(),
+                  child: const Text('إلغاء'),
+                ),
+                FilledButton(
+                  onPressed: saving ? null : submitProjects,
+                  child: Text(saving ? 'جاري الحفظ...' : 'حفظ المشاريع'),
+                ),
+              ],
             ),
-          ],
-        ),
+          );
+        },
       ),
     );
 
@@ -871,9 +913,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (isAdmin) {
       try {
         companies = await widget.apiService.listCompanies();
-        if (companies.isEmpty) throw StateError('لا توجد شركات');
-      } catch (_) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر تحميل الشركات المصرّح بها.')));
+        if (companies.isEmpty) throw StateError('لا توجد شركات مصرّح بها.');
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                AppErrorMessages.friendly(
+                  e,
+                  fallback: 'تعذر تحميل الشركات المصرّح بها.',
+                ),
+              ),
+            ),
+          );
+        }
         return;
       }
     }
@@ -911,51 +964,158 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'العنوان': company.address,
       'الهاتف': company.phone,
     };
+    const fieldIcons = <String, IconData>{
+      'الاسم الرسمي': Icons.domain_rounded,
+      'السجل التجاري': Icons.assignment_ind_outlined,
+      'الرقم الضريبي': Icons.receipt_long_outlined,
+      'العنوان': Icons.location_on_outlined,
+      'الهاتف': Icons.phone_outlined,
+    };
+    const ltrFields = {'السجل التجاري', 'الرقم الضريبي', 'الهاتف'};
+
     var saving = false;
     String? error;
     final saved = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
-        title: Text('بيانات الطباعة: ${company.name}'),
-        content: SizedBox(width: 420, child: SingleChildScrollView(child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final label in fields.keys)
-              Padding(padding: const EdgeInsets.only(bottom: 12), child: TextFormField(
-                enabled: !saving,
-                initialValue: fields[label],
-                decoration: InputDecoration(labelText: label),
-                onChanged: (value) => fields[label] = value.trim(),
-              )),
-            if (error != null) Text(error!, style: const TextStyle(color: AppTheme.negativeColor)),
-          ],
-        ))),
-        actions: [
-          TextButton(onPressed: saving ? null : () => Navigator.pop(ctx), child: const Text('إلغاء')),
-          FilledButton(onPressed: saving ? null : () async {
-            refresh(() { saving = true; error = null; });
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, refresh) {
+          Future<void> saveCompany() async {
+            if (saving) return;
+            refresh(() {
+              saving = true;
+              error = null;
+            });
             try {
-              await widget.apiService.updateCompanyProfile(company.id,
-                legalName: fields['الاسم الرسمي'], crNumber: fields['السجل التجاري'],
-                vatNumber: fields['الرقم الضريبي'], address: fields['العنوان'], phone: fields['الهاتف'],
+              await widget.apiService.updateCompanyProfile(
+                company.id,
+                legalName: fields['الاسم الرسمي'],
+                crNumber: fields['السجل التجاري'],
+                vatNumber: fields['الرقم الضريبي'],
+                address: fields['العنوان'],
+                phone: fields['الهاتف'],
               );
               if (ctx.mounted) Navigator.pop(ctx, true);
             } catch (e) {
               if (ctx.mounted) {
                 refresh(() {
                   saving = false;
-                  error = e is ApiException ? e.message : 'تعذر حفظ بيانات الشركة.';
+                  error = AppErrorMessages.friendly(
+                    e,
+                    fallback: 'تعذر حفظ بيانات الشركة.',
+                  );
                 });
               }
             }
-          }, child: Text(saving ? 'جاري الحفظ...' : 'حفظ')),
-        ],
-      )),
+          }
+
+          return KeyboardDialogScope(
+            isSubmitting: saving,
+            onSubmit: saveCompany,
+            onCancel: () => Navigator.pop(ctx),
+            child: AlertDialog(
+              title: Text('بيانات الطباعة الرسمية: ${company.name}'),
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ActiveCompanyBanner(
+                        company: company,
+                        client: widget.apiService.client,
+                        actionLabel:
+                            'تُعتمد هذه البيانات في ترويسة السندات والمستخلصات وأوامر الصرف المطبوعة',
+                      ),
+                      const SizedBox(height: 12),
+                      _PrintedVoucherHeaderPreview(
+                        fallbackCompanyName: company.name,
+                        companyCode: company.code,
+                        legalName: fields['الاسم الرسمي'],
+                        crNumber: fields['السجل التجاري'],
+                        vatNumber: fields['الرقم الضريبي'],
+                        address: fields['العنوان'],
+                        phone: fields['الهاتف'],
+                      ),
+                      const SizedBox(height: 14),
+                      if (error != null) ...[
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: AppTheme.negativeContainer,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color:
+                                  AppTheme.negativeColor.withValues(alpha: 0.3),
+                            ),
+                          ),
+                          child: Text(
+                            error!,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: AppTheme.negativeColor,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      for (final label in fields.keys)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: TextFormField(
+                            enabled: !saving,
+                            initialValue: fields[label],
+                            textDirection: ltrFields.contains(label)
+                                ? TextDirection.ltr
+                                : null,
+                            decoration: InputDecoration(
+                              labelText: label,
+                              prefixIcon: Icon(
+                                fieldIcons[label] ?? Icons.info_outline,
+                                size: 20,
+                              ),
+                            ),
+                            onChanged: (value) => refresh(() {
+                              fields[label] = value.trim();
+                            }),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: saving ? null : () => Navigator.pop(ctx),
+                  child: const Text('إلغاء'),
+                ),
+                FilledButton.icon(
+                  onPressed: saving ? null : saveCompany,
+                  icon: saving
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.save_outlined, size: 18),
+                  label: Text(saving ? 'جاري الحفظ...' : 'حفظ'),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
     );
     if (mounted && saved == true) {
       setState(() {});
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث بيانات الشركة للطباعة.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم تحديث بيانات الشركة للطباعة.')),
+      );
     }
   }
 
@@ -1165,13 +1325,69 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 16),
                 if (user?.isAdmin == true && company != null) ...[
-                  Card(child: ListTile(
-                    leading: const Icon(Icons.business_outlined),
-                    title: const Text('بيانات الشركة الحالية الرسمية للطباعة'),
-                    subtitle: Text(company.displayLegalName),
-                    trailing: const Icon(Icons.edit_outlined),
-                    onTap: () => _editCompany(company),
-                  )),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 10,
+                            runSpacing: 8,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.business_outlined,
+                                    color: theme.colorScheme.primary,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    'بيانات الشركة الحالية الرسمية للطباعة',
+                                    style:
+                                        theme.textTheme.titleMedium?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              FilledButton.tonalIcon(
+                                onPressed: () => _editCompany(company),
+                                icon:
+                                    const Icon(Icons.edit_outlined, size: 18),
+                                label: const Text('تعديل بيانات الطباعة'),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          ActiveCompanyBanner(
+                            company: company,
+                            client: widget.apiService.client,
+                            compact: true,
+                            actionLabel:
+                                'تُطبع هذه الترويسة على السندات وأوامر الصرف والمستخلصات الخاصة بهذه الشركة',
+                          ),
+                          const SizedBox(height: 12),
+                          InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () => _editCompany(company),
+                            child: _PrintedVoucherHeaderPreview(
+                              fallbackCompanyName: company.name,
+                              companyCode: company.code,
+                              legalName: company.legalName,
+                              crNumber: company.crNumber,
+                              vatNumber: company.vatNumber,
+                              address: company.address,
+                              phone: company.phone,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: 16),
                 ],
                 if (user != null && user.canManageSupervisors) ...[
@@ -1222,7 +1438,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               const Text(
                                 'الإصدار 1.0.0',
                                 style: TextStyle(
-                                  fontSize: 11.5,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w600,
                                   color: AppTheme.primaryColor,
                                 ),
@@ -1357,61 +1573,74 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final password = await showDialog<String>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text('التبديل إلى ${account.fullName}'),
-          content: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'اسم الدخول: ${account.loginName}',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: AppTheme.textSecondary,
+        builder: (ctx, setDialogState) {
+          void submitSwitch() {
+            if (formKey.currentState?.validate() ?? false) {
+              Navigator.of(ctx).pop(passCtrl.text);
+            }
+          }
+
+          return KeyboardDialogScope(
+            onSubmit: submitSwitch,
+            onCancel: () => Navigator.of(ctx).pop(),
+            child: AlertDialog(
+              title: Text('التبديل إلى ${account.fullName}'),
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'اسم الدخول: ${account.loginName}',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: passCtrl,
+                        obscureText: obscure,
+                        autofocus: true,
+                        onFieldSubmitted: (_) => submitSwitch(),
+                        decoration: InputDecoration(
+                          labelText: 'كلمة المرور *',
+                          prefixIcon: const Icon(Icons.lock_outline),
+                          suffixIcon: IconButton(
+                            icon: Icon(
+                              obscure
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                            ),
+                            onPressed: () =>
+                                setDialogState(() => obscure = !obscure),
+                          ),
+                        ),
+                        validator: (v) => (v == null || v.isEmpty)
+                            ? 'كلمة المرور مطلوبة'
+                            : null,
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: passCtrl,
-                  obscureText: obscure,
-                  autofocus: true,
-                  decoration: InputDecoration(
-                    labelText: 'كلمة المرور *',
-                    prefixIcon: const Icon(Icons.lock_outline),
-                    suffixIcon: IconButton(
-                      icon: Icon(
-                        obscure
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined,
-                      ),
-                      onPressed: () =>
-                          setDialogState(() => obscure = !obscure),
-                    ),
-                  ),
-                  validator: (v) =>
-                      (v == null || v.isEmpty) ? 'كلمة المرور مطلوبة' : null,
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('إلغاء'),
+                ),
+                FilledButton(
+                  onPressed: submitSwitch,
+                  child: const Text('تأكيد التبديل'),
                 ),
               ],
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('إلغاء'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (formKey.currentState?.validate() ?? false) {
-                  Navigator.of(ctx).pop(passCtrl.text);
-                }
-              },
-              child: const Text('تأكيد التبديل'),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
     passCtrl.dispose();
@@ -1427,15 +1656,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('تم التبديل إلى حساب "${account.fullName}"')),
       );
-    } on ApiException catch (e) {
+    } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر التبديل إلى الحساب المحدد.')),
+        SnackBar(
+          content: Text(
+            AppErrorMessages.friendly(
+              e,
+              fallback: 'تعذر التبديل إلى الحساب المحدد.',
+            ),
+          ),
+        ),
       );
     } finally {
       if (mounted) setState(() => _switchingAccount = false);
@@ -1454,122 +1685,131 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('إضافة حساب آخر والدخول إليه'),
-          content: SizedBox(
-            width: 420,
-            child: Form(
-              key: formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'أدخل اسم المستخدم وكلمة المرور للحساب الآخر (مثل حساب مشرف أو حارس). سيبقى حسابك الحالي محفوظاً للتبديل السريع.',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: AppTheme.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  if (dialogError != null) ...[
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: Theme.of(ctx).colorScheme.errorContainer,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        dialogError!,
+        builder: (ctx, setDialogState) {
+          Future<void> submitAddAccount() async {
+            if (submitting) return;
+            if (!(formKey.currentState?.validate() ?? false)) return;
+            setDialogState(() {
+              submitting = true;
+              dialogError = null;
+            });
+            try {
+              await widget.authController.login(
+                loginName: loginCtrl.text.trim(),
+                password: passCtrl.text,
+              );
+              if (ctx.mounted) Navigator.of(ctx).pop();
+            } catch (e) {
+              setDialogState(() {
+                submitting = false;
+                dialogError = AppErrorMessages.friendly(
+                  e,
+                  fallback: 'تعذر تسجيل الدخول بهذا الحساب.',
+                );
+              });
+            }
+          }
+
+          return KeyboardDialogScope(
+            isSubmitting: submitting,
+            onSubmit: submitAddAccount,
+            onCancel: () => Navigator.of(ctx).pop(),
+            child: AlertDialog(
+              title: const Text('إضافة حساب آخر والدخول إليه'),
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'أدخل اسم المستخدم وكلمة المرور للحساب الآخر (مثل حساب مشرف أو حارس). سيبقى حسابك الحالي محفوظاً للتبديل السريع.',
                         style: TextStyle(
-                          color: Theme.of(ctx).colorScheme.onErrorContainer,
                           fontSize: 12.5,
+                          color: AppTheme.textSecondary,
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                  ],
-                  TextFormField(
-                    controller: loginCtrl,
-                    enabled: !submitting,
-                    decoration: const InputDecoration(
-                      labelText: 'اسم المستخدم *',
-                      prefixIcon: Icon(Icons.person_outline),
-                    ),
-                    validator: (v) =>
-                        (v == null || v.trim().isEmpty) ? 'أدخل اسم المستخدم' : null,
-                  ),
-                  const SizedBox(height: 10),
-                  TextFormField(
-                    controller: passCtrl,
-                    enabled: !submitting,
-                    obscureText: obscure,
-                    decoration: InputDecoration(
-                      labelText: 'كلمة المرور *',
-                      prefixIcon: const Icon(Icons.lock_outline),
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                          obscure
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined,
+                      const SizedBox(height: 12),
+                      if (dialogError != null) ...[
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Theme.of(ctx).colorScheme.errorContainer,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            dialogError!,
+                            style: TextStyle(
+                              color: Theme.of(ctx).colorScheme.onErrorContainer,
+                              fontSize: 12.5,
+                            ),
+                          ),
                         ),
-                        onPressed: () =>
-                            setDialogState(() => obscure = !obscure),
+                        const SizedBox(height: 10),
+                      ],
+                      TextFormField(
+                        controller: loginCtrl,
+                        enabled: !submitting,
+                        textInputAction: TextInputAction.next,
+                        decoration: const InputDecoration(
+                          labelText: 'اسم المستخدم *',
+                          prefixIcon: Icon(Icons.person_outline),
+                        ),
+                        validator: (v) => (v == null || v.trim().isEmpty)
+                            ? 'أدخل اسم المستخدم'
+                            : null,
                       ),
-                    ),
-                    validator: (v) =>
-                        (v == null || v.isEmpty) ? 'أدخل كلمة المرور' : null,
+                      const SizedBox(height: 10),
+                      TextFormField(
+                        controller: passCtrl,
+                        enabled: !submitting,
+                        obscureText: obscure,
+                        onFieldSubmitted: (_) => submitAddAccount(),
+                        decoration: InputDecoration(
+                          labelText: 'كلمة المرور *',
+                          prefixIcon: const Icon(Icons.lock_outline),
+                          suffixIcon: IconButton(
+                            icon: Icon(
+                              obscure
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                            ),
+                            onPressed: () =>
+                                setDialogState(() => obscure = !obscure),
+                          ),
+                        ),
+                        validator: (v) =>
+                            (v == null || v.isEmpty) ? 'أدخل كلمة المرور' : null,
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
+              actions: [
+                TextButton(
+                  onPressed: submitting ? null : () => Navigator.of(ctx).pop(),
+                  child: const Text('إلغاء'),
+                ),
+                FilledButton.icon(
+                  onPressed: submitting ? null : submitAddAccount,
+                  icon: submitting
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.login_rounded, size: 18),
+                  label: const Text('دخول وحفظ'),
+                ),
+              ],
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: submitting ? null : () => Navigator.of(ctx).pop(),
-              child: const Text('إلغاء'),
-            ),
-            FilledButton.icon(
-              onPressed: submitting
-                  ? null
-                  : () async {
-                      if (!(formKey.currentState?.validate() ?? false)) return;
-                      setDialogState(() {
-                        submitting = true;
-                        dialogError = null;
-                      });
-                      try {
-                        await widget.authController.login(
-                          loginName: loginCtrl.text.trim(),
-                          password: passCtrl.text,
-                        );
-                        if (ctx.mounted) Navigator.of(ctx).pop();
-                      } on ApiException catch (e) {
-                        setDialogState(() {
-                          submitting = false;
-                          dialogError = e.message;
-                        });
-                      } catch (_) {
-                        setDialogState(() {
-                          submitting = false;
-                          dialogError = 'تعذر تسجيل الدخول بهذا الحساب.';
-                        });
-                      }
-                    },
-              icon: submitting
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : const Icon(Icons.login_rounded, size: 18),
-              label: const Text('دخول وحفظ'),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
     loginCtrl.dispose();
@@ -1709,7 +1949,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     child: const Text(
                                       'الحالي',
                                       style: TextStyle(
-                                        fontSize: 11.5,
+                                        fontSize: 12,
                                         fontWeight: FontWeight.w700,
                                         color: AppTheme.positiveColor,
                                       ),
@@ -1844,8 +2084,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                             Text(
                               'الحجم: ${(((b['sizeBytes'] as num?) ?? 0) / 1024).toStringAsFixed(1)} KB • ${b['createdAt']?.toString().substring(0, 16) ?? ''}',
-                              style: const TextStyle(
-                                fontSize: 11.5,
+                              style: AppTypography.tabular(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
                                 color: AppTheme.textSecondary,
                               ),
                             ),
@@ -2005,8 +2246,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 ),
                                 child: Text(
                                   '#${u.supervisorCode}',
-                                  style: const TextStyle(
-                                    fontSize: 11,
+                                  style: AppTypography.code(
+                                    fontSize: 12,
                                     fontWeight: FontWeight.w700,
                                     color: AppTheme.primaryColor,
                                   ),
@@ -2174,7 +2415,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                           ? 'مفتوحة — يمكن للصندوق إضافة مشرفين جدد'
                                           : 'مغلقة — المحاسب العام فقط ينشئ المشرفين',
                                       style: const TextStyle(
-                                        fontSize: 11,
+                                        fontSize: 12,
                                         color: AppTheme.textSecondary,
                                       ),
                                     ),
@@ -2306,16 +2547,13 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
       );
       if (!mounted) return;
       Navigator.of(context).pop(created);
-    } on ApiException catch (e) {
+    } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.message;
-        _submitting = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _error = 'تعذر إنشاء المستخدم. يرجى المحاولة مرة أخرى.';
+        _error = AppErrorMessages.friendly(
+          e,
+          fallback: 'تعذر إنشاء المستخدم. يرجى المحاولة مرة أخرى.',
+        );
         _submitting = false;
       });
     }
@@ -2323,13 +2561,19 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(
-        widget.supervisorOnly ? 'إضافة مشرف مشاريع جديد' : 'إضافة مستخدم جديد',
-      ),
-      content: SizedBox(
-        width: 440,
-        child: SingleChildScrollView(
+    return KeyboardDialogScope(
+      isSubmitting: _submitting,
+      onSubmit: _submit,
+      onCancel: () => Navigator.of(context).pop(),
+      child: AlertDialog(
+        title: Text(
+          widget.supervisorOnly
+              ? 'إضافة مشرف مشاريع جديد'
+              : 'إضافة مستخدم جديد',
+        ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: SingleChildScrollView(
           child: Form(
             key: _formKey,
             child: Column(
@@ -2678,6 +2922,198 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
           ),
         ),
       ],
+      ),
+    );
+  }
+}
+
+class _PrintedVoucherHeaderPreview extends StatelessWidget {
+  const _PrintedVoucherHeaderPreview({
+    required this.fallbackCompanyName,
+    this.companyCode,
+    this.legalName,
+    this.crNumber,
+    this.vatNumber,
+    this.address,
+    this.phone,
+  });
+
+  final String fallbackCompanyName;
+  final String? companyCode;
+  final String? legalName;
+  final String? crNumber;
+  final String? vatNumber;
+  final String? address;
+  final String? phone;
+
+  String _clean(String? raw) => raw?.trim() ?? '';
+
+  @override
+  Widget build(BuildContext context) {
+    final resolvedName = _clean(legalName).isNotEmpty
+        ? _clean(legalName)
+        : fallbackCompanyName;
+    final cr = _clean(crNumber);
+    final vat = _clean(vatNumber);
+    final addr = _clean(address);
+    final tel = _clean(phone);
+    final code = _clean(companyCode);
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppTheme.borderStrong),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.print_outlined,
+                size: 15,
+                color: AppTheme.primaryColor,
+              ),
+              const SizedBox(width: 6),
+              const Expanded(
+                child: Text(
+                  'معاينة مصغّرة لترويسة السند المطبوع',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.primaryColor,
+                  ),
+                ),
+              ),
+              if (code.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.surfaceBg,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: AppTheme.borderColor),
+                  ),
+                  child: Text(
+                    code.toUpperCase(),
+                    style: AppTypography.code(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Divider(height: 1),
+          ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const BrandLogo(size: 36, borderRadius: 8),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      resolvedName,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 4,
+                      children: [
+                        _buildMetaItem(
+                          label: 'س.ت',
+                          value: cr.isNotEmpty ? cr : 'غير محدد',
+                          isSet: cr.isNotEmpty,
+                          isCode: true,
+                        ),
+                        _buildMetaItem(
+                          label: 'الرقم الضريبي',
+                          value: vat.isNotEmpty ? vat : 'غير محدد',
+                          isSet: vat.isNotEmpty,
+                          isCode: true,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      [
+                        addr.isNotEmpty ? addr : 'العنوان: غير محدد',
+                        tel.isNotEmpty ? 'هاتف: $tel' : 'الهاتف: غير محدد',
+                      ].join(' • '),
+                      style: AppTypography.tabular(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: (addr.isNotEmpty || tel.isNotEmpty)
+                            ? AppTheme.textSecondary
+                            : AppTheme.textSecondary.withValues(alpha: 0.65),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMetaItem({
+    required String label,
+    required String value,
+    required bool isSet,
+    bool isCode = false,
+  }) {
+    final valueStyle = isCode
+        ? AppTypography.code(
+            fontSize: 12,
+            fontWeight: isSet ? FontWeight.w700 : FontWeight.w500,
+            color: isSet
+                ? AppTheme.textPrimary
+                : AppTheme.textSecondary.withValues(alpha: 0.65),
+          )
+        : TextStyle(
+            fontSize: 12,
+            fontWeight: isSet ? FontWeight.w600 : FontWeight.w500,
+            color: isSet
+                ? AppTheme.textPrimary
+                : AppTheme.textSecondary.withValues(alpha: 0.65),
+          );
+
+    return Text.rich(
+      TextSpan(
+        text: '$label: ',
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: AppTheme.textSecondary,
+        ),
+        children: [
+          TextSpan(text: value, style: valueStyle),
+        ],
+      ),
     );
   }
 }

@@ -8,11 +8,7 @@ import '../vouchers/voucher_detail_dialog.dart';
 import '../vouchers/voucher_form_dialog.dart';
 
 class CustodyScreen extends StatefulWidget {
-  const CustodyScreen({
-    super.key,
-    required this.apiService,
-    this.currentUser,
-  });
+  const CustodyScreen({super.key, required this.apiService, this.currentUser});
 
   final ApiService apiService;
   final UserModel? currentUser;
@@ -26,8 +22,7 @@ class _CustodyScreenState extends State<CustodyScreen> {
 
   bool get _isSupervisor => widget.currentUser?.isSupervisor ?? false;
   bool get _isReadOnlyBoard => widget.currentUser?.isReadOnlyBoard ?? false;
-  bool get _canViewAllCustodies =>
-      widget.currentUser != null && !_isSupervisor;
+  bool get _canViewAllCustodies => widget.currentUser != null && !_isSupervisor;
 
   bool _isLoading = true;
   bool _isLoadingStatement = false;
@@ -45,7 +40,9 @@ class _CustodyScreenState extends State<CustodyScreen> {
 
   // Inline setup form state
   final _setupFormKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController(text: 'العهدة النقدية الرئيسية');
+  final _nameController = TextEditingController(
+    text: 'العهدة النقدية الرئيسية',
+  );
   final _openingBalanceController = TextEditingController(text: '0.00');
   String _openedOn = AppFormatters.todayIso();
   bool _isCreating = false;
@@ -97,8 +94,8 @@ class _CustodyScreenState extends State<CustodyScreen> {
             }
           }
         }
-        selected ??= myCustody ??
-            (allCustodies.isNotEmpty ? allCustodies.first : null);
+        selected ??=
+            myCustody ?? (allCustodies.isNotEmpty ? allCustodies.first : null);
 
         if (selected == null) {
           setState(() {
@@ -147,7 +144,8 @@ class _CustodyScreenState extends State<CustodyScreen> {
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = 'تعذر تحميل بيانات العهدة النقدية. يرجى المحاولة لاحقًا.';
+        _errorMessage =
+            'تعذر تحميل بيانات العهدة النقدية. يرجى المحاولة لاحقًا.';
         _isLoading = false;
       });
     }
@@ -252,10 +250,7 @@ class _CustodyScreenState extends State<CustodyScreen> {
             _buildHeader(),
             const SizedBox(height: 16),
             if (_errorMessage != null) ...[
-              ErrorBanner(
-                message: _errorMessage!,
-                onRetry: _loadCustody,
-              ),
+              ErrorBanner(message: _errorMessage!, onRetry: _loadCustody),
               const SizedBox(height: 16),
             ],
             if (_isLoading)
@@ -446,7 +441,8 @@ class _CustodyScreenState extends State<CustodyScreen> {
           final isSelected = item.custody.id == _overview?.custody.id;
           final holder = item.custody.holder;
           final isMine =
-              currentUserId != null && item.custody.holderUserId == currentUserId;
+              currentUserId != null &&
+              item.custody.holderUserId == currentUserId;
           final holderLabel = holder != null
               ? '${holder.fullName} (${userRoleLabel(holder.role)})'
               : item.custody.name;
@@ -469,8 +465,9 @@ class _CustodyScreenState extends State<CustodyScreen> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontWeight:
-                          isSelected ? FontWeight.w700 : FontWeight.w500,
+                      fontWeight: isSelected
+                          ? FontWeight.w700
+                          : FontWeight.w500,
                       fontSize: 12.5,
                     ),
                   ),
@@ -498,8 +495,7 @@ class _CustodyScreenState extends State<CustodyScreen> {
         constraints: const BoxConstraints(maxWidth: 560),
         child: SectionCard(
           title: 'إعداد العهدة النقدية لأول مرة',
-          subtitle:
-              'لا توجد عهدة نقدية مرتبطة بحسابك حاليًا. أدخل البيانات التالية لفتح العهدة وبدء تسجيل السندات النقدية.',
+          subtitle: 'لا توجد عهدة نقدية مرتبطة بحسابك حاليًا. أدخل البيانات التالية لفتح العهدة وبدء تسجيل السندات النقدية.',
           child: Form(
             key: _setupFormKey,
             child: Column(
@@ -547,8 +543,9 @@ class _CustodyScreenState extends State<CustodyScreen> {
                   controller: _openingBalanceController,
                   enabled: !_isCreating,
                   textDirection: TextDirection.ltr,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   decoration: const InputDecoration(
                     labelText: 'الرصيد الافتتاحي *',
                     hintText: '0.00',
@@ -557,7 +554,9 @@ class _CustodyScreenState extends State<CustodyScreen> {
                   ),
                   validator: (v) {
                     final raw = v?.trim() ?? '';
-                    if (raw.isEmpty) return 'يرجى إدخال الرصيد الافتتاحي (أو 0.00)';
+                    if (raw.isEmpty) {
+                      return 'يرجى إدخال الرصيد الافتتاحي (أو 0.00)';
+                    }
                     if (!_nonNegativeMoneyRegex.hasMatch(raw)) {
                       return 'أدخل مبلغًا صحيحًا غير سالب (بحد أقصى منزلتين عشريتين)';
                     }
@@ -580,7 +579,9 @@ class _CustodyScreenState extends State<CustodyScreen> {
                           )
                         : const Icon(Icons.add_circle_outline_rounded),
                     label: Text(
-                      _isCreating ? 'جاري إنشاء العهدة...' : 'إنشاء العهدة النقدية',
+                      _isCreating
+                          ? 'جاري إنشاء العهدة...'
+                          : 'إنشاء العهدة النقدية',
                     ),
                   ),
                 ),
@@ -787,11 +788,11 @@ class _CustodyScreenState extends State<CustodyScreen> {
                     padding: const EdgeInsets.all(12),
                     itemCount: movements.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 10),
-                    itemBuilder: (_, idx) => _buildMovementMobileCard(movements[idx]),
+                    itemBuilder: (_, idx) =>
+                        _buildMovementMobileCard(movements[idx]),
                   );
                 }
-                return SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
+                return WebDataTableScroll(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(minWidth: 920),
                     child: DataTable(
@@ -802,7 +803,10 @@ class _CustodyScreenState extends State<CustodyScreen> {
                         DataColumn(label: Text('الطرف')),
                         DataColumn(label: Text('البيان / الملاحظة')),
                         DataColumn(label: Text('المبلغ'), numeric: true),
-                        DataColumn(label: Text('الرصيد التراكمي'), numeric: true),
+                        DataColumn(
+                          label: Text('الرصيد التراكمي'),
+                          numeric: true,
+                        ),
                       ],
                       rows: movements.map((m) {
                         final isOutflow = m.movementType == 'outflow';
@@ -810,34 +814,44 @@ class _CustodyScreenState extends State<CustodyScreen> {
                         final badgeColor = isInflow
                             ? AppTheme.positiveColor
                             : isOutflow
-                                ? AppTheme.negativeColor
-                                : AppTheme.infoColor;
+                            ? AppTheme.negativeColor
+                            : AppTheme.infoColor;
 
                         return DataRow(
                           cells: [
                             DataCell(
                               Text(
                                 m.effectiveDate,
-                                style: const TextStyle(fontWeight: FontWeight.w600),
+                                style: AppTypography.tabular(
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
                             DataCell(
                               StatusBadge(
-                                label: AppFormatters.movementTypeLabel(m.movementType),
+                                label: AppFormatters.movementTypeLabel(
+                                  m.movementType,
+                                ),
                                 color: badgeColor,
                               ),
                             ),
                             DataCell(
                               Text(
                                 m.voucher?.voucherNo ??
-                                    (m.voucher != null ? '#${m.voucher!.id}' : '-'),
-                                style: const TextStyle(fontWeight: FontWeight.w600),
+                                    (m.voucher != null
+                                        ? '#${m.voucher!.id}'
+                                        : '-'),
+                                style: AppTypography.code(
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
                             DataCell(Text(m.voucher?.partyName ?? '-')),
                             DataCell(
                               ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 260),
+                                constraints: const BoxConstraints(
+                                  maxWidth: 260,
+                                ),
                                 child: Text(
                                   m.note ??
                                       (m.voucher != null
@@ -850,12 +864,7 @@ class _CustodyScreenState extends State<CustodyScreen> {
                                 ),
                               ),
                             ),
-                            DataCell(
-                              MoneyText(
-                                m.amount,
-                                color: badgeColor,
-                              ),
-                            ),
+                            DataCell(MoneyText(m.amount, color: badgeColor)),
                             DataCell(
                               MoneyText(
                                 m.runningBalance,
@@ -880,12 +889,14 @@ class _CustodyScreenState extends State<CustodyScreen> {
     final badgeColor = isInflow
         ? AppTheme.positiveColor
         : isOutflow
-            ? AppTheme.negativeColor
-            : AppTheme.infoColor;
+        ? AppTheme.negativeColor
+        : AppTheme.infoColor;
 
-    final voucherLabel = m.voucher?.voucherNo ??
+    final voucherLabel =
+        m.voucher?.voucherNo ??
         (m.voucher != null ? '#${m.voucher!.id}' : null);
-    final noteText = m.note ??
+    final noteText =
+        m.note ??
         (m.voucher != null
             ? AppFormatters.voucherPurposeLabel(m.voucher!.purpose)
             : '-');
@@ -910,7 +921,7 @@ class _CustodyScreenState extends State<CustodyScreen> {
               if (voucherLabel != null)
                 Text(
                   voucherLabel,
-                  style: const TextStyle(
+                  style: AppTypography.code(
                     fontWeight: FontWeight.w700,
                     fontSize: 12.5,
                     color: AppTheme.primaryColor,
@@ -919,7 +930,7 @@ class _CustodyScreenState extends State<CustodyScreen> {
               const Spacer(),
               Text(
                 m.effectiveDate,
-                style: const TextStyle(
+                style: AppTypography.tabular(
                   fontSize: 12,
                   color: AppTheme.textSecondary,
                   fontWeight: FontWeight.w600,
@@ -1095,6 +1106,7 @@ class _TransferCustodyDialogState extends State<_TransferCustodyDialog> {
   }
 
   Future<void> _submit() async {
+    if (_submitting) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() {
       _submitting = true;
@@ -1117,7 +1129,10 @@ class _TransferCustodyDialogState extends State<_TransferCustodyDialog> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _dialogError = 'تعذر تنفيذ التحويل: $e';
+        _dialogError = AppErrorMessages.friendly(
+          e,
+          fallback: 'تعذر تنفيذ التحويل.',
+        );
         _submitting = false;
       });
     }
@@ -1125,109 +1140,122 @@ class _TransferCustodyDialogState extends State<_TransferCustodyDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('تغذية عهدة مشرف من الصندوق'),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 460),
-        child: SingleChildScrollView(
-          child: Form(
-            key: _formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (_dialogError != null) ...[
-                  ErrorBanner(
-                    message: _dialogError!,
-                    onDismiss: () => setState(() => _dialogError = null),
+    return KeyboardDialogScope(
+      onSubmit: _submit,
+      onCancel: () => Navigator.of(context).pop(),
+      isSubmitting: _submitting,
+      child: AlertDialog(
+        title: const Text('تغذية عهدة مشرف من الصندوق'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: SingleChildScrollView(
+            child: Form(
+              key: _formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ActiveCompanyBanner(
+                    client: widget.apiService.client,
+                    compact: true,
+                  ),
+                  const SizedBox(height: 10),
+                  if (_dialogError != null) ...[
+                    ErrorBanner(
+                      message: _dialogError!,
+                      onDismiss: () => setState(() => _dialogError = null),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  DropdownButtonFormField<int>(
+                    initialValue: _selectedTargetId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'العهدة المستلمة *',
+                    ),
+                    items: widget.targets.map((item) {
+                      final holder = item.custody.holder;
+                      final label = holder != null
+                          ? '${holder.fullName} (${item.custody.name})'
+                          : item.custody.name;
+                      return DropdownMenuItem<int>(
+                        value: item.custody.id,
+                        child: Text(label, overflow: TextOverflow.ellipsis),
+                      );
+                    }).toList(),
+                    onChanged: _submitting
+                        ? null
+                        : (v) {
+                            if (v != null) {
+                              setState(() => _selectedTargetId = v);
+                            }
+                          },
                   ),
                   const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _amountCtrl,
+                    enabled: !_submitting,
+                    textDirection: TextDirection.ltr,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'مبلغ التغذية *',
+                      hintText: '0.00',
+                      suffixText: AppConfig.defaultCurrency,
+                    ),
+                    validator: (v) {
+                      final parsed = double.tryParse((v ?? '').trim());
+                      if (parsed == null || parsed <= 0) {
+                        return 'يرجى إدخال مبلغ موجب';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  DateField(
+                    label: 'تاريخ التحويل *',
+                    value: _effectiveDate,
+                    enabled: !_submitting,
+                    onChanged: (v) {
+                      if (v != null) {
+                        setState(() => _effectiveDate = v);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _noteCtrl,
+                    enabled: !_submitting,
+                    decoration: const InputDecoration(
+                      labelText: 'ملاحظة (اختياري)',
+                      hintText: 'مثال: عهدة مصاريف مشروع الفلل',
+                    ),
+                  ),
                 ],
-                DropdownButtonFormField<int>(
-                  initialValue: _selectedTargetId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'العهدة المستلمة *',
-                  ),
-                  items: widget.targets.map((item) {
-                    final holder = item.custody.holder;
-                    final label = holder != null
-                        ? '${holder.fullName} (${item.custody.name})'
-                        : item.custody.name;
-                    return DropdownMenuItem<int>(
-                      value: item.custody.id,
-                      child: Text(label, overflow: TextOverflow.ellipsis),
-                    );
-                  }).toList(),
-                  onChanged: _submitting
-                      ? null
-                      : (v) {
-                          if (v != null) {
-                            setState(() => _selectedTargetId = v);
-                          }
-                        },
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _amountCtrl,
-                  enabled: !_submitting,
-                  textDirection: TextDirection.ltr,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(
-                    labelText: 'مبلغ التغذية *',
-                    hintText: '0.00',
-                    suffixText: AppConfig.defaultCurrency,
-                  ),
-                  validator: (v) {
-                    final parsed = double.tryParse((v ?? '').trim());
-                    if (parsed == null || parsed <= 0) {
-                      return 'يرجى إدخال مبلغ موجب';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 12),
-                DateField(
-                  label: 'تاريخ التحويل *',
-                  value: _effectiveDate,
-                  enabled: !_submitting,
-                  onChanged: (v) {
-                    if (v != null) {
-                      setState(() => _effectiveDate = v);
-                    }
-                  },
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _noteCtrl,
-                  enabled: !_submitting,
-                  decoration: const InputDecoration(
-                    labelText: 'ملاحظة (اختياري)',
-                    hintText: 'مثال: عهدة مصاريف مشروع الفلل',
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _submitting
+                ? null
+                : () => Navigator.of(context).pop(false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: _submitting ? null : _submit,
+            child: _submitting
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text('تحويل التغذية'),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: _submitting ? null : () => Navigator.of(context).pop(false),
-          child: const Text('إلغاء'),
-        ),
-        FilledButton(
-          onPressed: _submitting ? null : _submit,
-          child: _submitting
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('تحويل التغذية'),
-        ),
-      ],
     );
   }
 }

@@ -1,7 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../core/theme.dart';
-
 class BrandLogo extends StatelessWidget {
   const BrandLogo({
     super.key,
@@ -16,16 +14,17 @@ class BrandLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: AppTheme.primaryColor,
+        color: primary,
         borderRadius: BorderRadius.circular(borderRadius),
         boxShadow: elevated
             ? [
                 BoxShadow(
-                  color: AppTheme.primaryColor.withValues(alpha: 0.24),
+                  color: primary.withValues(alpha: 0.24),
                   blurRadius: 18,
                   offset: const Offset(0, 8),
                 ),

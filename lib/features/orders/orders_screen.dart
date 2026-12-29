@@ -9,11 +9,7 @@ import '../../widgets/widgets.dart';
 import '../offline/offline_queue_dialog.dart';
 
 class OrdersScreen extends StatefulWidget {
-  const OrdersScreen({
-    super.key,
-    required this.apiService,
-    this.currentUser,
-  });
+  const OrdersScreen({super.key, required this.apiService, this.currentUser});
 
   final ApiService apiService;
   final UserModel? currentUser;
@@ -24,6 +20,8 @@ class OrdersScreen extends StatefulWidget {
 
 class _OrdersScreenState extends State<OrdersScreen> {
   bool _isLoading = true;
+  bool _hasLoaded = false;
+  int _requestSeq = 0;
   String? _errorMessage;
   String? _statusFilter;
   final TextEditingController _searchCtrl = TextEditingController();
@@ -40,8 +38,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
       (widget.currentUser?.isTreasury ?? false);
   bool get _canCreateOrder => _isContractor || _isAdminOrTreasury;
   bool get _canReviewOrder => _isSupervisor || _isAdminOrTreasury;
-  bool get _canDeliverOrder =>
-      _isGuard || _isSupervisor || _isAdminOrTreasury;
+  bool get _canDeliverOrder => _isGuard || _isSupervisor || _isAdminOrTreasury;
   bool get _canManageProcurement => _isProcurement || _isAdminOrTreasury;
   String? _procurementFilter;
 
@@ -59,10 +56,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
   }
 
   Future<void> _loadInitial() async {
-    await Future.wait([
-      _loadReferenceData(),
-      _loadOrders(),
-    ]);
+    await Future.wait([_loadReferenceData(), _loadOrders()]);
   }
 
   Future<void> _loadReferenceData() async {
@@ -74,9 +68,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
       } else if (_isAdminOrTreasury) {
         final results = await Future.wait([
           widget.apiService.listProjects().catchError((_) => <ProjectModel>[]),
-          widget.apiService
-              .listContractors()
-              .catchError((_) => <ContractorModel>[]),
+          widget.apiService.listContractors().catchError(
+            (_) => <ContractorModel>[],
+          ),
         ]);
         if (!mounted) return;
         setState(() {
@@ -88,6 +82,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
   }
 
   Future<void> _loadOrders() async {
+    final seq = ++_requestSeq;
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -97,21 +92,19 @@ class _OrdersScreenState extends State<OrdersScreen> {
         status: _statusFilter,
         procurementStatus: _procurementFilter,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
         _orders = list;
         _isLoading = false;
+        _hasLoaded = true;
       });
-    } on ApiException catch (e) {
-      if (!mounted) return;
+    } catch (e) {
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
-        _errorMessage = e.message;
-        _isLoading = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _errorMessage = 'تعذر تحميل قائمة الطلبيات. يرجى المحاولة لاحقًا.';
+        _errorMessage = AppErrorMessages.friendly(
+          e,
+          fallback: 'تعذر تحميل قائمة الطلبيات. يرجى المحاولة لاحقًا.',
+        );
         _isLoading = false;
       });
     }
@@ -142,9 +135,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
     );
     if (created != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('تم إرسال الطلبية ${created.orderNo} بنجاح'),
-        ),
+        SnackBar(content: Text('تم إرسال الطلبية ${created.orderNo} بنجاح')),
       );
       await _loadOrders();
     }
@@ -181,14 +172,12 @@ class _OrdersScreenState extends State<OrdersScreen> {
       await _loadOrders();
     } on ApiException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر اعتماد الطلبية.')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('تعذر اعتماد الطلبية.')));
     }
   }
 
@@ -196,10 +185,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
     final updated = await showDialog<ContractorOrderModel>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _ReviewOrderDialog(
-        apiService: widget.apiService,
-        order: order,
-      ),
+      builder: (_) =>
+          _ReviewOrderDialog(apiService: widget.apiService, order: order),
     );
     if (updated != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -216,50 +203,73 @@ class _OrdersScreenState extends State<OrdersScreen> {
   }
 
   Future<void> _openRejectDialog(ContractorOrderModel order) async {
-    final reasonCtrl = TextEditingController();
+    var reasonText = '';
     final formKey = GlobalKey<FormState>();
     final reason = await showDialog<String>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        title: Text('رفض الطلبية ${order.orderNo}'),
-        content: Form(
-          key: formKey,
-          child: TextFormField(
-            controller: reasonCtrl,
-            maxLines: 3,
-            decoration: const InputDecoration(
-              labelText: 'سبب الرفض *',
-              hintText: 'اكتب سبب رفض الطلبية ليصل للمقاول',
+      builder: (ctx) => KeyboardDialogScope(
+        onSubmit: () {
+          if (formKey.currentState?.validate() ?? false) {
+            Navigator.of(ctx).pop(reasonText.trim());
+          }
+        },
+        onCancel: () => Navigator.of(ctx).pop(),
+        child: AlertDialog(
+          title: Text('رفض الطلبية ${order.orderNo}'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ActiveCompanyBanner(client: widget.apiService.client),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        autofocus: true,
+                        maxLines: 3,
+                        onChanged: (v) => reasonText = v,
+                        decoration: const InputDecoration(
+                          labelText: 'سبب الرفض *',
+                          hintText: 'اكتب سبب رفض الطلبية ليصل للمقاول',
+                        ),
+                        validator: (v) {
+                          if (v == null || v.trim().length < 2) {
+                            return 'يرجى كتابة سبب الرفض';
+                          }
+                          return null;
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
-            validator: (v) {
-              if (v == null || v.trim().length < 2) {
-                return 'يرجى كتابة سبب الرفض';
-              }
-              return null;
-            },
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('تراجع'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppTheme.negativeColor,
+              ),
+              onPressed: () {
+                if (formKey.currentState?.validate() ?? false) {
+                  Navigator.of(ctx).pop(reasonText.trim());
+                }
+              },
+              child: const Text('تأكيد الرفض'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('تراجع'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: AppTheme.negativeColor,
-            ),
-            onPressed: () {
-              if (formKey.currentState?.validate() ?? false) {
-                Navigator.of(ctx).pop(reasonCtrl.text.trim());
-              }
-            },
-            child: const Text('تأكيد الرفض'),
-          ),
-        ],
       ),
     );
-    reasonCtrl.dispose();
     if (reason == null || !mounted) return;
 
     try {
@@ -271,14 +281,12 @@ class _OrdersScreenState extends State<OrdersScreen> {
       await _loadOrders();
     } on ApiException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر رفض الطلبية.')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('تعذر رفض الطلبية.')));
     }
   }
 
@@ -286,29 +294,39 @@ class _OrdersScreenState extends State<OrdersScreen> {
     var reason = '';
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('إلغاء الطلبية'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text('هل تريد إلغاء الطلبية ${order.orderNo}؟'),
-          TextField(
-            maxLength: 1000,
-            decoration: const InputDecoration(labelText: 'سبب الإلغاء (اختياري)'),
-            onChanged: (value) => reason = value,
+      builder: (ctx) => KeyboardDialogScope(
+        onSubmit: () => Navigator.of(ctx).pop(true),
+        onCancel: () => Navigator.of(ctx).pop(false),
+        child: AlertDialog(
+          title: const Text('إلغاء الطلبية'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('هل تريد إلغاء الطلبية ${order.orderNo}؟'),
+              TextField(
+                autofocus: true,
+                maxLength: 1000,
+                decoration: const InputDecoration(
+                  labelText: 'سبب الإلغاء (اختياري)',
+                ),
+                onChanged: (value) => reason = value,
+              ),
+            ],
           ),
-        ]),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('تراجع'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: AppTheme.negativeColor,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('تراجع'),
             ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('تأكيد الإلغاء'),
-          ),
-        ],
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppTheme.negativeColor,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('تأكيد الإلغاء'),
+            ),
+          ],
+        ),
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -322,14 +340,12 @@ class _OrdersScreenState extends State<OrdersScreen> {
       await _loadOrders();
     } on ApiException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر إلغاء الطلبية.')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('تعذر إلغاء الطلبية.')));
     }
   }
 
@@ -348,10 +364,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
     if (!mounted) return;
     final updated = await showDialog<ContractorOrderModel>(
       context: context,
-      builder: (ctx) => _DeliverOrderDialog(
-        apiService: widget.apiService,
-        order: order,
-      ),
+      barrierDismissible: false,
+      builder: (ctx) =>
+          _DeliverOrderDialog(apiService: widget.apiService, order: order),
     );
     if (updated != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -367,7 +382,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
     ContractorOrderModel order,
     String targetStatus,
   ) async {
-    final noteCtrl = TextEditingController(text: order.procurementNote ?? '');
+    var note = order.procurementNote ?? '';
     final statusLabel = switch (targetStatus) {
       'available' => 'متوفر',
       'unavailable' => 'غير متوفر',
@@ -377,49 +392,61 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('تحديث حالة المشتريات (${order.orderNo})'),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'سيتم تعيين حالة الطلبية إلى: $statusLabel',
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: noteCtrl,
-                maxLines: 3,
-                decoration: InputDecoration(
-                  labelText: targetStatus == 'unavailable'
-                      ? 'سبب عدم التوفر / ملاحظة المشتريات'
-                      : 'ملاحظة المشتريات (اختياري)',
-                  hintText: targetStatus == 'provided'
-                      ? 'مثال: تم الشراء والتوجيه للموقع عبر المندوب'
-                      : 'أضف تفاصيل التوفر أو المورد...',
-                  border: const OutlineInputBorder(),
+      builder: (ctx) => KeyboardDialogScope(
+        onSubmit: () => Navigator.of(ctx).pop(true),
+        onCancel: () => Navigator.of(ctx).pop(false),
+        child: AlertDialog(
+          title: Text('تحديث حالة المشتريات (${order.orderNo})'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ActiveCompanyBanner(client: widget.apiService.client),
+                    const SizedBox(height: 12),
+                    Text(
+                      'سيتم تعيين حالة الطلبية إلى: $statusLabel',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      initialValue: note,
+                      autofocus: true,
+                      maxLines: 3,
+                      onChanged: (v) => note = v,
+                      decoration: InputDecoration(
+                        labelText: targetStatus == 'unavailable'
+                            ? 'سبب عدم التوفر / ملاحظة المشتريات'
+                            : 'ملاحظة المشتريات (اختياري)',
+                        hintText: targetStatus == 'provided'
+                            ? 'مثال: تم الشراء والتوجيه للموقع عبر المندوب'
+                            : 'أضف تفاصيل التوفر أو المورد...',
+                        border: const OutlineInputBorder(),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text('تأكيد ($statusLabel)'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text('تأكيد ($statusLabel)'),
-          ),
-        ],
       ),
     );
-    final noteText = noteCtrl.text.trim();
-    noteCtrl.dispose();
+    final noteText = note.trim();
     if (confirmed != true || !mounted) return;
 
     try {
@@ -431,15 +458,16 @@ class _OrdersScreenState extends State<OrdersScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('تم تحديث حالة المشتريات للطلبية ${order.orderNo} إلى "$statusLabel"'),
+          content: Text(
+            'تم تحديث حالة المشتريات للطلبية ${order.orderNo} إلى "$statusLabel"',
+          ),
         ),
       );
       await _loadOrders();
     } on ApiException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -486,10 +514,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
                       _isContractor
                           ? 'إرسال طلبات المواد والمستلزمات للمشاريع ومتابعة اعتماد المشرف'
                           : _isGuard
-                              ? 'متابعة الطلبيات المعتمدة وتأكيد استلام المواد في الموقع'
-                              : _isProcurement
-                                  ? 'الاطلاع على جميع طلبيات المقاولين وتحديد توفر المواد والعمل على توفيرها'
-                                  : 'استقبال طلبيات المقاولين ومراجعتها والموافقة عليها أو تعديلها أو رفضها',
+                          ? 'متابعة الطلبيات المعتمدة وتأكيد استلام المواد في الموقع'
+                          : _isProcurement
+                          ? 'الاطلاع على جميع طلبيات المقاولين وتحديد توفر المواد والعمل على توفيرها'
+                          : 'استقبال طلبيات المقاولين ومراجعتها والموافقة عليها أو تعديلها أو رفضها',
                       style: const TextStyle(
                         fontSize: 13.5,
                         color: AppTheme.textSecondary,
@@ -504,7 +532,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
                     ListenableBuilder(
                       listenable: OfflineQueueService.forApi(widget.apiService),
                       builder: (context, _) {
-                        final count = OfflineQueueService.forApi(widget.apiService).pendingCount;
+                        final count = OfflineQueueService.forApi(
+                          widget.apiService,
+                        ).pendingCount;
                         if (count == 0) return const SizedBox.shrink();
                         return OutlinedButton.icon(
                           onPressed: () => showDialog<void>(
@@ -516,7 +546,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
                           ),
                           style: OutlinedButton.styleFrom(
                             foregroundColor: AppTheme.warningColor,
-                            side: const BorderSide(color: AppTheme.warningColor),
+                            side: const BorderSide(
+                              color: AppTheme.warningColor,
+                            ),
                           ),
                           icon: const Icon(Icons.cloud_off_rounded, size: 18),
                           label: Text('مسودات أوفلاين ($count)'),
@@ -531,7 +563,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
                     if (_canCreateOrder)
                       FilledButton.icon(
                         onPressed: _openCreateOrderDialog,
-                        icon: const Icon(Icons.add_shopping_cart_rounded, size: 18),
+                        icon: const Icon(
+                          Icons.add_shopping_cart_rounded,
+                          size: 18,
+                        ),
                         label: const Text('طلبية جديدة'),
                       ),
                   ],
@@ -601,45 +636,19 @@ class _OrdersScreenState extends State<OrdersScreen> {
                 ],
               ),
             ],
-            const SizedBox(height: 12),
-            TextField(
-              controller: _searchCtrl,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                labelText: 'بحث سريع في الطلبيات',
-                hintText: 'رقم الطلبية، المشروع، المقاول، أو اسم الصنف...',
-                prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                suffixIcon: _searchCtrl.text.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.clear, size: 16),
-                        onPressed: () => setState(() => _searchCtrl.clear()),
-                      )
-                    : null,
-              ),
-            ),
             const SizedBox(height: 16),
+            if (_isLoading && _hasLoaded) ...[
+              const LinearProgressIndicator(minHeight: 3),
+              const SizedBox(height: 12),
+            ],
             if (_errorMessage != null) ...[
               ErrorBanner(message: _errorMessage!, onRetry: _loadOrders),
               const SizedBox(height: 12),
-            TextField(
-              controller: _searchCtrl,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                labelText: 'بحث سريع في الطلبيات',
-                hintText: 'رقم الطلبية، المشروع، المقاول، أو اسم الصنف...',
-                prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                suffixIcon: _searchCtrl.text.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.clear, size: 16),
-                        onPressed: () => setState(() => _searchCtrl.clear()),
-                      )
-                    : null,
-              ),
-            ),
-            const SizedBox(height: 16),
             ],
-            if (_isLoading)
+            if (_isLoading && !_hasLoaded)
               const LoadingView(message: 'جاري تحميل الطلبيات...')
+            else if (!_hasLoaded)
+              const SizedBox.shrink()
             else if (_orders.isEmpty)
               EmptyState(
                 icon: Icons.inventory_2_outlined,
@@ -699,7 +708,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   children: [
                     Text(
                       order.orderNo,
-                      style: const TextStyle(
+                      style: AppTypography.code(
                         fontSize: 16,
                         fontWeight: FontWeight.w800,
                         color: AppTheme.primaryColor,
@@ -713,7 +722,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
                       decoration: BoxDecoration(
                         color: color.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: color.withValues(alpha: 0.35)),
+                        border: Border.all(
+                          color: color.withValues(alpha: 0.35),
+                        ),
                       ),
                       child: Text(
                         order.statusLabel,
@@ -730,8 +741,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
                           final pColor = order.isProcurementProvided
                               ? AppTheme.infoColor
                               : order.isProcurementAvailable
-                                  ? AppTheme.positiveColor
-                                  : AppTheme.negativeColor;
+                              ? AppTheme.positiveColor
+                              : AppTheme.negativeColor;
                           return Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
@@ -761,7 +772,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                 if (order.neededByDate != null)
                   Text(
                     'مطلوبة بتاريخ: ${order.neededByDate}',
-                    style: const TextStyle(
+                    style: AppTypography.tabular(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: AppTheme.textSecondary,
@@ -850,7 +861,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                           child: Text(
                             '${i + 1}',
                             style: const TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 12,
                               fontWeight: FontWeight.w700,
                               color: AppTheme.primaryColor,
                             ),
@@ -899,7 +910,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                               ),
                               child: Text(
                                 '${order.items[i].quantity} ${order.items[i].unit}',
-                                style: const TextStyle(
+                                style: AppTypography.tabular(
                                   fontSize: 12.5,
                                   fontWeight: FontWeight.w700,
                                   color: AppTheme.primaryColor,
@@ -911,8 +922,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                 padding: const EdgeInsets.only(top: 4),
                                 child: Text(
                                   'المستلم: ${order.items[i].receivedQuantity} ${order.items[i].unit}',
-                                  style: const TextStyle(
-                                    fontSize: 11.5,
+                                  style: AppTypography.tabular(
+                                    fontSize: 12,
                                     fontWeight: FontWeight.w700,
                                     color: AppTheme.infoColor,
                                   ),
@@ -1008,20 +1019,22 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   vertical: 8,
                 ),
                 decoration: BoxDecoration(
-                  color: (order.isProcurementUnavailable
-                          ? AppTheme.negativeColor
-                          : order.isProcurementProvided
+                  color:
+                      (order.isProcurementUnavailable
+                              ? AppTheme.negativeColor
+                              : order.isProcurementProvided
                               ? AppTheme.infoColor
                               : AppTheme.positiveColor)
-                      .withValues(alpha: 0.08),
+                          .withValues(alpha: 0.08),
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
-                    color: (order.isProcurementUnavailable
-                            ? AppTheme.negativeColor
-                            : order.isProcurementProvided
+                    color:
+                        (order.isProcurementUnavailable
+                                ? AppTheme.negativeColor
+                                : order.isProcurementProvided
                                 ? AppTheme.infoColor
                                 : AppTheme.positiveColor)
-                        .withValues(alpha: 0.3),
+                            .withValues(alpha: 0.3),
                   ),
                 ),
                 child: Column(
@@ -1035,8 +1048,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
                         color: order.isProcurementUnavailable
                             ? AppTheme.negativeColor
                             : order.isProcurementProvided
-                                ? AppTheme.infoColor
-                                : AppTheme.positiveColor,
+                            ? AppTheme.infoColor
+                            : AppTheme.positiveColor,
                       ),
                     ),
                     if (order.procurementNote != null &&
@@ -1089,8 +1102,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                     label: const Text('غير متوفر'),
                   ),
                   OutlinedButton.icon(
-                    onPressed: () =>
-                        _openProcurementDialog(order, 'available'),
+                    onPressed: () => _openProcurementDialog(order, 'available'),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppTheme.positiveColor,
                       side: BorderSide(
@@ -1101,8 +1113,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                     label: const Text('متوفر'),
                   ),
                   FilledButton.icon(
-                    onPressed: () =>
-                        _openProcurementDialog(order, 'provided'),
+                    onPressed: () => _openProcurementDialog(order, 'provided'),
                     style: FilledButton.styleFrom(
                       backgroundColor: AppTheme.infoColor,
                     ),
@@ -1167,10 +1178,10 @@ class _DraftItemControllers {
     String quantity = '',
     String unit = 'وحدة',
     String notes = '',
-  })  : itemNameCtrl = TextEditingController(text: itemName),
-        quantityCtrl = TextEditingController(text: quantity),
-        unitCtrl = TextEditingController(text: unit),
-        notesCtrl = TextEditingController(text: notes);
+  }) : itemNameCtrl = TextEditingController(text: itemName),
+       quantityCtrl = TextEditingController(text: quantity),
+       unitCtrl = TextEditingController(text: unit),
+       notesCtrl = TextEditingController(text: notes);
 
   final TextEditingController itemNameCtrl;
   final TextEditingController quantityCtrl;
@@ -1243,7 +1254,7 @@ class _CreateOrderDialogState extends State<_CreateOrderDialog> {
   }
 
   Future<void> _submit() async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (_submitting || !(_formKey.currentState?.validate() ?? false)) return;
     setState(() {
       _submitting = true;
       _error = null;
@@ -1276,8 +1287,7 @@ class _CreateOrderDialogState extends State<_CreateOrderDialog> {
             'projectId': projectId,
             'contractorId': ?contractorId,
             'neededByDate': ?neededBy,
-            if (notes.isNotEmpty)
-              'notes': notes,
+            if (notes.isNotEmpty) 'notes': notes,
             'items': items,
           },
         );
@@ -1285,7 +1295,9 @@ class _CreateOrderDialogState extends State<_CreateOrderDialog> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              persisted ? 'لا يوجد اتصال بالإنترنت — تم حفظ الطلبية محلياً للمزامنة لاحقاً.' : 'تعذر الحفظ الدائم. المسودة في الذاكرة فقط، زامنها قبل إغلاق التطبيق.',
+              persisted
+                  ? 'لا يوجد اتصال بالإنترنت — تم حفظ الطلبية محلياً للمزامنة لاحقاً.'
+                  : 'تعذر الحفظ الدائم. المسودة في الذاكرة فقط، زامنها قبل إغلاق التطبيق.',
             ),
           ),
         );
@@ -1300,7 +1312,8 @@ class _CreateOrderDialogState extends State<_CreateOrderDialog> {
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _error = 'تعذر التحقق من حفظ الطلبية. تحقق من القائمة قبل إعادة المحاولة.';
+        _error =
+            'تعذر التحقق من حفظ الطلبية. تحقق من القائمة قبل إعادة المحاولة.';
         _submitting = false;
       });
     }
@@ -1308,196 +1321,215 @@ class _CreateOrderDialogState extends State<_CreateOrderDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 640, maxHeight: 740),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.add_shopping_cart_rounded,
-                    color: AppTheme.primaryColor,
-                  ),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Text(
-                      'إرسال طلبية جديدة',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    onPressed:
-                        _submitting ? null : () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+    return KeyboardDialogScope(
+      isSubmitting: _submitting,
+      onSubmit: _submit,
+      onCancel: () => Navigator.of(context).pop(),
+      child: Focus(
+        autofocus: true,
+        skipTraversal: true,
+        child: Dialog(
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 20,
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640, maxHeight: 740),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                  child: Row(
                     children: [
-                      if (_error != null) ...[
-                        ErrorBanner(
-                          message: _error!,
-                          onDismiss: () => setState(() => _error = null),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      if (!widget.isContractor) ...[
-                        DropdownButtonFormField<int?>(
-                          initialValue: _contractorId,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'المقاول *',
+                      const Icon(
+                        Icons.add_shopping_cart_rounded,
+                        color: AppTheme.primaryColor,
+                      ),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Text(
+                          'إرسال طلبية جديدة',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
                           ),
-                          items: widget.contractors
-                              .map(
-                                (c) => DropdownMenuItem<int?>(
-                                  value: c.id,
-                                  child: Text(
-                                    c.name,
-                                    overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: _submitting
+                            ? null
+                            : () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: Form(
+                      key: _formKey,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ActiveCompanyBanner(client: widget.apiService.client),
+                          const SizedBox(height: 12),
+                          if (_error != null) ...[
+                            ErrorBanner(
+                              message: _error!,
+                              onDismiss: () => setState(() => _error = null),
+                            ),
+                            const SizedBox(height: 12),
+                          ],
+                          if (!widget.isContractor) ...[
+                            DropdownButtonFormField<int?>(
+                              initialValue: _contractorId,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'المقاول *',
+                              ),
+                              items: widget.contractors
+                                  .map(
+                                    (c) => DropdownMenuItem<int?>(
+                                      value: c.id,
+                                      child: Text(
+                                        c.name,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: _submitting
+                                  ? null
+                                  : (v) => setState(() => _contractorId = v),
+                              validator: (v) =>
+                                  v == null ? 'يرجى اختيار المقاول' : null,
+                            ),
+                            const SizedBox(height: 12),
+                          ],
+                          DropdownButtonFormField<int?>(
+                            initialValue: _projectId,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'المشروع *',
+                            ),
+                            items: widget.projects
+                                .map(
+                                  (p) => DropdownMenuItem<int?>(
+                                    value: p.id,
+                                    child: Text(
+                                      p.displayName,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: _submitting
-                              ? null
-                              : (v) => setState(() => _contractorId = v),
-                          validator: (v) =>
-                              v == null ? 'يرجى اختيار المقاول' : null,
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      DropdownButtonFormField<int?>(
-                        initialValue: _projectId,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'المشروع *',
-                        ),
-                        items: widget.projects
-                            .map(
-                              (p) => DropdownMenuItem<int?>(
-                                value: p.id,
-                                child: Text(
-                                  p.displayName,
-                                  overflow: TextOverflow.ellipsis,
+                                )
+                                .toList(),
+                            onChanged: _submitting
+                                ? null
+                                : (v) => setState(() => _projectId = v),
+                            validator: (v) =>
+                                v == null ? 'يرجى اختيار المشروع' : null,
+                          ),
+                          const SizedBox(height: 12),
+                          DateField(
+                            label: 'تاريخ الحاجة (اختياري)',
+                            value: _neededByDate,
+                            enabled: !_submitting,
+                            onChanged: (v) => setState(() => _neededByDate = v),
+                          ),
+                          const SizedBox(height: 14),
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              Text(
+                                'الأصناف المطلوبة (${_items.length})',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 14,
                                 ),
                               ),
-                            )
-                            .toList(),
-                        onChanged: _submitting
-                            ? null
-                            : (v) => setState(() => _projectId = v),
-                        validator: (v) =>
-                            v == null ? 'يرجى اختيار المشروع' : null,
-                      ),
-                      const SizedBox(height: 12),
-                      DateField(
-                        label: 'تاريخ الحاجة (اختياري)',
-                        value: _neededByDate,
-                        enabled: !_submitting,
-                        onChanged: (v) => setState(() => _neededByDate = v),
-                      ),
-                      const SizedBox(height: 14),
-                      Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          Text(
-                            'الأصناف المطلوبة (${_items.length})',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 14,
-                            ),
+                              OutlinedButton.icon(
+                                onPressed: _submitting
+                                    ? null
+                                    : () => setState(
+                                        () =>
+                                            _items.add(_DraftItemControllers()),
+                                      ),
+                                icon: const Icon(Icons.add, size: 17),
+                                label: const Text('إضافة صنف'),
+                              ),
+                            ],
                           ),
-                          OutlinedButton.icon(
-                            onPressed: _submitting
-                                ? null
-                                : () => setState(
-                                    () => _items.add(_DraftItemControllers()),
-                                  ),
-                            icon: const Icon(Icons.add, size: 17),
-                            label: const Text('إضافة صنف'),
+                          const SizedBox(height: 10),
+                          for (var i = 0; i < _items.length; i++) ...[
+                            _ItemEditorCard(
+                              index: i,
+                              item: _items[i],
+                              enabled: !_submitting,
+                              canRemove: _items.length > 1,
+                              onRemove: () {
+                                final removed = _items.removeAt(i);
+                                removed.dispose();
+                                setState(() {});
+                              },
+                            ),
+                            const SizedBox(height: 10),
+                          ],
+                          TextFormField(
+                            controller: _notesCtrl,
+                            enabled: !_submitting,
+                            maxLines: 2,
+                            decoration: const InputDecoration(
+                              labelText: 'ملاحظات عامة (اختياري)',
+                              hintText: 'أي تفاصيل إضافية للمشرف',
+                            ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 10),
-                      for (var i = 0; i < _items.length; i++) ...[
-                        _ItemEditorCard(
-                          index: i,
-                          item: _items[i],
-                          enabled: !_submitting,
-                          canRemove: _items.length > 1,
-                          onRemove: () {
-                            final removed = _items.removeAt(i);
-                            removed.dispose();
-                            setState(() {});
-                          },
-                        ),
-                        const SizedBox(height: 10),
-                      ],
-                      TextFormField(
-                        controller: _notesCtrl,
-                        enabled: !_submitting,
-                        maxLines: 2,
-                        decoration: const InputDecoration(
-                          labelText: 'ملاحظات عامة (اختياري)',
-                          hintText: 'أي تفاصيل إضافية للمشرف',
+                    ),
+                  ),
+                ),
+                const Divider(),
+                Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: _submitting
+                            ? null
+                            : () => Navigator.of(context).pop(),
+                        child: const Text('إلغاء'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        onPressed: _submitting ? null : _submit,
+                        icon: _submitting
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.send_rounded, size: 17),
+                        label: Text(
+                          _submitting ? 'جاري الإرسال...' : 'إرسال الطلبية',
                         ),
                       ),
                     ],
                   ),
                 ),
-              ),
+              ],
             ),
-            const Divider(),
-            Padding(
-              padding: const EdgeInsets.all(14),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed:
-                        _submitting ? null : () => Navigator.of(context).pop(),
-                    child: const Text('إلغاء'),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton.icon(
-                    onPressed: _submitting ? null : _submit,
-                    icon: _submitting
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(Icons.send_rounded, size: 17),
-                    label: Text(_submitting ? 'جاري الإرسال...' : 'إرسال الطلبية'),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -1505,10 +1537,7 @@ class _CreateOrderDialogState extends State<_CreateOrderDialog> {
 }
 
 class _ReviewOrderDialog extends StatefulWidget {
-  const _ReviewOrderDialog({
-    required this.apiService,
-    required this.order,
-  });
+  const _ReviewOrderDialog({required this.apiService, required this.order});
 
   final ApiService apiService;
   final ContractorOrderModel order;
@@ -1555,7 +1584,7 @@ class _ReviewOrderDialogState extends State<_ReviewOrderDialog> {
   }
 
   Future<void> _save({required bool approve}) async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (_submitting || !(_formKey.currentState?.validate() ?? false)) return;
     setState(() {
       _submitting = true;
       _error = null;
@@ -1591,137 +1620,158 @@ class _ReviewOrderDialogState extends State<_ReviewOrderDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 640, maxHeight: 740),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.edit_note_rounded,
-                    color: AppTheme.primaryColor,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'تعديل ومراجعة ${widget.order.orderNo}',
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    onPressed:
-                        _submitting ? null : () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+    return KeyboardDialogScope(
+      isSubmitting: _submitting,
+      onSubmit: () => _save(approve: false),
+      onCancel: () => Navigator.of(context).pop(),
+      child: Focus(
+        autofocus: true,
+        skipTraversal: true,
+        child: Dialog(
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 20,
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640, maxHeight: 740),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                  child: Row(
                     children: [
-                      if (_error != null) ...[
-                        ErrorBanner(
-                          message: _error!,
-                          onDismiss: () => setState(() => _error = null),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          Text(
-                            'الأصناف (${_items.length})',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 14,
-                            ),
+                      const Icon(
+                        Icons.edit_note_rounded,
+                        color: AppTheme.primaryColor,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'تعديل ومراجعة ${widget.order.orderNo}',
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
                           ),
-                          OutlinedButton.icon(
-                            onPressed: _submitting
-                                ? null
-                                : () => setState(
-                                    () => _items.add(_DraftItemControllers()),
-                                  ),
-                            icon: const Icon(Icons.add, size: 17),
-                            label: const Text('إضافة صنف'),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: _submitting
+                            ? null
+                            : () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: Form(
+                      key: _formKey,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ActiveCompanyBanner(client: widget.apiService.client),
+                          const SizedBox(height: 12),
+                          if (_error != null) ...[
+                            ErrorBanner(
+                              message: _error!,
+                              onDismiss: () => setState(() => _error = null),
+                            ),
+                            const SizedBox(height: 12),
+                          ],
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              Text(
+                                'الأصناف (${_items.length})',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 14,
+                                ),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: _submitting
+                                    ? null
+                                    : () => setState(
+                                        () =>
+                                            _items.add(_DraftItemControllers()),
+                                      ),
+                                icon: const Icon(Icons.add, size: 17),
+                                label: const Text('إضافة صنف'),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          for (var i = 0; i < _items.length; i++) ...[
+                            _ItemEditorCard(
+                              index: i,
+                              item: _items[i],
+                              enabled: !_submitting,
+                              canRemove: _items.length > 1,
+                              onRemove: () {
+                                final removed = _items.removeAt(i);
+                                removed.dispose();
+                                setState(() {});
+                              },
+                            ),
+                            const SizedBox(height: 10),
+                          ],
+                          TextFormField(
+                            controller: _supervisorNoteCtrl,
+                            enabled: !_submitting,
+                            maxLines: 2,
+                            decoration: const InputDecoration(
+                              labelText: 'ملاحظة المشرف (اختياري)',
+                              hintText: 'سبب التعديل أو توجيهات للمقاول',
+                            ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 10),
-                      for (var i = 0; i < _items.length; i++) ...[
-                        _ItemEditorCard(
-                          index: i,
-                          item: _items[i],
-                          enabled: !_submitting,
-                          canRemove: _items.length > 1,
-                          onRemove: () {
-                            final removed = _items.removeAt(i);
-                            removed.dispose();
-                            setState(() {});
-                          },
-                        ),
-                        const SizedBox(height: 10),
-                      ],
-                      TextFormField(
-                        controller: _supervisorNoteCtrl,
-                        enabled: !_submitting,
-                        maxLines: 2,
-                        decoration: const InputDecoration(
-                          labelText: 'ملاحظة المشرف (اختياري)',
-                          hintText: 'سبب التعديل أو توجيهات للمقاول',
+                    ),
+                  ),
+                ),
+                const Divider(),
+                Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      TextButton(
+                        onPressed: _submitting
+                            ? null
+                            : () => Navigator.of(context).pop(),
+                        child: const Text('إلغاء'),
+                      ),
+                      OutlinedButton(
+                        onPressed: _submitting
+                            ? null
+                            : () => _save(approve: false),
+                        child: const Text('حفظ التعديل فقط'),
+                      ),
+                      FilledButton.icon(
+                        onPressed: _submitting
+                            ? null
+                            : () => _save(approve: true),
+                        icon: const Icon(Icons.check_circle_outline, size: 17),
+                        label: Text(
+                          _submitting ? 'جاري الحفظ...' : 'حفظ والموافقة',
                         ),
                       ),
                     ],
                   ),
                 ),
-              ),
+              ],
             ),
-            const Divider(),
-            Padding(
-              padding: const EdgeInsets.all(14),
-              child: Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  TextButton(
-                    onPressed:
-                        _submitting ? null : () => Navigator.of(context).pop(),
-                    child: const Text('إلغاء'),
-                  ),
-                  OutlinedButton(
-                    onPressed: _submitting ? null : () => _save(approve: false),
-                    child: const Text('حفظ التعديل فقط'),
-                  ),
-                  FilledButton.icon(
-                    onPressed: _submitting ? null : () => _save(approve: true),
-                    icon: const Icon(Icons.check_circle_outline, size: 17),
-                    label: Text(
-                      _submitting ? 'جاري الحفظ...' : 'حفظ والموافقة',
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -1797,8 +1847,9 @@ class _ItemEditorCard extends StatelessWidget {
                   controller: item.quantityCtrl,
                   enabled: enabled,
                   textDirection: TextDirection.ltr,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   decoration: const InputDecoration(
                     labelText: 'الكمية *',
                     hintText: '10',
@@ -1842,10 +1893,7 @@ class _ItemEditorCard extends StatelessWidget {
 }
 
 class _DeliverOrderDialog extends StatefulWidget {
-  const _DeliverOrderDialog({
-    required this.apiService,
-    required this.order,
-  });
+  const _DeliverOrderDialog({required this.apiService, required this.order});
 
   final ApiService apiService;
   final ContractorOrderModel order;
@@ -1879,7 +1927,7 @@ class _DeliverOrderDialogState extends State<_DeliverOrderDialog> {
   }
 
   Future<void> _submit() async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (_submitting || !(_formKey.currentState?.validate() ?? false)) return;
     setState(() {
       _submitting = true;
       _error = null;
@@ -1916,120 +1964,138 @@ class _DeliverOrderDialogState extends State<_DeliverOrderDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text('تأكيد استلام مواد ${widget.order.orderNo}'),
-      content: SizedBox(
-        width: 480,
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'المشروع: ${widget.order.projectDisplayName}',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: AppTheme.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                for (var i = 0; i < widget.order.items.length; i++) ...[
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          flex: 2,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+    return KeyboardDialogScope(
+      isSubmitting: _submitting,
+      onSubmit: _submit,
+      onCancel: () => Navigator.of(context).pop(),
+      child: Focus(
+        autofocus: true,
+        skipTraversal: true,
+        child: AlertDialog(
+          title: Text('تأكيد استلام مواد ${widget.order.orderNo}'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: SizedBox(
+              width: double.maxFinite,
+              child: Form(
+                key: _formKey,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ActiveCompanyBanner(client: widget.apiService.client),
+                      const SizedBox(height: 12),
+                      Text(
+                        'المشروع: ${widget.order.projectDisplayName}',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      for (var i = 0; i < widget.order.items.length; i++) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Row(
                             children: [
-                              Text(
-                                widget.order.items[i].itemName,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
+                              Expanded(
+                                flex: 2,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      widget.order.items[i].itemName,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    Text(
+                                      'المطلوب: ${widget.order.items[i].quantity} ${widget.order.items[i].unit}',
+                                      style: AppTypography.tabular(
+                                        fontSize: 12,
+                                        color: AppTheme.textSecondary,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                              Text(
-                                'المطلوب: ${widget.order.items[i].quantity} ${widget.order.items[i].unit}',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppTheme.textSecondary,
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: TextFormField(
+                                  controller: _qtyCtrls[i],
+                                  enabled: !_submitting,
+                                  textDirection: TextDirection.ltr,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
+                                  decoration: InputDecoration(
+                                    labelText: 'الكمية المستلمة',
+                                    suffixText: widget.order.items[i].unit,
+                                  ),
+                                  validator: (v) {
+                                    final parsed = double.tryParse(
+                                      (v ?? '').trim(),
+                                    );
+                                    if (parsed == null || parsed < 0) {
+                                      return 'غير صالحة';
+                                    }
+                                    return null;
+                                  },
                                 ),
                               ),
                             ],
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextFormField(
-                            controller: _qtyCtrls[i],
-                            enabled: !_submitting,
-                            textDirection: TextDirection.ltr,
-                            keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true,
-                            ),
-                            decoration: InputDecoration(
-                              labelText: 'الكمية المستلمة',
-                              suffixText: widget.order.items[i].unit,
-                            ),
-                            validator: (v) {
-                              final parsed = double.tryParse((v ?? '').trim());
-                              if (parsed == null || parsed < 0) {
-                                return 'غير صالحة';
-                              }
-                              return null;
-                            },
+                      ],
+                      const SizedBox(height: 6),
+                      TextFormField(
+                        controller: _noteCtrl,
+                        enabled: !_submitting,
+                        maxLines: 2,
+                        decoration: const InputDecoration(
+                          labelText: 'ملاحظة الاستلام (اختياري)',
+                          hintText:
+                              'مثال: تم الاستلام بالكامل أو يوجد نقص في صنف...',
+                        ),
+                      ),
+                      if (_error != null) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          _error!,
+                          style: const TextStyle(
+                            color: AppTheme.negativeColor,
+                            fontSize: 13,
                           ),
                         ),
                       ],
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 6),
-                TextFormField(
-                  controller: _noteCtrl,
-                  enabled: !_submitting,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'ملاحظة الاستلام (اختياري)',
-                    hintText: 'مثال: تم الاستلام بالكامل أو يوجد نقص في صنف...',
+                    ],
                   ),
                 ),
-                if (_error != null) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    _error!,
-                    style: const TextStyle(
-                      color: AppTheme.negativeColor,
-                      fontSize: 13,
-                    ),
-                  ),
-                ],
-              ],
+              ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton.icon(
+              onPressed: _submitting ? null : _submit,
+              icon: _submitting
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.check_rounded, size: 18),
+              label: const Text('تأكيد الاستلام'),
+            ),
+          ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
-          child: const Text('إلغاء'),
-        ),
-        FilledButton.icon(
-          onPressed: _submitting ? null : _submit,
-          icon: _submitting
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.check_rounded, size: 18),
-          label: const Text('تأكيد الاستلام'),
-        ),
-      ],
     );
   }
 }

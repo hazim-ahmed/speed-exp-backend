@@ -29,6 +29,7 @@ class _AuditLogScreenState extends State<AuditLogScreen> {
   int _page = 1;
   int _totalPages = 1;
   int _total = 0;
+  int _requestSeq = 0;
 
   @override
   void initState() {
@@ -44,6 +45,7 @@ class _AuditLogScreenState extends State<AuditLogScreen> {
 
   Future<void> _loadEvents({int? page}) async {
     final targetPage = page ?? _page;
+    final seq = ++_requestSeq;
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -55,7 +57,7 @@ class _AuditLogScreenState extends State<AuditLogScreen> {
         page: targetPage,
         limit: 30,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
         _events = result.items;
         _page = result.page;
@@ -63,16 +65,13 @@ class _AuditLogScreenState extends State<AuditLogScreen> {
         _total = result.total;
         _isLoading = false;
       });
-    } on ApiException catch (e) {
-      if (!mounted) return;
+    } catch (e) {
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
-        _errorMessage = e.message;
-        _isLoading = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _errorMessage = 'تعذر تحميل سجل الرقابة.';
+        _errorMessage = AppErrorMessages.friendly(
+          e,
+          fallback: 'تعذر تحميل سجل الرقابة.',
+        );
         _isLoading = false;
       });
     }
@@ -194,6 +193,7 @@ class _AuditLogScreenState extends State<AuditLogScreen> {
             TextField(
               controller: _searchCtrl,
               textInputAction: TextInputAction.search,
+              onChanged: (_) => setState(() {}),
               onSubmitted: (_) => _loadEvents(page: 1),
               decoration: InputDecoration(
                 labelText: 'بحث في سجل الرقابة',
@@ -201,9 +201,11 @@ class _AuditLogScreenState extends State<AuditLogScreen> {
                 prefixIcon: const Icon(Icons.search_rounded, size: 18),
                 suffixIcon: _searchCtrl.text.isNotEmpty
                     ? IconButton(
+                        tooltip: 'مسح البحث',
                         icon: const Icon(Icons.clear, size: 16),
                         onPressed: () {
                           _searchCtrl.clear();
+                          setState(() {});
                           _loadEvents(page: 1);
                         },
                       )
@@ -211,6 +213,13 @@ class _AuditLogScreenState extends State<AuditLogScreen> {
               ),
             ),
             const SizedBox(height: 16),
+            if (_isLoading && _events.isNotEmpty) ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: const LinearProgressIndicator(minHeight: 3),
+              ),
+              const SizedBox(height: 12),
+            ],
             if (_errorMessage != null) ...[
               ErrorBanner(
                 message: _errorMessage!,
@@ -218,13 +227,14 @@ class _AuditLogScreenState extends State<AuditLogScreen> {
               ),
               const SizedBox(height: 14),
             ],
-            if (_isLoading)
+            if (_isLoading && _events.isEmpty)
               const LoadingView(message: 'جاري تحميل سجل الرقابة...')
             else if (_events.isEmpty)
               const EmptyState(
                 icon: Icons.history_edu_outlined,
                 title: 'لا توجد أحداث مسجلة',
-                subtitle: 'ستظهر هنا كل العمليات المنفذة على السندات والمستخلصات والطلبيات.',
+                subtitle:
+                    'ستظهر هنا كل العمليات المنفذة على السندات والمستخلصات والطلبيات.',
               )
             else ...[
               for (final ev in _events) ...[
@@ -245,17 +255,32 @@ class _AuditLogScreenState extends State<AuditLogScreen> {
                         size: 20,
                       ),
                     ),
-                    title: Text(
-                      '${_actionLabel(ev.action)} • ${_entityLabel(ev.entityType)} #${ev.entityId}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14,
+                    title: Text.rich(
+                      TextSpan(
+                        text:
+                            '${_actionLabel(ev.action)} • ${_entityLabel(ev.entityType)} ',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                          color: AppTheme.textPrimary,
+                        ),
+                        children: [
+                          TextSpan(
+                            text: '#${ev.entityId}',
+                            style: AppTypography.code(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.primaryColor,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     subtitle: Text(
                       'بواسطة: ${ev.actorName ?? 'مستخدم #${ev.actorUserId}'} • ${ev.occurredAt.length >= 16 ? ev.occurredAt.substring(0, 16).replaceFirst('T', ' ') : ev.occurredAt}',
-                      style: const TextStyle(
+                      style: AppTypography.tabular(
                         fontSize: 12,
+                        fontWeight: FontWeight.w500,
                         color: AppTheme.textSecondary,
                       ),
                     ),
@@ -286,9 +311,9 @@ class _AuditLogScreenState extends State<AuditLogScreen> {
                             const JsonEncoder.withIndent('  ')
                                 .convert(ev.metadata),
                             textDirection: TextDirection.ltr,
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              fontFamily: 'monospace',
+                            style: AppTypography.code(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
                         ),
@@ -315,7 +340,7 @@ class _AuditLogScreenState extends State<AuditLogScreen> {
                     children: [
                       Text(
                         'صفحة $_page من $_totalPages (إجمالي $_total حدث)',
-                        style: const TextStyle(
+                        style: AppTypography.tabular(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
                           color: AppTheme.textSecondary,

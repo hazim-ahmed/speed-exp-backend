@@ -20,6 +20,9 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _loginNameController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _loginNameFocusNode = FocusNode();
+  final _passwordFocusNode = FocusNode();
+  final _togglePasswordFocusNode = FocusNode(skipTraversal: true);
 
   bool _obscurePassword = true;
   bool _showApiInfo = false;
@@ -57,10 +60,13 @@ class _LoginScreenState extends State<LoginScreen> {
             ? 'انتهت صلاحية الجلسة المحفوظة للبصمة. يرجى الدخول بكلمة المرور.'
             : e.message;
       });
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = 'تعذر تسجيل الدخول بالبصمة. يرجى المحاولة بكلمة المرور.';
+        _errorMessage = AppErrorMessages.friendly(
+          e,
+          fallback: 'تعذر تسجيل الدخول بالبصمة. يرجى المحاولة بكلمة المرور.',
+        );
       });
     }
   }
@@ -69,6 +75,9 @@ class _LoginScreenState extends State<LoginScreen> {
   void dispose() {
     _loginNameController.dispose();
     _passwordController.dispose();
+    _loginNameFocusNode.dispose();
+    _passwordFocusNode.dispose();
+    _togglePasswordFocusNode.dispose();
     super.dispose();
   }
 
@@ -85,15 +94,14 @@ class _LoginScreenState extends State<LoginScreen> {
         loginName: _loginNameController.text.trim(),
         password: _passwordController.text,
       );
-    } on ApiException catch (e) {
+    } catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = e.message;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _errorMessage = 'حدث خطأ غير متوقع أثناء تسجيل الدخول. يرجى المحاولة مجددًا.';
+        _errorMessage = AppErrorMessages.friendly(
+          e,
+          fallback:
+              'حدث خطأ غير متوقع أثناء تسجيل الدخول. يرجى المحاولة مجددًا.',
+        );
       });
     }
   }
@@ -227,9 +235,12 @@ class _LoginScreenState extends State<LoginScreen> {
 
                                 TextFormField(
                                   controller: _loginNameController,
+                                  focusNode: _loginNameFocusNode,
                                   enabled: !isLoading,
                                   textInputAction: TextInputAction.next,
                                   autofillHints: const [AutofillHints.username],
+                                  onFieldSubmitted: (_) =>
+                                      _passwordFocusNode.requestFocus(),
                                   decoration: const InputDecoration(
                                     labelText: 'اسم المستخدم',
                                     hintText: 'أدخل اسم المستخدم',
@@ -246,6 +257,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                                 TextFormField(
                                   controller: _passwordController,
+                                  focusNode: _passwordFocusNode,
                                   enabled: !isLoading,
                                   obscureText: _obscurePassword,
                                   textInputAction: TextInputAction.done,
@@ -256,6 +268,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                     hintText: 'أدخل كلمة المرور',
                                     prefixIcon: const Icon(Icons.lock_outline_rounded),
                                     suffixIcon: IconButton(
+                                      focusNode: _togglePasswordFocusNode,
                                       tooltip: _obscurePassword
                                           ? 'إظهار كلمة المرور'
                                           : 'إخفاء كلمة المرور',
@@ -380,9 +393,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                 textDirection: TextDirection.ltr,
                                 child: SelectableText(
                                   AppConfig.apiBaseUrl,
-                                  style: const TextStyle(
+                                  style: AppTypography.code(
                                     fontSize: 12.5,
-                                    fontFamily: 'monospace',
+                                    fontWeight: FontWeight.w500,
                                     color: AppTheme.textPrimary,
                                   ),
                                 ),
@@ -395,7 +408,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         'بنيان المالي • الإصدار 1.0.0',
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 12,
                           color: AppTheme.textSecondary,
                         ),
                       ),

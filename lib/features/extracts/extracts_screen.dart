@@ -11,11 +11,7 @@ import '../vouchers/money_math.dart';
 import '../vouchers/voucher_form_dialog.dart';
 
 class ExtractsScreen extends StatefulWidget {
-  const ExtractsScreen({
-    super.key,
-    required this.apiService,
-    this.currentUser,
-  });
+  const ExtractsScreen({super.key, required this.apiService, this.currentUser});
 
   final ApiService apiService;
   final UserModel? currentUser;
@@ -28,10 +24,11 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
   final TextEditingController _searchController = TextEditingController();
 
   bool _isLoading = true;
+  bool _hasLoaded = false;
+  int _requestSeq = 0;
   String? _errorMessage;
   String? _statusFilter;
   List<ContractorExtractModel> _extracts = const [];
-  final Set<int> _uploadingExtractIds = {};
   final Set<int> _downloadingAttachmentIds = {};
   final Set<int> _printingExtractIds = {};
 
@@ -83,28 +80,25 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
   }
 
   Future<void> _loadInitial() async {
-    await Future.wait([
-      _loadReferenceData(),
-      _loadExtracts(),
-    ]);
+    await Future.wait([_loadReferenceData(), _loadExtracts()]);
   }
 
   Future<void> _loadReferenceData() async {
     final isSupervisor = widget.currentUser?.isSupervisor ?? false;
-    final projectsFuture = widget.apiService
-        .listProjects()
-        .catchError((_) => <ProjectModel>[]);
+    final projectsFuture = widget.apiService.listProjects().catchError(
+      (_) => <ProjectModel>[],
+    );
     final bankAccountsFuture = isSupervisor
         ? Future.value(<BankAccountModel>[])
-        : widget.apiService
-            .listBankAccounts()
-            .catchError((_) => <BankAccountModel>[]);
+        : widget.apiService.listBankAccounts().catchError(
+            (_) => <BankAccountModel>[],
+          );
     final categoriesFuture = widget.apiService
         .listExpenseCategories()
         .catchError((_) => <ExpenseCategoryModel>[]);
-    final contractorsFuture = widget.apiService
-        .listContractors()
-        .catchError((_) => <ContractorModel>[]);
+    final contractorsFuture = widget.apiService.listContractors().catchError(
+      (_) => <ContractorModel>[],
+    );
 
     final results = await Future.wait([
       projectsFuture,
@@ -122,6 +116,7 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
   }
 
   Future<void> _loadExtracts() async {
+    final seq = ++_requestSeq;
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -131,21 +126,19 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
         status: _statusFilter,
         q: _searchController.text.trim(),
       );
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
         _extracts = list;
         _isLoading = false;
-      });
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _errorMessage = e.message;
-        _isLoading = false;
+        _hasLoaded = true;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
-        _errorMessage = 'تعذر تحميل قائمة المستخلصات: $e';
+        _errorMessage = AppErrorMessages.friendly(
+          e,
+          fallback: 'تعذر تحميل قائمة المستخلصات.',
+        );
         _isLoading = false;
       });
     }
@@ -233,14 +226,12 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
       );
     } on ApiException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر طباعة المستخلص')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('تعذر طباعة المستخلص')));
     } finally {
       if (mounted) {
         setState(() => _printingExtractIds.remove(extract.id));
@@ -303,10 +294,14 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
         SnackBar(content: Text('تم إلغاء المستخلص ${extract.extractNo}')),
       );
       await _loadExtracts();
-    } on ApiException catch (e) {
+    } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
+        SnackBar(
+          content: Text(
+            AppErrorMessages.friendly(e, fallback: 'تعذر إلغاء المستخلص.'),
+          ),
+        ),
       );
     }
   }
@@ -315,10 +310,8 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
     final rejected = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _RejectExtractDialog(
-        apiService: widget.apiService,
-        extract: extract,
-      ),
+      builder: (_) =>
+          _RejectExtractDialog(apiService: widget.apiService, extract: extract),
     );
     if (rejected == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -330,114 +323,22 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
     }
   }
 
-  Future<void> _promptAndUploadExtractAttachment(
-    ContractorExtractModel extract,
-  ) async {
-    if (_uploadingExtractIds.contains(extract.id)) return;
-
-    final fromCamera = await showModalBottomSheet<bool>(
+  Future<void> _openAttachmentDialog(ContractorExtractModel extract) async {
+    final filename = await showDialog<String>(
       context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                child: Text(
-                  'إرفاق مستند أو صورة للمستخلص ${extract.extractNo}',
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-              ),
-              ListTile(
-                leading: const Icon(
-                  Icons.camera_alt_outlined,
-                  color: AppTheme.primaryColor,
-                ),
-                title: const Text('التقاط صورة بالكاميرا'),
-                subtitle: const Text('تصوير المستخلص الورقي الموقع مباشرة'),
-                onTap: () => Navigator.of(ctx).pop(true),
-              ),
-              ListTile(
-                leading: const Icon(
-                  Icons.upload_file_outlined,
-                  color: AppTheme.secondaryColor,
-                ),
-                title: const Text('اختيار صورة أو ملف PDF'),
-                subtitle: const Text('من المعرض أو ملفات الجهاز (PDF / صور)'),
-                onTap: () => Navigator.of(ctx).pop(false),
-              ),
-            ],
-          ),
-        ),
+      barrierDismissible: false,
+      builder: (_) => _ExtractAttachmentDialog(
+        apiService: widget.apiService,
+        extract: extract,
       ),
     );
-
-    if (fromCamera == null || !mounted) return;
-
-    PickedAttachmentData? picked;
-    try {
-      picked = fromCamera
-          ? await AttachmentPickerHelper.pickFromCamera()
-          : await AttachmentPickerHelper.pickFromFiles();
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            fromCamera
-                ? 'تعذر التقاط الصورة بالكاميرا.'
-                : 'تعذر اختيار الملف.',
-          ),
-        ),
-      );
-      return;
-    }
-
-    if (picked == null || !mounted) return;
-
-    setState(() => _uploadingExtractIds.add(extract.id));
-    try {
-      await widget.apiService.uploadAttachment(
-        bytes: picked.bytes,
-        filename: picked.filename,
-        mimeType: picked.mimeType,
-        attachmentType: 'extract_document',
-        extractId: extract.id,
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'تم إرفاق "${picked.filename}" بالمستخلص ${extract.extractNo}',
-          ),
-        ),
-      );
-      await _loadExtracts();
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر رفع المرفق. يرجى المحاولة مرة أخرى.')),
-      );
-    } finally {
-      if (mounted) {
-        setState(() => _uploadingExtractIds.remove(extract.id));
-      }
-    }
+    if (filename == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('تم إرفاق "$filename" بالمستخلص ${extract.extractNo}'),
+      ),
+    );
+    await _loadExtracts();
   }
 
   Future<void> _openExtractAttachment(AttachmentModel att) async {
@@ -448,9 +349,11 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
       final filename = att.originalName.isNotEmpty
           ? att.originalName
           : (file.filename ?? 'extract-attachment-${att.id}');
-      final mimeType =
-          att.mimeType.isNotEmpty ? att.mimeType : file.contentType;
-      final isPdf = mimeType.toLowerCase().contains('pdf') ||
+      final mimeType = att.mimeType.isNotEmpty
+          ? att.mimeType
+          : file.contentType;
+      final isPdf =
+          mimeType.toLowerCase().contains('pdf') ||
           filename.toLowerCase().endsWith('.pdf');
       if (isPdf) {
         WebFileHelper.openPdfBytes(file.bytes, filename: filename);
@@ -470,14 +373,13 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
       );
     } on ApiException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر تنزيل أو فتح المرفق')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('تعذر تنزيل أو فتح المرفق')));
     } finally {
       if (mounted) {
         setState(() => _downloadingAttachmentIds.remove(att.id));
@@ -557,7 +459,8 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
                       textInputAction: TextInputAction.search,
                       onSubmitted: (_) => _loadExtracts(),
                       decoration: InputDecoration(
-                        hintText: 'بحث برقم المستخلص (M-01-...) أو ملخص الأعمال...',
+                        hintText:
+                            'بحث برقم المستخلص (M-01-...) أو ملخص الأعمال...',
                         prefixIcon: const Icon(Icons.search_rounded),
                         suffixIcon: _searchController.text.isNotEmpty
                             ? IconButton(
@@ -609,6 +512,9 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
         ),
         const Divider(height: 1),
 
+        if (_isLoading && _hasLoaded)
+          const LinearProgressIndicator(minHeight: 3),
+
         // Body
         Expanded(
           child: RefreshIndicator(
@@ -639,7 +545,7 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
   }
 
   Widget _buildBody() {
-    if (_isLoading) {
+    if (_isLoading && !_hasLoaded) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         children: const [
@@ -649,15 +555,12 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
       );
     }
 
-    if (_errorMessage != null) {
+    if (_errorMessage != null && _extracts.isEmpty) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
         children: [
-          ErrorBanner(
-            message: _errorMessage!,
-            onRetry: _loadExtracts,
-          ),
+          ErrorBanner(message: _errorMessage!, onRetry: _loadExtracts),
         ],
       );
     }
@@ -685,23 +588,35 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
       );
     }
 
-    return ListView.separated(
+    final list = ListView.separated(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 90),
       itemCount: _extracts.length,
       separatorBuilder: (_, _) => const SizedBox(height: 12),
       itemBuilder: (context, index) => _buildExtractCard(_extracts[index]),
     );
+    if (_errorMessage == null) return list;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: ErrorBanner(message: _errorMessage!, onRetry: _loadExtracts),
+        ),
+        Expanded(child: list),
+      ],
+    );
   }
 
   Widget _buildExtractCard(ContractorExtractModel ext) {
     final acc = ext.contractorAccount;
-    final contractorName = acc?.contractor?.name ?? 'مقاول #${acc?.contractorId ?? '-'}';
+    final contractorName =
+        acc?.contractor?.name ?? 'مقاول #${acc?.contractorId ?? '-'}';
     final projectLabel = acc?.project != null
         ? '${acc!.project!.costCenterCode} - ${acc.project!.name}'
         : 'مشروع #${acc?.projectId ?? '-'}';
     final categoryName = acc?.expenseCategory?.name;
-    final supervisorName = ext.supervisor?.fullName ?? 'مشرف #${ext.supervisorUserId}';
+    final supervisorName =
+        ext.supervisor?.fullName ?? 'مشرف #${ext.supervisorUserId}';
     final supervisorCode = ext.supervisor?.supervisorCode;
     final statusColor = _statusColor(ext.status);
     final remaining = ext.remainingAmount;
@@ -744,7 +659,7 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
                       ),
                       child: Text(
                         ext.extractNo,
-                        style: const TextStyle(
+                        style: AppTypography.code(
                           fontWeight: FontWeight.w800,
                           fontSize: 13.5,
                           color: AppTheme.primaryColor,
@@ -896,7 +811,7 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
                 ),
                 Text(
                   ext.extractDate,
-                  style: const TextStyle(
+                  style: AppTypography.tabular(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: AppTheme.textSecondary,
@@ -945,9 +860,7 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
               decoration: BoxDecoration(
                 color: statusColor.withValues(alpha: 0.05),
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: statusColor.withValues(alpha: 0.18),
-                ),
+                border: Border.all(color: statusColor.withValues(alpha: 0.18)),
               ),
               child: Row(
                 children: [
@@ -1007,11 +920,11 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
                       spacing: 8,
                       runSpacing: 6,
                       children: ext.attachments.map((att) {
-                        final isDownloading =
-                            _downloadingAttachmentIds.contains(att.id);
+                        final isDownloading = _downloadingAttachmentIds
+                            .contains(att.id);
                         final isPdf =
                             att.mimeType.toLowerCase().contains('pdf') ||
-                                att.originalName.toLowerCase().endsWith('.pdf');
+                            att.originalName.toLowerCase().endsWith('.pdf');
                         return ActionChip(
                           avatar: isDownloading
                               ? const SizedBox(
@@ -1062,21 +975,9 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
               children: [
                 if (_canAttachToExtract(ext))
                   OutlinedButton.icon(
-                    onPressed: _uploadingExtractIds.contains(ext.id)
-                        ? null
-                        : () => _promptAndUploadExtractAttachment(ext),
-                    icon: _uploadingExtractIds.contains(ext.id)
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.attach_file_rounded, size: 18),
-                    label: Text(
-                      _uploadingExtractIds.contains(ext.id)
-                          ? 'جاري الرفع...'
-                          : 'إرفاق مستند / صورة',
-                    ),
+                    onPressed: () => _openAttachmentDialog(ext),
+                    icon: const Icon(Icons.attach_file_rounded, size: 18),
+                    label: const Text('إرفاق مستند / صورة'),
                   ),
                 OutlinedButton.icon(
                   onPressed: _printingExtractIds.contains(ext.id)
@@ -1156,15 +1057,12 @@ class _AmountColumn extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(
-            fontSize: 11,
-            color: AppTheme.textSecondary,
-          ),
+          style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
         ),
         const SizedBox(height: 2),
         Text(
           value,
-          style: TextStyle(
+          style: AppTypography.tabular(
             fontSize: 13.5,
             fontWeight: FontWeight.w800,
             color: color,
@@ -1176,10 +1074,7 @@ class _AmountColumn extends StatelessWidget {
 }
 
 class _RejectExtractDialog extends StatefulWidget {
-  const _RejectExtractDialog({
-    required this.apiService,
-    required this.extract,
-  });
+  const _RejectExtractDialog({required this.apiService, required this.extract});
 
   final ApiService apiService;
   final ContractorExtractModel extract;
@@ -1237,72 +1132,89 @@ class _RejectExtractDialogState extends State<_RejectExtractDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text('رفض المستخلص ${widget.extract.extractNo}'),
-      content: SizedBox(
-        width: 420,
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'سيتم تغيير حالة المستخلص إلى "مرفوض" ومنع صرفه وإشعار المشرف بسبب الرفض.',
-                style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
-              ),
-              if (_errorMessage != null) ...[
-                const SizedBox(height: 12),
-                ErrorBanner(
-                  message: _errorMessage!,
-                  onDismiss: () => setState(() => _errorMessage = null),
+    return KeyboardDialogScope(
+      isSubmitting: _isSubmitting,
+      onSubmit: _submit,
+      onCancel: () => Navigator.of(context).pop(false),
+      child: AlertDialog(
+        title: Text('رفض المستخلص ${widget.extract.extractNo}'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ActiveCompanyBanner(client: widget.apiService.client),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'سيتم تغيير حالة المستخلص إلى "مرفوض" ومنع صرفه وإشعار المشرف بسبب الرفض.',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                    if (_errorMessage != null) ...[
+                      const SizedBox(height: 12),
+                      ErrorBanner(
+                        message: _errorMessage!,
+                        onDismiss: () => setState(() => _errorMessage = null),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _reasonController,
+                      enabled: !_isSubmitting,
+                      autofocus: true,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        labelText: 'سبب الرفض *',
+                        hintText:
+                            'وضح سبب رفض المستخلص ليتمكن المشرف من معالجته...',
+                      ),
+                      validator: (val) {
+                        if (val == null || val.trim().length < 2) {
+                          return 'يرجى إدخال سبب الرفض (حرفان على الأقل)';
+                        }
+                        return null;
+                      },
+                    ),
+                  ],
                 ),
-              ],
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _reasonController,
-                enabled: !_isSubmitting,
-                autofocus: true,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'سبب الرفض *',
-                  hintText: 'وضح سبب رفض المستخلص ليتمكن المشرف من معالجته...',
-                ),
-                validator: (val) {
-                  if (val == null || val.trim().length < 2) {
-                    return 'يرجى إدخال سبب الرفض (حرفان على الأقل)';
-                  }
-                  return null;
-                },
               ),
-            ],
+            ),
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _isSubmitting
+                ? null
+                : () => Navigator.of(context).pop(false),
+            child: const Text('تراجع'),
+          ),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppTheme.negativeColor,
+            ),
+            onPressed: _isSubmitting ? null : _submit,
+            icon: _isSubmitting
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.block_outlined, size: 18),
+            label: Text(_isSubmitting ? 'جاري الرفض...' : 'تأكيد الرفض'),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed:
-              _isSubmitting ? null : () => Navigator.of(context).pop(false),
-          child: const Text('تراجع'),
-        ),
-        FilledButton.icon(
-          style: FilledButton.styleFrom(
-            backgroundColor: AppTheme.negativeColor,
-          ),
-          onPressed: _isSubmitting ? null : _submit,
-          icon: _isSubmitting
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Colors.white,
-                  ),
-                )
-              : const Icon(Icons.block_outlined, size: 18),
-          label: Text(_isSubmitting ? 'جاري الرفض...' : 'تأكيد الرفض'),
-        ),
-      ],
     );
   }
 }
@@ -1334,6 +1246,8 @@ class _CreateExtractDialogState extends State<_CreateExtractDialog> {
   bool _isSaving = false;
   String? _errorMessage;
   ContractorDetailModel? _contractorDetail;
+  PickedAttachmentData? _attachment;
+  int _accountsSeq = 0;
 
   @override
   void dispose() {
@@ -1344,6 +1258,7 @@ class _CreateExtractDialogState extends State<_CreateExtractDialog> {
   }
 
   Future<void> _loadContractorAccounts(int contractorId) async {
+    final seq = ++_accountsSeq;
     setState(() {
       _loadingAccounts = true;
       _contractorAccountId = null;
@@ -1352,21 +1267,18 @@ class _CreateExtractDialogState extends State<_CreateExtractDialog> {
     });
     try {
       final detail = await widget.apiService.getContractorDetail(contractorId);
-      if (!mounted) return;
+      if (!mounted || seq != _accountsSeq) return;
       setState(() {
         _contractorDetail = detail;
         _loadingAccounts = false;
       });
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _errorMessage = e.message;
-        _loadingAccounts = false;
-      });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _accountsSeq) return;
       setState(() {
-        _errorMessage = 'تعذر تحميل حسابات المقاول: $e';
+        _errorMessage = AppErrorMessages.friendly(
+          e,
+          fallback: 'تعذر تحميل حسابات المقاول.',
+        );
         _loadingAccounts = false;
       });
     }
@@ -1386,6 +1298,7 @@ class _CreateExtractDialogState extends State<_CreateExtractDialog> {
   }
 
   Future<void> _submit() async {
+    if (_isSaving) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
     if (_contractorAccountId == null) {
       setState(() => _errorMessage = 'يرجى اختيار حساب المشروع للمقاول.');
@@ -1396,14 +1309,35 @@ class _CreateExtractDialogState extends State<_CreateExtractDialog> {
       _errorMessage = null;
     });
     try {
-      await widget.apiService.createExtract(
+      final created = await widget.apiService.createExtract(
         contractorAccountId: _contractorAccountId!,
         amount: _amountController.text.trim(),
         extractDate: _extractDate,
         workSummary: _workSummaryController.text.trim(),
         notes: _notesController.text.trim(),
       );
+      // The extract exists from here on: a failed upload must not re-submit it.
+      final attachment = _attachment;
+      String? uploadWarning;
+      if (attachment != null) {
+        try {
+          await widget.apiService.uploadAttachment(
+            bytes: attachment.bytes,
+            filename: attachment.filename,
+            mimeType: attachment.mimeType,
+            attachmentType: 'extract_document',
+            extractId: created.id,
+          );
+        } catch (e) {
+          uploadWarning =
+              'تم إصدار المستخلص ${created.extractNo} لكن تعذر رفع المرفق. أرفقه من بطاقة المستخلص.';
+        }
+      }
       if (!mounted) return;
+      if (uploadWarning != null) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(uploadWarning)));
+      }
       Navigator.of(context).pop(true);
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -1418,7 +1352,10 @@ class _CreateExtractDialogState extends State<_CreateExtractDialog> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = 'تعذر إنشاء المستخلص: $e';
+        _errorMessage = AppErrorMessages.friendly(
+          e,
+          fallback: 'تعذر إنشاء المستخلص.',
+        );
         _isSaving = false;
       });
     }
@@ -1426,7 +1363,8 @@ class _CreateExtractDialogState extends State<_CreateExtractDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final accounts = _contractorDetail?.projectAccounts
+    final accounts =
+        _contractorDetail?.projectAccounts
             .where((a) => a.status == 'active')
             .toList() ??
         const <ContractorAccountStatement>[];
@@ -1434,288 +1372,438 @@ class _CreateExtractDialogState extends State<_CreateExtractDialog> {
         ? accounts.where((a) => a.accountId == _contractorAccountId).firstOrNull
         : null;
 
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.assignment_add,
-                    color: AppTheme.primaryColor,
-                  ),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Text(
-                      'إنشاء مستخلص مقاول جديد',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    onPressed:
-                        _isSaving ? null : () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+    return KeyboardDialogScope(
+      isSubmitting: _isSaving,
+      onSubmit: _submit,
+      onCancel: () => Navigator.of(context).pop(false),
+      child: Focus(
+        autofocus: true,
+        skipTraversal: true,
+        child: Dialog(
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 20,
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
+                  child: Row(
                     children: [
-                      if (_errorMessage != null) ...[
-                        ErrorBanner(
-                          message: _errorMessage!,
-                          onDismiss: () => setState(() => _errorMessage = null),
+                      const Icon(
+                        Icons.assignment_add,
+                        color: AppTheme.primaryColor,
+                      ),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Text(
+                          'إنشاء مستخلص مقاول جديد',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
-                        const SizedBox(height: 14),
-                      ],
-                      DropdownButtonFormField<int?>(
-                        initialValue: _contractorId,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'المقاول *',
-                        ),
-                        items: widget.contractors
-                            .where((c) => c.isActive)
-                            .map(
-                              (c) => DropdownMenuItem<int?>(
-                                value: c.id,
-                                child: Text(
-                                  c.name,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
+                      ),
+                      IconButton(
+                        onPressed: _isSaving
+                            ? null
+                            : () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(20),
+                    child: Form(
+                      key: _formKey,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ActiveCompanyBanner(client: widget.apiService.client),
+                          const SizedBox(height: 14),
+                          if (_errorMessage != null) ...[
+                            ErrorBanner(
+                              message: _errorMessage!,
+                              onDismiss: () =>
+                                  setState(() => _errorMessage = null),
+                            ),
+                            const SizedBox(height: 14),
+                          ],
+                          DropdownButtonFormField<int?>(
+                            initialValue: _contractorId,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'المقاول *',
+                            ),
+                            items: widget.contractors
+                                .where((c) => c.isActive)
+                                .map(
+                                  (c) => DropdownMenuItem<int?>(
+                                    value: c.id,
+                                    child: Text(
+                                      c.name,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: _isSaving
+                                ? null
+                                : (val) {
+                                    setState(() => _contractorId = val);
+                                    if (val != null) {
+                                      _loadContractorAccounts(val);
+                                    } else {
+                                      setState(() {
+                                        _contractorDetail = null;
+                                        _contractorAccountId = null;
+                                      });
+                                    }
+                                  },
+                            validator: (val) =>
+                                val == null ? 'يرجى اختيار المقاول' : null,
+                          ),
+                          const SizedBox(height: 12),
+                          if (_loadingAccounts)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 10),
+                              child: Row(
+                                children: [
+                                  SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  ),
+                                  SizedBox(width: 8),
+                                  Text('جاري تحميل عقود المقاول...'),
+                                ],
                               ),
                             )
-                            .toList(),
-                        onChanged: _isSaving
-                            ? null
-                            : (val) {
-                                setState(() => _contractorId = val);
-                                if (val != null) {
-                                  _loadContractorAccounts(val);
-                                } else {
-                                  setState(() {
-                                    _contractorDetail = null;
-                                    _contractorAccountId = null;
-                                  });
-                                }
-                              },
-                        validator: (val) =>
-                            val == null ? 'يرجى اختيار المقاول' : null,
-                      ),
-                      const SizedBox(height: 12),
-                      if (_loadingAccounts)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 10),
-                          child: Row(
-                            children: [
-                              SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              ),
-                              SizedBox(width: 8),
-                              Text('جاري تحميل عقود المقاول...'),
-                            ],
-                          ),
-                        )
-                      else
-                        DropdownButtonFormField<int?>(
-                          initialValue: accounts.any(
+                          else
+                            DropdownButtonFormField<int?>(
+                              initialValue:
+                                  accounts.any(
                                     (a) => a.accountId == _contractorAccountId,
                                   )
-                              ? _contractorAccountId
-                              : null,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'حساب المشروع / العقد *',
-                          ),
-                          items: accounts
-                              .map(
-                                (a) => DropdownMenuItem<int?>(
-                                  value: a.accountId,
-                                  child: Text(
-                                    '${a.costCenterCode} - ${a.projectName} • ${a.expenseCategoryName ?? a.workDescription} ${a.isOpenAgreement ? '(حساب مفتوح)' : '(المتاح: ${AppFormatters.formatMoney(a.availableToPay)})'}',
-                                    overflow: TextOverflow.ellipsis,
+                                  ? _contractorAccountId
+                                  : null,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'حساب المشروع / العقد *',
+                              ),
+                              items: accounts
+                                  .map(
+                                    (a) => DropdownMenuItem<int?>(
+                                      value: a.accountId,
+                                      child: Text(
+                                        '${a.costCenterCode} - ${a.projectName} • ${a.expenseCategoryName ?? a.workDescription} ${a.isOpenAgreement ? '(حساب مفتوح)' : '(المتاح: ${AppFormatters.formatMoney(a.availableToPay)})'}',
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: _isSaving || _contractorId == null
+                                  ? null
+                                  : (val) => setState(
+                                      () => _contractorAccountId = val,
+                                    ),
+                              validator: (val) => val == null
+                                  ? 'يرجى اختيار حساب المشروع'
+                                  : null,
+                            ),
+                          if (selectedAcc != null) ...[
+                            const SizedBox(height: 10),
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: AppTheme.primaryColor.withValues(
+                                  alpha: 0.06,
+                                ),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: AppTheme.primaryColor.withValues(
+                                    alpha: 0.2,
                                   ),
                                 ),
-                              )
-                              .toList(),
-                          onChanged: _isSaving || _contractorId == null
-                              ? null
-                              : (val) =>
-                                  setState(() => _contractorAccountId = val),
-                          validator: (val) =>
-                              val == null ? 'يرجى اختيار حساب المشروع' : null,
-                        ),
-                      if (selectedAcc != null) ...[
-                        const SizedBox(height: 10),
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: AppTheme.primaryColor.withValues(alpha: 0.06),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: AppTheme.primaryColor.withValues(alpha: 0.2),
-                            ),
-                          ),
-                          child: Wrap(
-                          alignment: WrapAlignment.spaceBetween,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 8,
-                          runSpacing: 4,
-                          children: [
-                            Text(
-                              selectedAcc.isOpenAgreement
-                                  ? 'نوع الحساب:'
-                                  : 'المتاح للصرف بالعقد:',
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
                               ),
-                            ),
-                            Text(
-                              selectedAcc.isOpenAgreement
-                                  ? 'حساب مفتوح (بدون اتفاق)'
-                                  : AppFormatters.formatMoney(
-                                      selectedAcc.availableToPay,
-                                      showCurrency: true,
+                              child: Wrap(
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 8,
+                                runSpacing: 4,
+                                children: [
+                                  Text(
+                                    selectedAcc.isOpenAgreement
+                                        ? 'نوع الحساب:'
+                                        : 'المتاح للصرف بالعقد:',
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
                                     ),
-                              style: const TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w800,
-                                color: AppTheme.primaryColor,
+                                  ),
+                                  Text(
+                                    selectedAcc.isOpenAgreement
+                                        ? 'حساب مفتوح (بدون اتفاق)'
+                                        : AppFormatters.formatMoney(
+                                            selectedAcc.availableToPay,
+                                            showCurrency: true,
+                                          ),
+                                    style: AppTypography.tabular(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppTheme.primaryColor,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ],
-                        ),
-                        ),
-                      ],
-                      const SizedBox(height: 12),
-                      Builder(
-                        builder: (context) {
-                          final isNarrow =
-                              MediaQuery.sizeOf(context).width < 460;
-                          final amountField = TextFormField(
-                            controller: _amountController,
-                            textDirection: TextDirection.ltr,
-                            keyboardType:
-                                const TextInputType.numberWithOptions(
-                              decimal: true,
-                            ),
-                            decoration: const InputDecoration(
-                              labelText: 'قيمة المستخلص *',
-                              hintText: '0.00',
-                            ),
-                            validator: (val) {
-                              final v = val?.trim() ?? '';
-                              if (!MoneyMath.isPositive(v)) {
-                                return 'أدخل مبلغاً موجباً صحيحاً';
-                              }
-                              return null;
-                            },
-                          );
-                          final dateField = InkWell(
-                            onTap: _isSaving ? null : _pickDate,
-                            child: InputDecorator(
-                              decoration: const InputDecoration(
-                                labelText: 'تاريخ المستخلص *',
-                                suffixIcon: Icon(
-                                  Icons.calendar_today_outlined,
-                                  size: 18,
+                          const SizedBox(height: 12),
+                          Builder(
+                            builder: (context) {
+                              final isNarrow =
+                                  MediaQuery.sizeOf(context).width < 460;
+                              final amountField = TextFormField(
+                                controller: _amountController,
+                                textDirection: TextDirection.ltr,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                    ),
+                                decoration: const InputDecoration(
+                                  labelText: 'قيمة المستخلص *',
+                                  hintText: '0.00',
                                 ),
-                              ),
-                              child: Text(_extractDate),
+                                validator: (val) {
+                                  final v = val?.trim() ?? '';
+                                  if (!MoneyMath.isPositive(v)) {
+                                    return 'أدخل مبلغاً موجباً صحيحاً';
+                                  }
+                                  return null;
+                                },
+                              );
+                              final dateField = InkWell(
+                                onTap: _isSaving ? null : _pickDate,
+                                child: InputDecorator(
+                                  decoration: const InputDecoration(
+                                    labelText: 'تاريخ المستخلص *',
+                                    suffixIcon: Icon(
+                                      Icons.calendar_today_outlined,
+                                      size: 18,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    _extractDate,
+                                    style: AppTypography.tabular(fontSize: 14),
+                                  ),
+                                ),
+                              );
+                              if (isNarrow) {
+                                return Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    amountField,
+                                    const SizedBox(height: 12),
+                                    dateField,
+                                  ],
+                                );
+                              }
+                              return Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(child: amountField),
+                                  const SizedBox(width: 12),
+                                  Expanded(child: dateField),
+                                ],
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _workSummaryController,
+                            maxLines: 3,
+                            decoration: const InputDecoration(
+                              labelText: 'ملخص الأعمال المنجزة *',
+                              hintText: 'وصف الأعمال التي يشملها المستخلص...',
                             ),
-                          );
-                          if (isNarrow) {
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                amountField,
-                                const SizedBox(height: 12),
-                                dateField,
-                              ],
-                            );
-                          }
-                          return Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(child: amountField),
-                              const SizedBox(width: 12),
-                              Expanded(child: dateField),
-                            ],
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _workSummaryController,
-                        maxLines: 3,
-                        decoration: const InputDecoration(
-                          labelText: 'ملخص الأعمال المنجزة *',
-                          hintText: 'وصف الأعمال التي يشملها المستخلص...',
-                        ),
-                        validator: (val) =>
-                            (val == null || val.trim().isEmpty)
+                            validator: (val) =>
+                                (val == null || val.trim().isEmpty)
                                 ? 'يرجى إدخال ملخص الأعمال'
                                 : null,
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _notesController,
+                            maxLines: 2,
+                            decoration: const InputDecoration(
+                              labelText: 'ملاحظات (اختياري)',
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          WebAttachmentDropZone(
+                            label: 'مرفق المستخلص (اختياري)',
+                            selectedFile: _attachment,
+                            enabled: !_isSaving,
+                            onChanged: (file) =>
+                                setState(() => _attachment = file),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _notesController,
-                        maxLines: 2,
-                        decoration: const InputDecoration(
-                          labelText: 'ملاحظات (اختياري)',
+                    ),
+                  ),
+                ),
+                const Divider(height: 1),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: _isSaving
+                            ? null
+                            : () => Navigator.of(context).pop(false),
+                        child: const Text('إلغاء'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        onPressed: _isSaving ? null : _submit,
+                        icon: _isSaving
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.check_rounded, size: 18),
+                        label: Text(
+                          _isSaving ? 'جاري الحفظ...' : 'إصدار المستخلص',
                         ),
                       ),
                     ],
                   ),
                 ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ExtractAttachmentDialog extends StatefulWidget {
+  const _ExtractAttachmentDialog({
+    required this.apiService,
+    required this.extract,
+  });
+
+  final ApiService apiService;
+  final ContractorExtractModel extract;
+
+  @override
+  State<_ExtractAttachmentDialog> createState() =>
+      _ExtractAttachmentDialogState();
+}
+
+class _ExtractAttachmentDialogState extends State<_ExtractAttachmentDialog> {
+  PickedAttachmentData? _file;
+  bool _isUploading = false;
+  String? _errorMessage;
+
+  Future<void> _upload() async {
+    final file = _file;
+    if (file == null || _isUploading) return;
+    setState(() {
+      _isUploading = true;
+      _errorMessage = null;
+    });
+    try {
+      await widget.apiService.uploadAttachment(
+        bytes: file.bytes,
+        filename: file.filename,
+        mimeType: file.mimeType,
+        attachmentType: 'extract_document',
+        extractId: widget.extract.id,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(file.filename);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = AppErrorMessages.friendly(
+          e,
+          fallback: 'تعذر رفع المرفق. يرجى المحاولة مرة أخرى.',
+        );
+        _isUploading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return KeyboardDialogScope(
+      isSubmitting: _isUploading,
+      onSubmit: _upload,
+      onCancel: () => Navigator.of(context).pop(),
+      child: Focus(
+        autofocus: true,
+        skipTraversal: true,
+        child: AlertDialog(
+          title: Text('إرفاق مستند للمستخلص ${widget.extract.extractNo}'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_errorMessage != null) ...[
+                      ErrorBanner(
+                        message: _errorMessage!,
+                        onDismiss: () => setState(() => _errorMessage = null),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    WebAttachmentDropZone(
+                      selectedFile: _file,
+                      enabled: !_isUploading,
+                      onChanged: (file) => setState(() => _file = file),
+                    ),
+                  ],
+                ),
               ),
             ),
-            const Divider(height: 1),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed:
-                        _isSaving ? null : () => Navigator.of(context).pop(false),
-                    child: const Text('إلغاء'),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton.icon(
-                    onPressed: _isSaving ? null : _submit,
-                    icon: _isSaving
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(Icons.check_rounded, size: 18),
-                    label: Text(_isSaving ? 'جاري الحفظ...' : 'إصدار المستخلص'),
-                  ),
-                ],
-              ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: _isUploading
+                  ? null
+                  : () => Navigator.of(context).pop(),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton.icon(
+              onPressed: _isUploading || _file == null ? null : _upload,
+              icon: _isUploading
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.upload_rounded, size: 18),
+              label: Text(_isUploading ? 'جاري الرفع...' : 'رفع المرفق'),
             ),
           ],
         ),

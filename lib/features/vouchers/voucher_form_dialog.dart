@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/core.dart';
@@ -53,8 +51,8 @@ class _DraftLineState {
     this.expenseCategoryId,
     this.costEntryId,
     this.revenueEntryId,
-  })  : amountController = TextEditingController(text: amount),
-        descriptionController = TextEditingController(text: description);
+  }) : amountController = TextEditingController(text: amount),
+       descriptionController = TextEditingController(text: description);
 
   final TextEditingController amountController;
   final TextEditingController descriptionController;
@@ -71,18 +69,6 @@ class _DraftLineState {
     amountController.dispose();
     descriptionController.dispose();
   }
-}
-
-class _PickedAttachment {
-  const _PickedAttachment({
-    required this.bytes,
-    required this.filename,
-    required this.mimeType,
-  });
-
-  final Uint8List bytes;
-  final String filename;
-  final String mimeType;
 }
 
 class _VoucherFormDialogState extends State<VoucherFormDialog> {
@@ -154,7 +140,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
   bool _loadingExpenseCategories = false;
 
   // Pending transfer proof attachment to upload after saving draft
-  _PickedAttachment? _pendingProof;
+  PickedAttachmentData? _pendingProof;
 
   bool get _isEditing => widget.existingDraft != null;
 
@@ -201,7 +187,9 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
   @override
   void initState() {
     super.initState();
-    _expenseCategories = List<ExpenseCategoryModel>.from(widget.expenseCategories);
+    _expenseCategories = List<ExpenseCategoryModel>.from(
+      widget.expenseCategories,
+    );
     final draft = widget.existingDraft;
     if (draft != null) {
       _direction = draft.direction;
@@ -214,24 +202,29 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       _bankAccountId = draft.bankAccountId;
       _bankReferenceController.text = draft.bankReference ?? '';
       _bankExecutionDate = draft.bankExecutionDate;
-      _chequeNoController.text = draft.draftChequeNo ?? draft.cheque?.chequeNo ?? '';
-      _chequeIssuedOn = draft.draftChequeIssuedOn ??
+      _chequeNoController.text =
+          draft.draftChequeNo ?? draft.cheque?.chequeNo ?? '';
+      _chequeIssuedOn =
+          draft.draftChequeIssuedOn ??
           draft.cheque?.issuedOn ??
           draft.voucherDate;
-      _chequeDueOn = draft.draftChequeDueOn ??
-          draft.cheque?.dueOn ??
-          draft.voucherDate;
+      _chequeDueOn =
+          draft.draftChequeDueOn ?? draft.cheque?.dueOn ?? draft.voucherDate;
       final existingOverride = draft.extractOverrideReason?.trim() ?? '';
       _extractOverrideReasonController.text = existingOverride;
-      _extractOverrideEnabled = widget.isAdmin &&
+      _extractOverrideEnabled =
+          widget.isAdmin &&
           draft.purpose == 'contractor_payment' &&
           (existingOverride.isNotEmpty ||
               draft.lines.any((l) => l.extractId == null));
 
       if (draft.lines.isNotEmpty) {
         for (final l in draft.lines) {
-          final resolvedCostEntryId = widget.isSupervisor ? null : l.costEntryId;
-          final resolvedCategoryId = l.expenseCategoryId ??
+          final resolvedCostEntryId = widget.isSupervisor
+              ? null
+              : l.costEntryId;
+          final resolvedCategoryId =
+              l.expenseCategoryId ??
               (_purpose == 'direct_expense' && resolvedCostEntryId == null
                   ? _defaultDirectExpenseCategoryId
                   : null);
@@ -285,16 +278,20 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       _hydrateExistingLines();
     } else {
       _direction = widget.initialDirection ?? 'disbursement';
-      _purpose = widget.initialPurpose ??
+      _purpose =
+          widget.initialPurpose ??
           (_direction == 'receipt'
               ? 'custody_funding'
-              : (widget.isSupervisor ? 'direct_expense' : 'contractor_payment'));
+              : (widget.isSupervisor
+                    ? 'direct_expense'
+                    : 'contractor_payment'));
       _paymentMethod = 'cash';
       _voucherDate = AppFormatters.todayIso();
       _bankExecutionDate = AppFormatters.todayIso();
       _lines.add(
         _DraftLineState(
-          projectId: (_purpose == 'direct_expense' && widget.projects.length == 1)
+          projectId:
+              (_purpose == 'direct_expense' && widget.projects.length == 1)
               ? widget.projects.first.id
               : null,
           expenseCategoryId: _purpose == 'direct_expense'
@@ -358,7 +355,9 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
     _DraftLineState line,
   ) async {
     try {
-      final st = await widget.apiService.getContractorAccountStatement(accountId);
+      final st = await widget.apiService.getContractorAccountStatement(
+        accountId,
+      );
       if (!mounted) return;
       setState(() {
         _accountStatementCache[accountId] = st;
@@ -405,7 +404,9 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       if (!mounted) return;
       setState(() {
         _projectCostsCache[projectId] = list
-            .where((c) => c.costType == 'direct_expense' && c.status == 'active')
+            .where(
+              (c) => c.costType == 'direct_expense' && c.status == 'active',
+            )
             .toList();
         _loadingProjectCosts[projectId] = false;
       });
@@ -425,8 +426,9 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       final list = await widget.apiService.listProjectRevenues(projectId);
       if (!mounted) return;
       setState(() {
-        _projectRevenuesCache[projectId] =
-            list.where((r) => r.status == 'active').toList();
+        _projectRevenuesCache[projectId] = list
+            .where((r) => r.status == 'active')
+            .toList();
         _loadingProjectRevenues[projectId] = false;
       });
     } catch (_) {
@@ -506,8 +508,9 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
   }
 
   void _resetLinePurposeFields() {
-    final defaultCategoryId =
-        _purpose == 'direct_expense' ? _defaultDirectExpenseCategoryId : null;
+    final defaultCategoryId = _purpose == 'direct_expense'
+        ? _defaultDirectExpenseCategoryId
+        : null;
     for (final line in _lines) {
       line.contractorId = null;
       line.contractorAccountId = null;
@@ -527,7 +530,9 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
 
   void _syncAmountFromLines() {
     if (!_autoSumLines) return;
-    final sum = MoneyMath.sumStrings(_lines.map((l) => l.amountController.text));
+    final sum = MoneyMath.sumStrings(
+      _lines.map((l) => l.amountController.text),
+    );
     _amountController.text = sum;
   }
 
@@ -557,28 +562,6 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       removed.dispose();
       _syncAmountFromLines();
     });
-  }
-
-  Future<void> _pickTransferProof({bool fromCamera = false}) async {
-    try {
-      final picked = fromCamera
-          ? await AttachmentPickerHelper.pickFromCamera()
-          : await AttachmentPickerHelper.pickFromFiles();
-      if (picked == null) return;
-      setState(() {
-        _pendingProof = _PickedAttachment(
-          bytes: picked.bytes,
-          filename: picked.filename,
-          mimeType: picked.mimeType,
-        );
-      });
-    } catch (_) {
-      setState(() {
-        _errorMessage = fromCamera
-            ? 'تعذر التقاط الصورة بالكاميرا.'
-            : 'حدث خطأ أثناء اختيار ملف إثبات التحويل.';
-      });
-    }
   }
 
   void _focusAndScrollTo(GlobalKey key, [FocusNode? focusNode]) {
@@ -612,7 +595,8 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
     });
 
     if (!(_formKey.currentState?.validate() ?? false)) {
-      final missingOverrideReason = _isExtractOverrideActive &&
+      final missingOverrideReason =
+          _isExtractOverrideActive &&
           _extractOverrideReasonController.text.trim().length < 3;
       setState(() {
         _errorMessage = missingOverrideReason
@@ -621,7 +605,8 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       });
       if (_partyNameController.text.trim().isEmpty) {
         _focusAndScrollTo(_partyNameKey, _partyNameFocus);
-      } else if (!_autoSumLines && !MoneyMath.isPositive(_amountController.text.trim())) {
+      } else if (!_autoSumLines &&
+          !MoneyMath.isPositive(_amountController.text.trim())) {
         _focusAndScrollTo(_amountKey, _amountFocus);
       } else if (missingOverrideReason) {
         _focusAndScrollTo(_overrideReasonKey, _overrideReasonFocus);
@@ -649,8 +634,9 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       return;
     }
 
-    final linesSum =
-        MoneyMath.sumStrings(_lines.map((l) => l.amountController.text));
+    final linesSum = MoneyMath.sumStrings(
+      _lines.map((l) => l.amountController.text),
+    );
     if (!MoneyMath.areEqual(headerAmount, linesSum)) {
       setState(() {
         _errorMessage =
@@ -660,7 +646,8 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
     }
 
     // Validate bank / cheque requirements
-    final requiresBankAccount = _paymentMethod == 'cheque' ||
+    final requiresBankAccount =
+        _paymentMethod == 'cheque' ||
         (_paymentMethod == 'bank_transfer' && _purpose != 'custody_funding');
     if (requiresBankAccount && _bankAccountId == null) {
       setState(() {
@@ -709,7 +696,8 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       }
       if (_purpose == 'direct_expense' && l.projectId == null) {
         setState(() {
-          _errorMessage = 'البند #${i + 1}: يرجى اختيار المشروع للمصروف المباشر.';
+          _errorMessage =
+              'البند #${i + 1}: يرجى اختيار المشروع للمصروف المباشر.';
         });
         _scrollToTop();
         return;
@@ -733,14 +721,16 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       lineInputs.add(
         VoucherLineInput(
           amount: amt,
-          projectId: (_purpose == 'custody_funding' ||
-                  _purpose == 'custody_return')
+          projectId:
+              (_purpose == 'custody_funding' || _purpose == 'custody_return')
               ? null
               : l.projectId,
-          contractorAccountId:
-              _purpose == 'contractor_payment' ? l.contractorAccountId : null,
+          contractorAccountId: _purpose == 'contractor_payment'
+              ? l.contractorAccountId
+              : null,
           extractId: _purpose == 'contractor_payment' ? l.extractId : null,
-          expenseCategoryId: (_purpose == 'direct_expense' ||
+          expenseCategoryId:
+              (_purpose == 'direct_expense' ||
                   _purpose == 'contractor_payment' ||
                   _purpose == 'other')
               ? l.expenseCategoryId
@@ -748,8 +738,9 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
           costEntryId: (_purpose == 'direct_expense' && !widget.isSupervisor)
               ? l.costEntryId
               : null,
-          revenueEntryId:
-              _purpose == 'client_receipt' ? l.revenueEntryId : null,
+          revenueEntryId: _purpose == 'client_receipt'
+              ? l.revenueEntryId
+              : null,
           description: l.descriptionController.text.trim().isEmpty
               ? null
               : l.descriptionController.text.trim(),
@@ -757,7 +748,8 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       );
     }
 
-    final overrideReason = _isExtractOverrideActive &&
+    final overrideReason =
+        _isExtractOverrideActive &&
             _extractOverrideReasonController.text.trim().isNotEmpty
         ? _extractOverrideReasonController.text.trim()
         : null;
@@ -774,13 +766,14 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
           : _descriptionController.text.trim(),
       bankAccountId:
           (_paymentMethod == 'bank_transfer' || _paymentMethod == 'cheque')
-              ? _bankAccountId
-              : null,
+          ? _bankAccountId
+          : null,
       bankReference: _paymentMethod == 'bank_transfer'
           ? _bankReferenceController.text.trim()
           : null,
-      bankExecutionDate:
-          _paymentMethod == 'bank_transfer' ? _bankExecutionDate : null,
+      bankExecutionDate: _paymentMethod == 'bank_transfer'
+          ? _bankExecutionDate
+          : null,
       cheque: _paymentMethod == 'cheque'
           ? ChequeInput(
               bankAccountId: _bankAccountId,
@@ -811,7 +804,11 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       } else {
         saved = await widget.apiService.createDraftVoucher(
           input,
-          idempotencyKey: OfflineQueueService.keyFor('voucher', draftId, companyId: widget.apiService.client.companyId),
+          idempotencyKey: OfflineQueueService.keyFor(
+            'voucher',
+            draftId,
+            companyId: widget.apiService.client.companyId,
+          ),
           extractOverrideReason: overrideReason,
         );
       }
@@ -829,9 +826,13 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
           saved = await widget.apiService.getVoucher(saved.id);
         } catch (_) {
           if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('حُفظ السند. تحقق من إرفاق إثبات التحويل قبل التأكيد.'),
-          ));
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'حُفظ السند. تحقق من إرفاق إثبات التحويل قبل التأكيد.',
+              ),
+            ),
+          );
         }
       }
 
@@ -849,7 +850,9 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              persisted ? 'لا يوجد اتصال بالإنترنت — تم حفظ مسودة السند محلياً للمزامنة لاحقاً.' : 'تعذر الحفظ الدائم. المسودة في الذاكرة فقط، زامنها قبل إغلاق التطبيق.',
+              persisted
+                  ? 'لا يوجد اتصال بالإنترنت — تم حفظ مسودة السند محلياً للمزامنة لاحقاً.'
+                  : 'تعذر الحفظ الدائم. المسودة في الذاكرة فقط، زامنها قبل إغلاق التطبيق.',
             ),
           ),
         );
@@ -875,466 +878,491 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
   }
 
   double? _responsiveFieldWidth(BuildContext context, double desktopWidth) {
-    return MediaQuery.sizeOf(context).width < 640 ? double.infinity : desktopWidth;
+    return MediaQuery.sizeOf(context).width < 640
+        ? double.infinity
+        : desktopWidth;
   }
 
   @override
   Widget build(BuildContext context) {
-    final linesSum =
-        MoneyMath.sumStrings(_lines.map((l) => l.amountController.text));
+    final linesSum = MoneyMath.sumStrings(
+      _lines.map((l) => l.amountController.text),
+    );
     final headerMatchesSum = MoneyMath.areEqual(
       _amountController.text.trim().isEmpty ? '0.00' : _amountController.text,
       linesSum,
     );
     final allowedPurposes = _purposesForDirection(_direction);
 
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 880, maxHeight: 780),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Dialog Header
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
-              child: Row(
-                children: [
-                  Icon(
-                    _isEditing
-                        ? Icons.edit_document
-                        : Icons.post_add_rounded,
-                    color: AppTheme.primaryColor,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      _isEditing
-                          ? 'تعديل مسودة السند #${widget.existingDraft!.id}'
-                          : 'إنشاء مسودة سند جديدة',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 17.5,
-                        fontWeight: FontWeight.w800,
-                        color: AppTheme.textPrimary,
+    return KeyboardDialogScope(
+      onSubmit: _saveDraft,
+      onCancel: () => Navigator.of(context).pop(),
+      isSubmitting: _isSaving,
+      child: Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 880, maxHeight: 780),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ActiveCompanyBanner(
+                client: widget.apiService.client,
+                compact: true,
+              ),
+              const SizedBox(height: 10),
+              // Dialog Header
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
+                child: Row(
+                  children: [
+                    Icon(
+                      _isEditing ? Icons.edit_document : Icons.post_add_rounded,
+                      color: AppTheme.primaryColor,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        _isEditing
+                            ? 'تعديل مسودة السند #${widget.existingDraft!.id}'
+                            : 'إنشاء مسودة سند جديدة',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 17.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.textPrimary,
+                        ),
                       ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: 'إغلاق',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
+                    IconButton(
+                      tooltip: 'إغلاق',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _isSaving
+                          ? null
+                          : () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const Divider(),
+              const Divider(),
 
-            // Form Body
-            Flexible(
-              child: SingleChildScrollView(
-                controller: _scrollController,
-                padding: const EdgeInsets.all(20),
-                child: Form(
-                  key: _formKey,
-                  autovalidateMode: _submittedOnce
-                      ? AutovalidateMode.onUserInteraction
-                      : AutovalidateMode.disabled,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (_errorMessage != null) ...[
-                        ErrorBanner(
-                          message: _errorMessage!,
-                          onDismiss: () => setState(() => _errorMessage = null),
-                        ),
-                        const SizedBox(height: 16),
-                      ],
-                      if (widget.initialExtract != null) ...[
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 10,
+              // Form Body
+              Flexible(
+                child: SingleChildScrollView(
+                  controller: _scrollController,
+                  padding: const EdgeInsets.all(20),
+                  child: Form(
+                    key: _formKey,
+                    autovalidateMode: _submittedOnce
+                        ? AutovalidateMode.onUserInteraction
+                        : AutovalidateMode.disabled,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (_errorMessage != null) ...[
+                          ErrorBanner(
+                            message: _errorMessage!,
+                            onDismiss: () =>
+                                setState(() => _errorMessage = null),
                           ),
-                          decoration: BoxDecoration(
-                            color: AppTheme.primaryColor.withValues(alpha: 0.08),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color:
-                                  AppTheme.primaryColor.withValues(alpha: 0.25),
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.receipt_long_rounded,
-                                size: 18,
-                                color: AppTheme.primaryColor,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'صرف مرتبط بالمستخلص ${widget.initialExtract!.extractNo} • المتبقي: ${AppFormatters.formatMoney(widget.initialExtract!.remainingAmount, showCurrency: true)}',
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppTheme.primaryColor,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                      ],
-
-                      // Row 1: Direction, Purpose, Payment Method, Date
-                      ResponsiveFormGrid(
-                        minColumnWidth: 190,
-                        fields: [
-                          DropdownButtonFormField<String>(
-                            initialValue: _direction,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'نوع السند *',
-                            ),
-                            items: widget.isSupervisor
-                                ? const [
-                                    DropdownMenuItem(
-                                      value: 'disbursement',
-                                      child: Text('سند صرف'),
-                                    ),
-                                  ]
-                                : const [
-                                    DropdownMenuItem(
-                                      value: 'disbursement',
-                                      child: Text('سند صرف'),
-                                    ),
-                                    DropdownMenuItem(
-                                      value: 'receipt',
-                                      child: Text('سند قبض'),
-                                    ),
-                                  ],
-                            onChanged: _isSaving || widget.isSupervisor
-                                ? null
-                                : _onDirectionChanged,
-                          ),
-                          DropdownButtonFormField<String>(
-                            initialValue: allowedPurposes.contains(_purpose)
-                                ? _purpose
-                                : allowedPurposes.first,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'الغرض *',
-                            ),
-                            items: allowedPurposes
-                                .map(
-                                  (p) => DropdownMenuItem(
-                                    value: p,
-                                    child: Text(
-                                      AppFormatters.voucherPurposeLabel(p),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                            onChanged: _isSaving ? null : _onPurposeChanged,
-                          ),
-                          DropdownButtonFormField<String>(
-                            initialValue: _paymentMethod,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'طريقة الدفع *',
-                            ),
-                            items: widget.isSupervisor
-                                ? const [
-                                    DropdownMenuItem(
-                                      value: 'cash',
-                                      child: Text('نقدي (عهدة)'),
-                                    ),
-                                  ]
-                                : const [
-                                    DropdownMenuItem(
-                                      value: 'cash',
-                                      child: Text('نقدي (عهدة)'),
-                                    ),
-                                    DropdownMenuItem(
-                                      value: 'bank_transfer',
-                                      child: Text('تحويل بنكي'),
-                                    ),
-                                    DropdownMenuItem(
-                                      value: 'cheque',
-                                      child: Text('شيك'),
-                                    ),
-                                  ],
-                            onChanged: _isSaving || widget.isSupervisor
-                                ? null
-                                : (v) {
-                                    if (v != null) {
-                                      setState(() => _paymentMethod = v);
-                                    }
-                                  },
-                          ),
-                          DateField(
-                            label: 'تاريخ السند *',
-                            value: _voucherDate,
-                            enabled: !_isSaving,
-                            onChanged: (v) {
-                              if (v != null) {
-                                setState(() => _voucherDate = v);
-                              }
-                            },
-                            validator: (v) =>
-                                (v == null || v.isEmpty) ? 'مطلوب' : null,
-                          ),
+                          const SizedBox(height: 16),
                         ],
-                      ),
-                      const SizedBox(height: 14),
-
-                      // Row 2: Party Name, Amount, Description
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 12,
-                        crossAxisAlignment: WrapCrossAlignment.start,
-                        children: [
-                          SizedBox(
-                            key: _partyNameKey,
-                            width: _responsiveFieldWidth(context, 280),
-                            child: TextFormField(
-                              controller: _partyNameController,
-                              focusNode: _partyNameFocus,
-                              enabled: !_isSaving,
-                              decoration: const InputDecoration(
-                                labelText: 'اسم الطرف (المستفيد / الدافع) *',
-                                hintText: 'اسم المقاول أو العميل أو المورد',
-                              ),
-                              validator: (v) => (v == null || v.trim().isEmpty)
-                                  ? 'يرجى إدخال اسم الطرف'
-                                  : null,
+                        if (widget.initialExtract != null) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
                             ),
-                          ),
-                          SizedBox(
-                            key: _amountKey,
-                            width: _responsiveFieldWidth(context, 220),
-                            child: TextFormField(
-                              controller: _amountController,
-                              focusNode: _amountFocus,
-                              enabled: !_isSaving && !_autoSumLines,
-                              textDirection: TextDirection.ltr,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                decimal: true,
+                            decoration: BoxDecoration(
+                              color: AppTheme.primaryColor.withValues(
+                                alpha: 0.08,
                               ),
-                              decoration: InputDecoration(
-                                labelText: 'المبلغ الإجمالي *',
-                                suffixText: AppConfig.defaultCurrency,
-                                helperText: _autoSumLines
-                                    ? 'محسوب تلقائيًا من مجموع البنود'
-                                    : null,
-                              ),
-                              onChanged: (_) => setState(() {}),
-                              validator: (v) {
-                                if (!MoneyMath.isPositive(v ?? '')) {
-                                  return 'مبلغ موجب غير صالح';
-                                }
-                                return null;
-                              },
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.only(top: 4),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Checkbox(
-                                  value: _autoSumLines,
-                                  onChanged: _isSaving
-                                      ? null
-                                      : (val) {
-                                          setState(() {
-                                            _autoSumLines = val ?? true;
-                                            if (_autoSumLines) {
-                                              _syncAmountFromLines();
-                                            }
-                                          });
-                                        },
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: AppTheme.primaryColor.withValues(
+                                  alpha: 0.25,
                                 ),
-                                const Text(
-                                  'جمع تلقائي من البنود',
-                                  style: TextStyle(fontSize: 13),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.receipt_long_rounded,
+                                  size: 18,
+                                  color: AppTheme.primaryColor,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'صرف مرتبط بالمستخلص ${widget.initialExtract!.extractNo} • المتبقي: ${AppFormatters.formatMoney(widget.initialExtract!.remainingAmount, showCurrency: true)}',
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTheme.primaryColor,
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),
                           ),
+                          const SizedBox(height: 14),
                         ],
-                      ),
-                      const SizedBox(height: 12),
 
-                      TextFormField(
-                        controller: _descriptionController,
-                        enabled: !_isSaving,
-                        maxLines: 2,
-                        decoration: const InputDecoration(
-                          labelText: 'البيان / الوصف العام (اختياري)',
-                          hintText: 'تفاصيل إضافية حول السند...',
+                        // Row 1: Direction, Purpose, Payment Method, Date
+                        ResponsiveFormGrid(
+                          minColumnWidth: 190,
+                          fields: [
+                            DropdownButtonFormField<String>(
+                              initialValue: _direction,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'نوع السند *',
+                              ),
+                              items: widget.isSupervisor
+                                  ? const [
+                                      DropdownMenuItem(
+                                        value: 'disbursement',
+                                        child: Text('سند صرف'),
+                                      ),
+                                    ]
+                                  : const [
+                                      DropdownMenuItem(
+                                        value: 'disbursement',
+                                        child: Text('سند صرف'),
+                                      ),
+                                      DropdownMenuItem(
+                                        value: 'receipt',
+                                        child: Text('سند قبض'),
+                                      ),
+                                    ],
+                              onChanged: _isSaving || widget.isSupervisor
+                                  ? null
+                                  : _onDirectionChanged,
+                            ),
+                            DropdownButtonFormField<String>(
+                              initialValue: allowedPurposes.contains(_purpose)
+                                  ? _purpose
+                                  : allowedPurposes.first,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'الغرض *',
+                              ),
+                              items: allowedPurposes
+                                  .map(
+                                    (p) => DropdownMenuItem(
+                                      value: p,
+                                      child: Text(
+                                        AppFormatters.voucherPurposeLabel(p),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: _isSaving ? null : _onPurposeChanged,
+                            ),
+                            DropdownButtonFormField<String>(
+                              initialValue: _paymentMethod,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'طريقة الدفع *',
+                              ),
+                              items: widget.isSupervisor
+                                  ? const [
+                                      DropdownMenuItem(
+                                        value: 'cash',
+                                        child: Text('نقدي (عهدة)'),
+                                      ),
+                                    ]
+                                  : const [
+                                      DropdownMenuItem(
+                                        value: 'cash',
+                                        child: Text('نقدي (عهدة)'),
+                                      ),
+                                      DropdownMenuItem(
+                                        value: 'bank_transfer',
+                                        child: Text('تحويل بنكي'),
+                                      ),
+                                      DropdownMenuItem(
+                                        value: 'cheque',
+                                        child: Text('شيك'),
+                                      ),
+                                    ],
+                              onChanged: _isSaving || widget.isSupervisor
+                                  ? null
+                                  : (v) {
+                                      if (v != null) {
+                                        setState(() => _paymentMethod = v);
+                                      }
+                                    },
+                            ),
+                            DateField(
+                              label: 'تاريخ السند *',
+                              value: _voucherDate,
+                              enabled: !_isSaving,
+                              onChanged: (v) {
+                                if (v != null) {
+                                  setState(() => _voucherDate = v);
+                                }
+                              },
+                              validator: (v) =>
+                                  (v == null || v.isEmpty) ? 'مطلوب' : null,
+                            ),
+                          ],
                         ),
-                      ),
+                        const SizedBox(height: 14),
 
-                      // Bank Transfer section
-                      if (_paymentMethod == 'bank_transfer') ...[
-                        const SizedBox(height: 16),
-                        _buildBankTransferSection(),
-                      ],
-
-                      // Cheque section
-                      if (_paymentMethod == 'cheque') ...[
-                        const SizedBox(height: 16),
-                        _buildChequeSection(),
-                      ],
-
-                      // Admin-only extract override section for contractor payments
-                      if (widget.isAdmin &&
-                          _purpose == 'contractor_payment') ...[
-                        const SizedBox(height: 16),
-                        _buildAdminExtractOverrideSection(),
-                      ],
-
-                      // Dynamic Lines section
-                      const SizedBox(height: 18),
-                      Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 10,
-                        runSpacing: 8,
-                        children: [
-                          const Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'بنود السند وتوزيع المشاريع',
-                                style: TextStyle(
-                                  fontSize: 15.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppTheme.textPrimary,
+                        // Row 2: Party Name, Amount, Description
+                        Wrap(
+                          spacing: 12,
+                          runSpacing: 12,
+                          crossAxisAlignment: WrapCrossAlignment.start,
+                          children: [
+                            SizedBox(
+                              key: _partyNameKey,
+                              width: _responsiveFieldWidth(context, 280),
+                              child: TextFormField(
+                                controller: _partyNameController,
+                                focusNode: _partyNameFocus,
+                                enabled: !_isSaving,
+                                decoration: const InputDecoration(
+                                  labelText: 'اسم الطرف (المستفيد / الدافع) *',
+                                  hintText: 'اسم المقاول أو العميل أو المورد',
                                 ),
+                                validator: (v) =>
+                                    (v == null || v.trim().isEmpty)
+                                    ? 'يرجى إدخال اسم الطرف'
+                                    : null,
                               ),
-                              Text(
-                                'يمكنك إضافة أكثر من بند على عدة مشاريع ضمن نفس السند',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: AppTheme.textSecondary,
+                            ),
+                            SizedBox(
+                              key: _amountKey,
+                              width: _responsiveFieldWidth(context, 220),
+                              child: TextFormField(
+                                controller: _amountController,
+                                focusNode: _amountFocus,
+                                enabled: !_isSaving && !_autoSumLines,
+                                textDirection: TextDirection.ltr,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                    ),
+                                decoration: InputDecoration(
+                                  labelText: 'المبلغ الإجمالي *',
+                                  suffixText: AppConfig.defaultCurrency,
+                                  helperText: _autoSumLines
+                                      ? 'محسوب تلقائيًا من مجموع البنود'
+                                      : null,
                                 ),
+                                onChanged: (_) => setState(() {}),
+                                validator: (v) {
+                                  if (!MoneyMath.isPositive(v ?? '')) {
+                                    return 'مبلغ موجب غير صالح';
+                                  }
+                                  return null;
+                                },
                               ),
-                            ],
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Checkbox(
+                                    value: _autoSumLines,
+                                    onChanged: _isSaving
+                                        ? null
+                                        : (val) {
+                                            setState(() {
+                                              _autoSumLines = val ?? true;
+                                              if (_autoSumLines) {
+                                                _syncAmountFromLines();
+                                              }
+                                            });
+                                          },
+                                  ),
+                                  const Text(
+                                    'جمع تلقائي من البنود',
+                                    style: TextStyle(fontSize: 13),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+
+                        TextFormField(
+                          controller: _descriptionController,
+                          enabled: !_isSaving,
+                          maxLines: 2,
+                          decoration: const InputDecoration(
+                            labelText: 'البيان / الوصف العام (اختياري)',
+                            hintText: 'تفاصيل إضافية حول السند...',
                           ),
-                          OutlinedButton.icon(
-                            onPressed: _isSaving ? null : _addLine,
-                            icon: const Icon(Icons.add, size: 18),
-                            label: const Text('إضافة بند'),
-                          ),
+                        ),
+
+                        // Bank Transfer section
+                        if (_paymentMethod == 'bank_transfer') ...[
+                          const SizedBox(height: 16),
+                          _buildBankTransferSection(),
                         ],
-                      ),
-                      const SizedBox(height: 10),
 
-                      ...List.generate(_lines.length, _buildLineCard),
+                        // Cheque section
+                        if (_paymentMethod == 'cheque') ...[
+                          const SizedBox(height: 16),
+                          _buildChequeSection(),
+                        ],
 
-                      // Lines Sum Footer
-                      const SizedBox(height: 10),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
-                        ),
-                        decoration: BoxDecoration(
-                          color: headerMatchesSum
-                              ? AppTheme.positiveColor.withValues(alpha: 0.06)
-                              : AppTheme.warningColor.withValues(alpha: 0.08),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: headerMatchesSum
-                                ? AppTheme.positiveColor.withValues(alpha: 0.3)
-                                : AppTheme.warningColor.withValues(alpha: 0.4),
-                          ),
-                        ),
-                        child: Wrap(
+                        // Admin-only extract override section for contractor payments
+                        if (widget.isAdmin &&
+                            _purpose == 'contractor_payment') ...[
+                          const SizedBox(height: 16),
+                          _buildAdminExtractOverrideSection(),
+                        ],
+
+                        // Dynamic Lines section
+                        const SizedBox(height: 18),
+                        Wrap(
                           alignment: WrapAlignment.spaceBetween,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           spacing: 10,
-                          runSpacing: 6,
+                          runSpacing: 8,
                           children: [
-                            Text(
-                              headerMatchesSum
-                                  ? 'مجموع البنود مطابق لإجمالي السند:'
-                                  : 'تنبيه: مجموع البنود لا يطابق الإجمالي المدخل:',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 13,
+                            const Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'بنود السند وتوزيع المشاريع',
+                                  style: TextStyle(
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppTheme.textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  'يمكنك إضافة أكثر من بند على عدة مشاريع ضمن نفس السند',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppTheme.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: _isSaving ? null : _addLine,
+                              icon: const Icon(Icons.add, size: 18),
+                              label: const Text('إضافة بند'),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+
+                        ...List.generate(_lines.length, _buildLineCard),
+
+                        // Lines Sum Footer
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: headerMatchesSum
+                                ? AppTheme.positiveColor.withValues(alpha: 0.06)
+                                : AppTheme.warningColor.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: headerMatchesSum
+                                  ? AppTheme.positiveColor.withValues(
+                                      alpha: 0.3,
+                                    )
+                                  : AppTheme.warningColor.withValues(
+                                      alpha: 0.4,
+                                    ),
+                            ),
+                          ),
+                          child: Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 10,
+                            runSpacing: 6,
+                            children: [
+                              Text(
+                                headerMatchesSum
+                                    ? 'مجموع البنود مطابق لإجمالي السند:'
+                                    : 'تنبيه: مجموع البنود لا يطابق الإجمالي المدخل:',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13,
+                                  color: headerMatchesSum
+                                      ? AppTheme.positiveColor
+                                      : AppTheme.warningColor,
+                                ),
+                              ),
+                              MoneyText(
+                                linesSum,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
                                 color: headerMatchesSum
                                     ? AppTheme.positiveColor
                                     : AppTheme.warningColor,
                               ),
-                            ),
-                            MoneyText(
-                              linesSum,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: headerMatchesSum
-                                  ? AppTheme.positiveColor
-                                  : AppTheme.warningColor,
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
 
-            const Divider(),
-            // Dialog Actions
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  OutlinedButton(
-                    onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
-                    child: const Text('إلغاء'),
-                  ),
-                  const SizedBox(width: 12),
-                  FilledButton.icon(
-                    onPressed: _isSaving ? null : _saveDraft,
-                    icon: _isSaving
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(Icons.save_outlined, size: 18),
-                    label: Text(
-                      _isSaving
-                          ? 'جاري الحفظ...'
-                          : (_isEditing ? 'حفظ التعديلات' : 'حفظ كمسودة'),
+              const Divider(),
+              // Dialog Actions
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    OutlinedButton(
+                      onPressed: _isSaving
+                          ? null
+                          : () => Navigator.of(context).pop(),
+                      child: const Text('إلغاء'),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 12),
+                    FilledButton.icon(
+                      onPressed: _isSaving ? null : _saveDraft,
+                      icon: _isSaving
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.save_outlined, size: 18),
+                      label: Text(
+                        _isSaving
+                            ? 'جاري الحفظ...'
+                            : (_isEditing ? 'حفظ التعديلات' : 'حفظ كمسودة'),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 
   Widget _buildBankTransferSection() {
-    final existingProofs = widget.existingDraft?.attachments
+    final existingProofs =
+        widget.existingDraft?.attachments
             .where((a) => a.attachmentType == 'transfer_proof')
             .toList() ??
         const <AttachmentModel>[];
@@ -1412,6 +1440,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
               ),
               TextFormField(
                 controller: _bankReferenceController,
+                style: AppTypography.code(),
                 enabled: !_isSaving,
                 decoration: const InputDecoration(
                   labelText: 'المرجع البنكي',
@@ -1428,48 +1457,16 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
             ],
           ),
           const SizedBox(height: 12),
-          // Proof attachment picker
+          WebAttachmentDropZone(
+            label: 'إثبات التحويل البنكي',
+            selectedFile: _pendingProof,
+            enabled: !_isSaving,
+            onChanged: (file) => setState(() => _pendingProof = file),
+          ),
           Wrap(
             spacing: 10,
             runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              OutlinedButton.icon(
-                onPressed: _isSaving ? null : () => _pickTransferProof(),
-                icon: const Icon(Icons.upload_file_outlined, size: 18),
-                label: Text(
-                  _pendingProof == null
-                      ? 'إرفاق إثبات التحويل (PDF / صورة)'
-                      : 'تغيير الملف',
-                ),
-              ),
-              OutlinedButton.icon(
-                onPressed: _isSaving
-                    ? null
-                    : () => _pickTransferProof(fromCamera: true),
-                icon: const Icon(Icons.camera_alt_outlined, size: 18),
-                label: const Text('تصوير بالكاميرا'),
-              ),
-              if (_pendingProof != null)
-                Chip(
-                  avatar: const Icon(
-                    Icons.attach_file,
-                    size: 16,
-                    color: AppTheme.positiveColor,
-                  ),
-                  label: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 210),
-                    child: Text(
-                      _pendingProof!.filename,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textDirection: TextDirection.ltr,
-                    ),
-                  ),
-                  onDeleted: _isSaving
-                      ? null
-                      : () => setState(() => _pendingProof = null),
-                ),
               if (existingProofs.isNotEmpty)
                 ...existingProofs.map(
                   (a) => Chip(
@@ -1557,8 +1554,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
               maxLines: 2,
               decoration: const InputDecoration(
                 labelText: 'سبب الصرف بدون مستخلص *',
-                hintText:
-                    'اذكر مبرر الصرف الاستثنائي بدون مستخلص معتمد (3 أحرف على الأقل)...',
+                hintText: 'اذكر مبرر الصرف الاستثنائي بدون مستخلص معتمد (3 أحرف على الأقل)...',
               ),
               validator: (v) {
                 if (!_isExtractOverrideActive) return null;
@@ -1580,9 +1576,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       decoration: BoxDecoration(
         color: AppTheme.infoColor.withValues(alpha: 0.04),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: AppTheme.infoColor.withValues(alpha: 0.25),
-        ),
+        border: Border.all(color: AppTheme.infoColor.withValues(alpha: 0.25)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1632,13 +1626,15 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                   onChanged: _isSaving
                       ? null
                       : (v) => setState(() => _bankAccountId = v),
-                  validator: (v) => v == null ? 'يرجى اختيار الحساب البنكي' : null,
+                  validator: (v) =>
+                      v == null ? 'يرجى اختيار الحساب البنكي' : null,
                 ),
               ),
               SizedBox(
                 width: _responsiveFieldWidth(context, 180),
                 child: TextFormField(
                   controller: _chequeNoController,
+                  style: AppTypography.code(),
                   enabled: !_isSaving,
                   decoration: const InputDecoration(
                     labelText: 'رقم الشيك *',
@@ -1732,9 +1728,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                     child: DropdownButtonFormField<int?>(
                       initialValue: line.contractorId,
                       isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'المقاول *',
-                      ),
+                      decoration: const InputDecoration(labelText: 'المقاول *'),
                       items: widget.contractors
                           .map(
                             (c) => DropdownMenuItem<int?>(
@@ -1790,7 +1784,8 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                             ),
                           )
                         : DropdownButtonFormField<int?>(
-                            initialValue: contractorDetail?.projectAccounts.any(
+                            initialValue:
+                                contractorDetail?.projectAccounts.any(
                                       (a) =>
                                           a.accountId ==
                                           line.contractorAccountId,
@@ -1802,18 +1797,20 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                             decoration: const InputDecoration(
                               labelText: 'حساب المشروع / البند للمقاول *',
                             ),
-                            items: (contractorDetail?.projectAccounts ??
-                                    const <ContractorAccountStatement>[])
-                                .map(
-                                  (a) => DropdownMenuItem<int?>(
-                                    value: a.accountId,
-                                    child: Text(
-                                      '${a.costCenterCode} - ${a.projectName} • ${a.expenseCategoryName ?? a.workDescription} ${a.isOpenAgreement ? '(حساب مفتوح)' : '(المتاح: ${AppFormatters.formatMoney(a.availableToPay)})'}',
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                )
-                                .toList(),
+                            items:
+                                (contractorDetail?.projectAccounts ??
+                                        const <ContractorAccountStatement>[])
+                                    .map(
+                                      (a) => DropdownMenuItem<int?>(
+                                        value: a.accountId,
+                                        child: Text(
+                                          '${a.costCenterCode} - ${a.projectName} • ${a.expenseCategoryName ?? a.workDescription} ${a.isOpenAgreement ? '(حساب مفتوح)' : '(المتاح: ${AppFormatters.formatMoney(a.availableToPay)})'}',
+                                          style: AppTypography.code(),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
                             onChanged: _isSaving || contractorDetail == null
                                 ? null
                                 : (accId) {
@@ -1840,9 +1837,8 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                   SizedBox(
                     width: _responsiveFieldWidth(context, 210),
                     child: DropdownButtonFormField<int?>(
-                      initialValue: _selectableCategoriesFor(
-                                line.expenseCategoryId,
-                              )
+                      initialValue:
+                          _selectableCategoriesFor(line.expenseCategoryId)
                               .any((c) => c.id == line.expenseCategoryId)
                           ? line.expenseCategoryId
                           : null,
@@ -1890,97 +1886,101 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                             onChanged: null,
                           )
                         : (_loadingAccountExtracts[line.contractorAccountId!] ==
-                                true
-                            ? const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 12),
-                                child: Row(
-                                  children: [
-                                    SizedBox(
-                                      width: 16,
-                                      height: 16,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    ),
-                                    SizedBox(width: 8),
-                                    Text('جاري تحميل المستخلصات...'),
-                                  ],
-                                ),
-                              )
-                            : Builder(
-                                builder: (context) {
-                                  final allExtracts = _accountExtractsCache[
-                                          line.contractorAccountId!] ??
-                                      const <ContractorExtractModel>[];
-                                  final availableExtracts = allExtracts
-                                      .where(
-                                        (e) =>
-                                            e.canPay || e.id == line.extractId,
-                                      )
-                                      .toList();
-                                  final hasMatch = availableExtracts.any(
-                                    (e) => e.id == line.extractId,
-                                  );
-                                  return DropdownButtonFormField<int?>(
-                                    initialValue:
-                                        hasMatch ? line.extractId : null,
-                                    isExpanded: true,
-                                    decoration: InputDecoration(
-                                      labelText: _isExtractOverrideActive
-                                          ? 'ربط بمستخلص (اختياري)'
-                                          : 'المستخلص المعتمد للصرف *',
-                                      helperText: !_isExtractOverrideActive &&
-                                              availableExtracts.isEmpty
-                                          ? 'لا يوجد مستخلص معتمد جاهز للصرف لهذا العقد'
-                                          : null,
-                                      helperStyle: const TextStyle(
-                                        color: AppTheme.warningColor,
-                                        fontSize: 11.5,
-                                      ),
-                                    ),
-                                    items: [
-                                      DropdownMenuItem<int?>(
-                                        value: null,
-                                        child: Text(
-                                          _isExtractOverrideActive
-                                              ? 'بدون ربط بمستخلص (صرف استثنائي)'
-                                              : (availableExtracts.isEmpty
-                                                  ? 'لا توجد مستخلصات جاهزة للصرف'
-                                                  : 'اختر المستخلص المعتمد...'),
-                                          overflow: TextOverflow.ellipsis,
+                                  true
+                              ? const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 12),
+                                  child: Row(
+                                    children: [
+                                      SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
                                         ),
                                       ),
-                                      ...availableExtracts.map(
-                                        (ext) => DropdownMenuItem<int?>(
-                                          value: ext.id,
+                                      SizedBox(width: 8),
+                                      Text('جاري تحميل المستخلصات...'),
+                                    ],
+                                  ),
+                                )
+                              : Builder(
+                                  builder: (context) {
+                                    final allExtracts =
+                                        _accountExtractsCache[line
+                                            .contractorAccountId!] ??
+                                        const <ContractorExtractModel>[];
+                                    final availableExtracts = allExtracts
+                                        .where(
+                                          (e) =>
+                                              e.canPay ||
+                                              e.id == line.extractId,
+                                        )
+                                        .toList();
+                                    final hasMatch = availableExtracts.any(
+                                      (e) => e.id == line.extractId,
+                                    );
+                                    return DropdownButtonFormField<int?>(
+                                      initialValue: hasMatch
+                                          ? line.extractId
+                                          : null,
+                                      isExpanded: true,
+                                      decoration: InputDecoration(
+                                        labelText: _isExtractOverrideActive
+                                            ? 'ربط بمستخلص (اختياري)'
+                                            : 'المستخلص المعتمد للصرف *',
+                                        helperText:
+                                            !_isExtractOverrideActive &&
+                                                availableExtracts.isEmpty
+                                            ? 'لا يوجد مستخلص معتمد جاهز للصرف لهذا العقد'
+                                            : null,
+                                        helperStyle: const TextStyle(
+                                          color: AppTheme.warningColor,
+                                          fontSize: 11.5,
+                                        ),
+                                      ),
+                                      items: [
+                                        DropdownMenuItem<int?>(
+                                          value: null,
                                           child: Text(
-                                            '${ext.extractNo} • المتبقي: ${AppFormatters.formatMoney(ext.remainingAmount)}',
+                                            _isExtractOverrideActive
+                                                ? 'بدون ربط بمستخلص (صرف استثنائي)'
+                                                : (availableExtracts.isEmpty
+                                                      ? 'لا توجد مستخلصات جاهزة للصرف'
+                                                      : 'اختر المستخلص المعتمد...'),
                                             overflow: TextOverflow.ellipsis,
                                           ),
                                         ),
-                                      ),
-                                    ],
-                                    onChanged: _isSaving
-                                        ? null
-                                        : (extId) {
-                                            final selected = availableExtracts
-                                                .where((e) => e.id == extId)
-                                                .firstOrNull;
-                                            setState(() {
-                                              line.extractId = extId;
-                                              if (selected != null &&
-                                                  line.amountController.text
-                                                      .trim()
-                                                      .isEmpty) {
-                                                line.amountController.text =
-                                                    selected.remainingAmount;
-                                                _syncAmountFromLines();
-                                              }
-                                            });
-                                          },
-                                  );
-                                },
-                              )),
+                                        ...availableExtracts.map(
+                                          (ext) => DropdownMenuItem<int?>(
+                                            value: ext.id,
+                                            child: Text(
+                                              '${ext.extractNo} • المتبقي: ${AppFormatters.formatMoney(ext.remainingAmount)}',
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                      onChanged: _isSaving
+                                          ? null
+                                          : (extId) {
+                                              final selected = availableExtracts
+                                                  .where((e) => e.id == extId)
+                                                  .firstOrNull;
+                                              setState(() {
+                                                line.extractId = extId;
+                                                if (selected != null &&
+                                                    line.amountController.text
+                                                        .trim()
+                                                        .isEmpty) {
+                                                  line.amountController.text =
+                                                      selected.remainingAmount;
+                                                  _syncAmountFromLines();
+                                                }
+                                              });
+                                            },
+                                    );
+                                  },
+                                )),
                   ),
                 ],
               ),
@@ -1990,11 +1990,12 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                   alignment: AlignmentDirectional.centerStart,
                   child: Builder(
                     builder: (context) {
-                      final ext = (_accountExtractsCache[
-                                  line.contractorAccountId ?? -1] ??
-                              const <ContractorExtractModel>[])
-                          .where((e) => e.id == line.extractId)
-                          .firstOrNull;
+                      final ext =
+                          (_accountExtractsCache[line.contractorAccountId ??
+                                      -1] ??
+                                  const <ContractorExtractModel>[])
+                              .where((e) => e.id == line.extractId)
+                              .firstOrNull;
                       final label = ext != null
                           ? 'مرتبط بالمستخلص ${ext.extractNo}'
                           : 'مرتبط بمستخلص #${line.extractId}';
@@ -2012,8 +2013,9 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                             color: AppTheme.primaryColor,
                           ),
                         ),
-                        backgroundColor:
-                            AppTheme.primaryColor.withValues(alpha: 0.08),
+                        backgroundColor: AppTheme.primaryColor.withValues(
+                          alpha: 0.08,
+                        ),
                         side: BorderSide(
                           color: AppTheme.primaryColor.withValues(alpha: 0.25),
                         ),
@@ -2038,9 +2040,8 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                   SizedBox(
                     width: _responsiveFieldWidth(context, 240),
                     child: DropdownButtonFormField<int?>(
-                      initialValue: widget.projects.any(
-                                (p) => p.id == line.projectId,
-                              )
+                      initialValue:
+                          widget.projects.any((p) => p.id == line.projectId)
                           ? line.projectId
                           : null,
                       isExpanded: true,
@@ -2053,6 +2054,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                               value: p.id,
                               child: Text(
                                 p.displayName,
+                                style: AppTypography.code(),
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
@@ -2134,12 +2136,11 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                                 onChanged: _isSaving
                                     ? null
                                     : (v) => setState(
-                                          () => line.expenseCategoryId = v,
-                                        ),
-                                validator: (v) =>
-                                    v == null
-                                        ? 'يرجى اختيار بند / تصنيف المصروف'
-                                        : null,
+                                        () => line.expenseCategoryId = v,
+                                      ),
+                                validator: (v) => v == null
+                                    ? 'يرجى اختيار بند / تصنيف المصروف'
+                                    : null,
                               );
                             },
                           ),
@@ -2155,10 +2156,10 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                           : DropdownButtonFormField<int?>(
                               initialValue:
                                   (_projectCostsCache[line.projectId] ??
-                                              const [])
-                                          .any((c) => c.id == line.costEntryId)
-                                      ? line.costEntryId
-                                      : null,
+                                          const [])
+                                      .any((c) => c.id == line.costEntryId)
+                                  ? line.costEntryId
+                                  : null,
                               isExpanded: true,
                               decoration: const InputDecoration(
                                 labelText: 'ربط بقيد مصروف مسجل (اختياري)',
@@ -2171,25 +2172,29 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                                 ...(_projectCostsCache[line.projectId] ??
                                         const <ProjectCostEntryModel>[])
                                     .map(
-                                  (c) => DropdownMenuItem<int?>(
-                                    value: c.id,
-                                    child: Text(
-                                      '#${c.id} • ${AppFormatters.formatMoney(c.amount)} • ${c.effectiveDate}${c.description != null ? ' - ${c.description}' : ''}',
-                                      overflow: TextOverflow.ellipsis,
+                                      (c) => DropdownMenuItem<int?>(
+                                        value: c.id,
+                                        child: Text(
+                                          '#${c.id} • ${AppFormatters.formatMoney(c.amount)} • ${c.effectiveDate}${c.description != null ? ' - ${c.description}' : ''}',
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                ),
                               ],
                               onChanged: _isSaving || line.projectId == null
                                   ? null
                                   : (v) => setState(() {
-                                        line.costEntryId = v;
-                                        final linkedCategory = _projectCostsCache[line.projectId]
-                                            ?.where((cost) => cost.id == v)
-                                            .firstOrNull?.expenseCategoryId;
-                                        line.expenseCategoryId = linkedCategory ??
-                                            line.expenseCategoryId ?? _defaultDirectExpenseCategoryId;
-                                      }),
+                                      line.costEntryId = v;
+                                      final linkedCategory =
+                                          _projectCostsCache[line.projectId]
+                                              ?.where((cost) => cost.id == v)
+                                              .firstOrNull
+                                              ?.expenseCategoryId;
+                                      line.expenseCategoryId =
+                                          linkedCategory ??
+                                          line.expenseCategoryId ??
+                                          _defaultDirectExpenseCategoryId;
+                                    }),
                             ),
                     ),
                 ],
@@ -2214,6 +2219,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                               value: p.id,
                               child: Text(
                                 p.displayName,
+                                style: AppTypography.code(),
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
@@ -2242,10 +2248,10 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                         : DropdownButtonFormField<int?>(
                             initialValue:
                                 (_projectRevenuesCache[line.projectId] ??
-                                            const [])
-                                        .any((r) => r.id == line.revenueEntryId)
-                                    ? line.revenueEntryId
-                                    : null,
+                                        const [])
+                                    .any((r) => r.id == line.revenueEntryId)
+                                ? line.revenueEntryId
+                                : null,
                             isExpanded: true,
                             decoration: const InputDecoration(
                               labelText: 'ربط بقيد إيراد مسجل (اختياري)',
@@ -2258,18 +2264,19 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                               ...(_projectRevenuesCache[line.projectId] ??
                                       const <ProjectRevenueModel>[])
                                   .map(
-                                (r) => DropdownMenuItem<int?>(
-                                  value: r.id,
-                                  child: Text(
-                                    '#${r.id} • ${r.clientName} • ${AppFormatters.formatMoney(r.amount)} (${r.effectiveDate})',
-                                    overflow: TextOverflow.ellipsis,
+                                    (r) => DropdownMenuItem<int?>(
+                                      value: r.id,
+                                      child: Text(
+                                        '#${r.id} • ${r.clientName} • ${AppFormatters.formatMoney(r.amount)} (${r.effectiveDate})',
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              ),
                             ],
                             onChanged: _isSaving || line.projectId == null
                                 ? null
-                                : (v) => setState(() => line.revenueEntryId = v),
+                                : (v) =>
+                                      setState(() => line.revenueEntryId = v),
                           ),
                   ),
                 ],
@@ -2303,9 +2310,8 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                 SizedBox(
                   width: _responsiveFieldWidth(context, 280),
                   child: DropdownButtonFormField<int?>(
-                    initialValue: _selectableCategoriesFor(
-                              line.expenseCategoryId,
-                            )
+                    initialValue:
+                        _selectableCategoriesFor(line.expenseCategoryId)
                             .any((c) => c.id == line.expenseCategoryId)
                         ? line.expenseCategoryId
                         : null,
@@ -2355,6 +2361,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                         value: p.id,
                         child: Text(
                           p.displayName,
+                          style: AppTypography.code(),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -2379,8 +2386,9 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                     controller: line.amountController,
                     enabled: !_isSaving,
                     textDirection: TextDirection.ltr,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                     decoration: const InputDecoration(
                       labelText: 'مبلغ البند *',
                       hintText: '0.00',

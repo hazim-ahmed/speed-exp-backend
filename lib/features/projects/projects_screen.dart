@@ -12,10 +12,12 @@ class ProjectsScreen extends StatefulWidget {
     super.key,
     required this.apiService,
     this.currentUser,
+    this.initialProjectId,
   });
 
   final ApiService apiService;
   final UserModel? currentUser;
+  final int? initialProjectId;
 
   @override
   State<ProjectsScreen> createState() => _ProjectsScreenState();
@@ -49,6 +51,13 @@ class _ProjectsScreenState extends State<ProjectsScreen>
   ProjectPnlReport? _projectPnl;
   int _detailTabIndex = 0; // 0: revenues, 1: costs, 2: category breakdown
 
+  int _requestSeq = 0;
+  int _detailSeq = 0;
+  int _categoriesSeq = 0;
+  bool _projectsLoaded = false;
+  bool _categoriesLoaded = false;
+  int? _detailProjectId;
+
   @override
   void initState() {
     super.initState();
@@ -64,13 +73,11 @@ class _ProjectsScreenState extends State<ProjectsScreen>
   }
 
   Future<void> _loadInitial() async {
-    await Future.wait([
-      _loadProjects(),
-      _loadCategories(),
-    ]);
+    await Future.wait([_loadProjects(), _loadCategories()]);
   }
 
   Future<void> _loadProjects({int? keepSelectedId}) async {
+    final seq = ++_requestSeq;
     setState(() {
       _loadingProjects = true;
       _projectsError = null;
@@ -82,8 +89,11 @@ class _ProjectsScreenState extends State<ProjectsScreen>
             ? null
             : _searchController.text.trim(),
       );
-      if (!mounted) return;
-      final targetId = keepSelectedId ?? _selectedProject?.id;
+      if (!mounted || seq != _requestSeq) return;
+      final targetId =
+          keepSelectedId ??
+          _selectedProject?.id ??
+          (_projectsLoaded ? null : widget.initialProjectId);
       ProjectModel? nextSelected;
       if (targetId != null) {
         for (final p in list) {
@@ -98,62 +108,70 @@ class _ProjectsScreenState extends State<ProjectsScreen>
         _projects = list;
         _selectedProject = nextSelected;
         _loadingProjects = false;
+        _projectsLoaded = true;
       });
       if (nextSelected != null) {
         await _loadProjectDetail(nextSelected);
       } else {
+        _detailSeq++;
         setState(() {
-          _revenues = const [];
-          _costs = const [];
-          _projectContractors = const [];
-          _categoryBreakdown = const [];
-          _projectPnl = null;
+          _clearDetail();
+          _loadingProjectDetail = false;
+          _detailError = null;
         });
       }
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _projectsError = e.message;
-        _loadingProjects = false;
-      });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
-        _projectsError = 'تعذر تحميل المشاريع: $e';
+        _projectsError = AppErrorMessages.friendly(
+          e,
+          fallback: 'تعذر تحميل المشاريع.',
+        );
         _loadingProjects = false;
       });
     }
   }
 
   Future<void> _loadCategories() async {
+    final seq = ++_categoriesSeq;
     setState(() {
       _loadingCategories = true;
       _categoriesError = null;
     });
     try {
       final list = await widget.apiService.listExpenseCategories();
-      if (!mounted) return;
+      if (!mounted || seq != _categoriesSeq) return;
       setState(() {
         _categories = list;
         _loadingCategories = false;
-      });
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _categoriesError = e.message;
-        _loadingCategories = false;
+        _categoriesLoaded = true;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _categoriesSeq) return;
       setState(() {
-        _categoriesError = 'تعذر تحميل بنود المصروف: $e';
+        _categoriesError = AppErrorMessages.friendly(
+          e,
+          fallback: 'تعذر تحميل بنود المصروف.',
+        );
         _loadingCategories = false;
       });
     }
   }
 
+  void _clearDetail() {
+    _detailProjectId = null;
+    _revenues = const [];
+    _costs = const [];
+    _projectContractors = const [];
+    _categoryBreakdown = const [];
+    _projectPnl = null;
+  }
+
   Future<void> _loadProjectDetail(ProjectModel project) async {
+    if (_selectedProject?.id != project.id) return;
+    final seq = ++_detailSeq;
     setState(() {
+      if (_detailProjectId != project.id) _clearDetail();
       _loadingProjectDetail = true;
       _detailError = null;
     });
@@ -163,9 +181,10 @@ class _ProjectsScreenState extends State<ProjectsScreen>
         widget.apiService.listProjectCosts(project.id),
         widget.apiService.getProjectPnl(project.id),
       ]);
-      if (!mounted || _selectedProject?.id != project.id) return;
+      if (!mounted || seq != _detailSeq) return;
       final pnl = results[2] as ProjectPnlReport;
       setState(() {
+        _detailProjectId = project.id;
         _revenues = results[0] as List<ProjectRevenueModel>;
         _costs = results[1] as List<ProjectCostEntryModel>;
         _projectContractors = pnl.contractors;
@@ -173,16 +192,13 @@ class _ProjectsScreenState extends State<ProjectsScreen>
         _projectPnl = pnl;
         _loadingProjectDetail = false;
       });
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _detailError = e.message;
-        _loadingProjectDetail = false;
-      });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _detailSeq) return;
       setState(() {
-        _detailError = 'تعذر تحميل تفاصيل المشروع: $e';
+        _detailError = AppErrorMessages.friendly(
+          e,
+          fallback: 'تعذر تحميل تفاصيل المشروع.',
+        );
         _loadingProjectDetail = false;
       });
     }
@@ -225,9 +241,9 @@ class _ProjectsScreenState extends State<ProjectsScreen>
       projectDisplayName: project.displayName,
     );
     if (created != null && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم إثبات الإيراد بنجاح')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('تم إثبات الإيراد بنجاح')));
       await _loadProjectDetail(project);
     }
   }
@@ -245,9 +261,9 @@ class _ProjectsScreenState extends State<ProjectsScreen>
       initialCostType: initialCostType,
     );
     if (created != null && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم إثبات التكلفة بنجاح')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('تم إثبات التكلفة بنجاح')));
       await _loadProjectDetail(project);
     }
   }
@@ -279,10 +295,14 @@ class _ProjectsScreenState extends State<ProjectsScreen>
       await widget.apiService.updateExpenseCategory(cat.id, isActive: nextVal);
       if (!mounted) return;
       await _loadCategories();
-    } on ApiException catch (e) {
+    } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
+        SnackBar(
+          content: Text(
+            AppErrorMessages.friendly(e, fallback: 'تعذر تحديث بند المصروف.'),
+          ),
+        ),
       );
     } finally {
       if (mounted) {
@@ -331,10 +351,7 @@ class _ProjectsScreenState extends State<ProjectsScreen>
         Expanded(
           child: TabBarView(
             controller: _mainTabController,
-            children: [
-              _buildProjectsTab(),
-              _buildCategoriesTab(),
-            ],
+            children: [_buildProjectsTab(), _buildCategoriesTab()],
           ),
         ),
       ],
@@ -356,9 +373,7 @@ class _ProjectsScreenState extends State<ProjectsScreen>
                   child: _buildProjectsListPanel(scrollable: true),
                 ),
                 const SizedBox(width: 16),
-                Expanded(
-                  child: _buildProjectDetailPanel(scrollable: true),
-                ),
+                Expanded(child: _buildProjectDetailPanel(scrollable: true)),
               ],
             ),
           );
@@ -421,7 +436,10 @@ class _ProjectsScreenState extends State<ProjectsScreen>
                   DropdownMenuItem(value: '', child: Text('الكل')),
                   DropdownMenuItem(value: 'active', child: Text('نشط')),
                   DropdownMenuItem(value: 'completed', child: Text('مكتمل')),
-                  DropdownMenuItem(value: 'on_hold', child: Text('متوقف مؤقتًا')),
+                  DropdownMenuItem(
+                    value: 'on_hold',
+                    child: Text('متوقف مؤقتًا'),
+                  ),
                 ],
                 onChanged: (v) {
                   setState(() => _statusFilter = v ?? '');
@@ -454,13 +472,18 @@ class _ProjectsScreenState extends State<ProjectsScreen>
           ],
         ),
         const SizedBox(height: 12),
-        if (_projectsError != null)
-          ErrorBanner(
-            message: _projectsError!,
-            onRetry: () => _loadProjects(),
-          )
-        else if (_loadingProjects)
+        if (_loadingProjects && _projectsLoaded) ...[
+          const LinearProgressIndicator(minHeight: 3),
+          const SizedBox(height: 8),
+        ],
+        if (_projectsError != null) ...[
+          ErrorBanner(message: _projectsError!, onRetry: () => _loadProjects()),
+          const SizedBox(height: 8),
+        ],
+        if (_loadingProjects && !_projectsLoaded)
           const LoadingView(message: 'جاري تحميل المشاريع...')
+        else if (!_projectsLoaded)
+          const SizedBox.shrink()
         else if (_projects.isEmpty)
           EmptyState(
             title: 'لا توجد مشاريع مطابقة',
@@ -532,9 +555,8 @@ class _ProjectsScreenState extends State<ProjectsScreen>
               ),
               child: Text(
                 project.costCenterCode,
-                style: TextStyle(
+                style: AppTypography.code(
                   fontWeight: FontWeight.w800,
-                  fontSize: 13,
                   color: isSelected ? Colors.white : AppTheme.primaryColor,
                 ),
               ),
@@ -576,11 +598,14 @@ class _ProjectsScreenState extends State<ProjectsScreen>
         title: 'تفاصيل المشروع',
         child: EmptyState(
           title: 'اختر مشروعًا من القائمة',
-          subtitle: 'لعرض الإيرادات المثبتة والتكاليف وأعمال المقاولين المنفذة.',
+          subtitle:
+              'لعرض الإيرادات المثبتة والتكاليف وأعمال المقاولين المنفذة.',
           icon: Icons.touch_app_outlined,
         ),
       );
     }
+
+    final hasDetail = _detailProjectId == project.id;
 
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -625,20 +650,22 @@ class _ProjectsScreenState extends State<ProjectsScreen>
                 children: [
                   if (_detailTabIndex == 0)
                     FilledButton.icon(
-                      onPressed: _onAddRevenue,
+                      onPressed: hasDetail ? _onAddRevenue : null,
                       icon: const Icon(Icons.add, size: 18),
                       label: const Text('إثبات إيراد جديد'),
                     )
                   else ...[
                     OutlinedButton.icon(
-                      onPressed: () =>
-                          _onAddCost(initialCostType: 'direct_expense'),
+                      onPressed: hasDetail
+                          ? () => _onAddCost(initialCostType: 'direct_expense')
+                          : null,
                       icon: const Icon(Icons.add, size: 18),
                       label: const Text('إثبات مصروف مباشر'),
                     ),
                     FilledButton.icon(
-                      onPressed: () =>
-                          _onAddCost(initialCostType: 'contractor_work'),
+                      onPressed: hasDetail
+                          ? () => _onAddCost(initialCostType: 'contractor_work')
+                          : null,
                       icon: const Icon(Icons.engineering_outlined, size: 18),
                       label: const Text('إثبات عمل مقاول منفذ'),
                     ),
@@ -648,13 +675,21 @@ class _ProjectsScreenState extends State<ProjectsScreen>
           ],
         ),
         const SizedBox(height: 14),
-        if (_detailError != null)
+        if (_loadingProjectDetail && hasDetail) ...[
+          const LinearProgressIndicator(minHeight: 3),
+          const SizedBox(height: 8),
+        ],
+        if (_detailError != null) ...[
           ErrorBanner(
             message: _detailError!,
             onRetry: () => _loadProjectDetail(project),
-          )
-        else if (_loadingProjectDetail)
-          const LoadingView(message: 'جاري تحميل الإيرادات والتكاليف...')
+          ),
+          const SizedBox(height: 8),
+        ],
+        if (!hasDetail)
+          _detailError != null
+              ? const SizedBox.shrink()
+              : const LoadingView(message: 'جاري تحميل الإيرادات والتكاليف...')
         else if (_detailTabIndex == 0)
           _buildRevenuesTable()
         else if (_detailTabIndex == 1)
@@ -711,8 +746,7 @@ class _ProjectsScreenState extends State<ProjectsScreen>
       );
     }
 
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
+    return WebDataTableScroll(
       child: DataTable(
         columns: const [
           DataColumn(label: Text('التاريخ')),
@@ -725,20 +759,15 @@ class _ProjectsScreenState extends State<ProjectsScreen>
         rows: _revenues.map((r) {
           return DataRow(
             cells: [
-              DataCell(Text(r.effectiveDate)),
+              DataCell(Text(r.effectiveDate, style: AppTypography.tabular())),
               DataCell(
                 Text(
                   r.clientName,
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
               ),
-              DataCell(
-                MoneyText(
-                  r.amount,
-                  color: AppTheme.positiveColor,
-                ),
-              ),
-              DataCell(Text(r.referenceNo ?? '—')),
+              DataCell(MoneyText(r.amount, color: AppTheme.positiveColor)),
+              DataCell(Text(r.referenceNo ?? '—', style: AppTypography.code())),
               DataCell(
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 260),
@@ -789,8 +818,7 @@ class _ProjectsScreenState extends State<ProjectsScreen>
       for (final c in _projectContractors) c.accountId: c,
     };
 
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
+    return WebDataTableScroll(
       child: DataTable(
         columns: const [
           DataColumn(label: Text('التاريخ')),
@@ -810,8 +838,8 @@ class _ProjectsScreenState extends State<ProjectsScreen>
             final catPrefix = c.expenseCategory?.name != null
                 ? '[${c.expenseCategory!.name}] '
                 : (stmt?.expenseCategoryName != null
-                    ? '[${stmt!.expenseCategoryName}] '
-                    : '');
+                      ? '[${stmt!.expenseCategoryName}] '
+                      : '');
             if (stmt != null) {
               targetLabel =
                   '$catPrefix${stmt.contractorName} — ${stmt.workDescription}';
@@ -822,13 +850,14 @@ class _ProjectsScreenState extends State<ProjectsScreen>
                   '$catPrefixحساب مقاول #${c.contractorAccountId ?? '-'}';
             }
           } else {
-            targetLabel = c.expenseCategory?.name ??
+            targetLabel =
+                c.expenseCategory?.name ??
                 'بند مصروف #${c.expenseCategoryId ?? '-'}';
           }
 
           return DataRow(
             cells: [
-              DataCell(Text(c.effectiveDate)),
+              DataCell(Text(c.effectiveDate, style: AppTypography.tabular())),
               DataCell(
                 StatusBadge(
                   label: AppFormatters.costTypeLabel(c.costType),
@@ -847,13 +876,8 @@ class _ProjectsScreenState extends State<ProjectsScreen>
                   ),
                 ),
               ),
-              DataCell(
-                MoneyText(
-                  c.amount,
-                  color: AppTheme.negativeColor,
-                ),
-              ),
-              DataCell(Text(c.referenceNo ?? '—')),
+              DataCell(MoneyText(c.amount, color: AppTheme.negativeColor)),
+              DataCell(Text(c.referenceNo ?? '—', style: AppTypography.code())),
               DataCell(
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 240),
@@ -936,8 +960,7 @@ class _ProjectsScreenState extends State<ProjectsScreen>
       padding: const EdgeInsets.all(16),
       child: SectionCard(
         title: 'بنود المصروفات المباشرة',
-        subtitle:
-            'تُستخدم عند إثبات التكاليف المباشرة على المشاريع أو سندات الصرف المباشر',
+        subtitle: 'تُستخدم عند إثبات التكاليف المباشرة على المشاريع أو سندات الصرف المباشر',
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -956,82 +979,95 @@ class _ProjectsScreenState extends State<ProjectsScreen>
             ],
           ],
         ),
-        child: _categoriesError != null
-            ? ErrorBanner(
-                message: _categoriesError!,
-                onRetry: _loadCategories,
-              )
-            : _loadingCategories
-                ? const LoadingView(message: 'جاري تحميل بنود المصروف...')
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_loadingCategories && _categoriesLoaded) ...[
+              const LinearProgressIndicator(minHeight: 3),
+              const SizedBox(height: 8),
+            ],
+            if (_categoriesError != null && _categoriesLoaded) ...[
+              ErrorBanner(message: _categoriesError!, onRetry: _loadCategories),
+              const SizedBox(height: 8),
+            ],
+            !_categoriesLoaded
+                ? _categoriesError != null
+                      ? ErrorBanner(
+                          message: _categoriesError!,
+                          onRetry: _loadCategories,
+                        )
+                      : const LoadingView(message: 'جاري تحميل بنود المصروف...')
                 : _categories.isEmpty
-                    ? EmptyState(
-                        title: 'لا توجد بنود مصروف بعد',
-                        subtitle:
-                            'أضف بنودًا مثل: مواد بناء، نقل، إيجار معدات، عمالة يومية.',
-                        icon: Icons.category_outlined,
-                        action: _isReadOnly
-                            ? null
-                            : FilledButton.icon(
-                                onPressed: () => _onCreateOrEditCategory(),
-                                icon: const Icon(Icons.add),
-                                label: const Text('إضافة بند مصروف'),
+                ? EmptyState(
+                    title: 'لا توجد بنود مصروف بعد',
+                    subtitle: 'أضف بنودًا مثل: مواد بناء، نقل، إيجار معدات، عمالة يومية.',
+                    icon: Icons.category_outlined,
+                    action: _isReadOnly
+                        ? null
+                        : FilledButton.icon(
+                            onPressed: () => _onCreateOrEditCategory(),
+                            icon: const Icon(Icons.add),
+                            label: const Text('إضافة بند مصروف'),
+                          ),
+                  )
+                : WebDataTableScroll(
+                    child: DataTable(
+                      columns: [
+                        const DataColumn(label: Text('#')),
+                        const DataColumn(label: Text('اسم البند')),
+                        const DataColumn(label: Text('الحالة')),
+                        if (!_isReadOnly) ...[
+                          const DataColumn(label: Text('تفعيل / تعطيل')),
+                          const DataColumn(label: Text('إجراءات')),
+                        ],
+                      ],
+                      rows: _categories.map((cat) {
+                        final busy = _togglingCategoryIds.contains(cat.id);
+                        return DataRow(
+                          cells: [
+                            DataCell(
+                              Text('${cat.id}', style: AppTypography.tabular()),
+                            ),
+                            DataCell(
+                              Text(
+                                cat.name,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
-                      )
-                    : SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: DataTable(
-                          columns: [
-                            const DataColumn(label: Text('#')),
-                            const DataColumn(label: Text('اسم البند')),
-                            const DataColumn(label: Text('الحالة')),
+                            ),
+                            DataCell(StatusBadge.activeFlag(cat.isActive)),
                             if (!_isReadOnly) ...[
-                              const DataColumn(label: Text('تفعيل / تعطيل')),
-                              const DataColumn(label: Text('إجراءات')),
+                              DataCell(
+                                Switch(
+                                  value: cat.isActive,
+                                  onChanged: busy
+                                      ? null
+                                      : (v) => _onToggleCategory(cat, v),
+                                ),
+                              ),
+                              DataCell(
+                                TextButton.icon(
+                                  onPressed: busy
+                                      ? null
+                                      : () => _onCreateOrEditCategory(
+                                          existing: cat,
+                                        ),
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 17,
+                                  ),
+                                  label: const Text('تعديل الاسم'),
+                                ),
+                              ),
                             ],
                           ],
-                          rows: _categories.map((cat) {
-                            final busy = _togglingCategoryIds.contains(cat.id);
-                            return DataRow(
-                              cells: [
-                                DataCell(Text('${cat.id}')),
-                                DataCell(
-                                  Text(
-                                    cat.name,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                                DataCell(StatusBadge.activeFlag(cat.isActive)),
-                                if (!_isReadOnly) ...[
-                                  DataCell(
-                                    Switch(
-                                      value: cat.isActive,
-                                      onChanged: busy
-                                          ? null
-                                          : (v) => _onToggleCategory(cat, v),
-                                    ),
-                                  ),
-                                  DataCell(
-                                    TextButton.icon(
-                                      onPressed: busy
-                                          ? null
-                                          : () => _onCreateOrEditCategory(
-                                                existing: cat,
-                                              ),
-                                      icon: const Icon(
-                                        Icons.edit_outlined,
-                                        size: 17,
-                                      ),
-                                      label: const Text('تعديل الاسم'),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            );
-                          }).toList(),
-                        ),
-                      ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+          ],
+        ),
       ),
     );
   }
@@ -1097,7 +1133,7 @@ class _ProjectCategorySummaryTile extends StatelessWidget {
             Text(
               footnote!,
               style: const TextStyle(
-                fontSize: 10.5,
+                fontSize: 12,
                 color: AppTheme.textSecondary,
               ),
             ),

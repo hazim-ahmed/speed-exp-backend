@@ -47,13 +47,17 @@ Future<void> openOrDownloadAttachment(
     }
   } on ApiException catch (e) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('تعذر تحميل المرفق: ${e.message}')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('تعذر تحميل المرفق: ${e.message}')));
   } catch (e) {
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('تعذر فتح المرفق: $e')),
+      SnackBar(
+        content: Text(
+          AppErrorMessages.friendly(e, fallback: 'تعذر فتح المرفق.'),
+        ),
+      ),
     );
   }
 }
@@ -123,7 +127,7 @@ class _CreateBankAccountDialogState extends State<_CreateBankAccountDialog> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'حدث خطأ غير متوقع: $e';
+        _error = AppErrorMessages.friendly(e, fallback: 'حدث خطأ غير متوقع.');
         _submitting = false;
       });
     }
@@ -131,134 +135,139 @@ class _CreateBankAccountDialogState extends State<_CreateBankAccountDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('إضافة حساب بنكي جديد'),
-      content: SizedBox(
-        width: 480,
-        child: SingleChildScrollView(
-          child: Form(
-            key: _formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (_error != null) ...[
-                  ErrorBanner(
-                    message: _error!,
-                    onDismiss: () => setState(() => _error = null),
+    return KeyboardDialogScope(
+      onSubmit: _submit,
+      onCancel: () => Navigator.of(context).pop(),
+      isSubmitting: _submitting,
+      child: AlertDialog(
+        title: const Text('إضافة حساب بنكي جديد'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: SingleChildScrollView(
+            child: Form(
+              key: _formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_error != null) ...[
+                    ErrorBanner(
+                      message: _error!,
+                      onDismiss: () => setState(() => _error = null),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  TextFormField(
+                    controller: _bankNameController,
+                    enabled: !_submitting,
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      labelText: 'اسم البنك *',
+                      hintText: 'مثال: مصرف الراجحي / البنك الأهلي',
+                    ),
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'يرجى إدخال اسم البنك'
+                        : null,
                   ),
                   const SizedBox(height: 12),
-                ],
-                TextFormField(
-                  controller: _bankNameController,
-                  enabled: !_submitting,
-                  autofocus: true,
-                  decoration: const InputDecoration(
-                    labelText: 'اسم البنك *',
-                    hintText: 'مثال: مصرف الراجحي / البنك الأهلي',
+                  TextFormField(
+                    controller: _labelController,
+                    enabled: !_submitting,
+                    decoration: const InputDecoration(
+                      labelText: 'اسم / وصف الحساب *',
+                      hintText: 'مثال: الحساب الجاري الرئيسي',
+                    ),
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'يرجى إدخال وصف الحساب'
+                        : null,
                   ),
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'يرجى إدخال اسم البنك'
-                      : null,
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _labelController,
-                  enabled: !_submitting,
-                  decoration: const InputDecoration(
-                    labelText: 'اسم / وصف الحساب *',
-                    hintText: 'مثال: الحساب الجاري الرئيسي',
-                  ),
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'يرجى إدخال وصف الحساب'
-                      : null,
-                ),
-                const SizedBox(height: 12),
-                Builder(
-                  builder: (context) {
-                    final isNarrow = MediaQuery.sizeOf(context).width < 460;
-                    final last4Field = TextFormField(
-                      controller: _last4Controller,
-                      enabled: !_submitting,
-                      textDirection: TextDirection.ltr,
-                      maxLength: 4,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'آخر 4 أرقام *',
-                        hintText: '1234',
-                        counterText: '',
-                      ),
-                      validator: (v) {
-                        final t = (v ?? '').trim();
-                        if (!RegExp(r'^\d{4}$').hasMatch(t)) {
-                          return 'أدخل 4 أرقام بالضبط';
-                        }
-                        return null;
-                      },
-                    );
-                    final dateField = DateField(
-                      label: 'تاريخ الافتتاح *',
-                      value: _openedOn,
-                      enabled: !_submitting,
-                      onChanged: (v) {
-                        if (v != null) setState(() => _openedOn = v);
-                      },
-                    );
-                    if (isNarrow) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                  const SizedBox(height: 12),
+                  Builder(
+                    builder: (context) {
+                      final isNarrow = MediaQuery.sizeOf(context).width < 460;
+                      final last4Field = TextFormField(
+                        controller: _last4Controller,
+                        enabled: !_submitting,
+                        textDirection: TextDirection.ltr,
+                        maxLength: 4,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'آخر 4 أرقام *',
+                          hintText: '1234',
+                          counterText: '',
+                        ),
+                        validator: (v) {
+                          final t = (v ?? '').trim();
+                          if (!RegExp(r'^\d{4}$').hasMatch(t)) {
+                            return 'أدخل 4 أرقام بالضبط';
+                          }
+                          return null;
+                        },
+                      );
+                      final dateField = DateField(
+                        label: 'تاريخ الافتتاح *',
+                        value: _openedOn,
+                        enabled: !_submitting,
+                        onChanged: (v) {
+                          if (v != null) setState(() => _openedOn = v);
+                        },
+                      );
+                      if (isNarrow) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            last4Field,
+                            const SizedBox(height: 12),
+                            dateField,
+                          ],
+                        );
+                      }
+                      return Row(
                         children: [
-                          last4Field,
-                          const SizedBox(height: 12),
-                          dateField,
+                          Expanded(child: last4Field),
+                          const SizedBox(width: 12),
+                          Expanded(child: dateField),
                         ],
                       );
-                    }
-                    return Row(
-                      children: [
-                        Expanded(child: last4Field),
-                        const SizedBox(width: 12),
-                        Expanded(child: dateField),
-                      ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _openingBalanceController,
-                  enabled: !_submitting,
-                  textDirection: TextDirection.ltr,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
+                    },
                   ),
-                  decoration: const InputDecoration(
-                    labelText: 'الرصيد الافتتاحي *',
-                    hintText: '0.00',
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _openingBalanceController,
+                    enabled: !_submitting,
+                    textDirection: TextDirection.ltr,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'الرصيد الافتتاحي *',
+                      hintText: '0.00',
+                    ),
+                    validator: (v) =>
+                        validatePositiveMoneyString(v, allowZero: true),
                   ),
-                  validator: (v) =>
-                      validatePositiveMoneyString(v, allowZero: true),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: _submitting ? null : _submit,
+            child: _submitting
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text('إنشاء الحساب'),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
-          child: const Text('إلغاء'),
-        ),
-        FilledButton(
-          onPressed: _submitting ? null : _submit,
-          child: _submitting
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('إنشاء الحساب'),
-        ),
-      ],
     );
   }
 }

@@ -7,11 +7,7 @@ import '../../widgets/widgets.dart';
 import 'bank_dialogs.dart';
 
 class BanksScreen extends StatefulWidget {
-  const BanksScreen({
-    super.key,
-    required this.apiService,
-    this.currentUser,
-  });
+  const BanksScreen({super.key, required this.apiService, this.currentUser});
 
   final ApiService apiService;
   final UserModel? currentUser;
@@ -65,6 +61,7 @@ class _BanksScreenState extends State<BanksScreen> {
       nextSelected ??= list.isNotEmpty ? list.first : null;
       setState(() {
         _accounts = list;
+        if (_selectedAccount?.id != nextSelected?.id) _statement = null;
         _selectedAccount = nextSelected;
         _loadingAccounts = false;
       });
@@ -82,7 +79,10 @@ class _BanksScreenState extends State<BanksScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _accountsError = 'تعذر تحميل الحسابات البنكية: $e';
+        _accountsError = AppErrorMessages.friendly(
+          e,
+          fallback: 'تعذر تحميل الحسابات البنكية.',
+        );
         _loadingAccounts = false;
       });
     }
@@ -118,7 +118,10 @@ class _BanksScreenState extends State<BanksScreen> {
     } catch (e) {
       if (!mounted || requestSeq != _statementRequestSeq) return;
       setState(() {
-        _statementError = 'تعذر تحميل كشف الحساب البنكي: $e';
+        _statementError = AppErrorMessages.friendly(
+          e,
+          fallback: 'تعذر تحميل كشف الحساب البنكي.',
+        );
         _loadingStatement = false;
       });
     }
@@ -132,7 +135,9 @@ class _BanksScreenState extends State<BanksScreen> {
     if (created != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('تم إنشاء الحساب البنكي ${created.bankAccount.displayName}'),
+          content: Text(
+            'تم إنشاء الحساب البنكي ${created.bankAccount.displayName}',
+          ),
         ),
       );
       await _loadAccounts(keepSelectedId: created.bankAccount.id);
@@ -165,61 +170,58 @@ class _BanksScreenState extends State<BanksScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-          SectionCard(
-            title: 'الحسابات البنكية (${_accounts.length})',
-            subtitle: 'اختر حسابًا بنكيًا لعرض كشف الحركات وأرشيف الإثباتات والمرفقات',
-            trailing: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: _loadingAccounts ? null : () => _loadAccounts(),
-                  icon: const Icon(Icons.refresh, size: 18),
-                  label: const Text('تحديث'),
-                ),
-                if (!_isReadOnly)
-                  FilledButton.icon(
-                    onPressed: _onCreateBankAccount,
-                    icon: const Icon(Icons.add, size: 18),
-                    label: const Text('حساب بنكي جديد'),
+            SectionCard(
+              title: 'الحسابات البنكية (${_accounts.length})',
+              subtitle: 'اختر حسابًا بنكيًا لعرض كشف الحركات وأرشيف الإثباتات والمرفقات',
+              trailing: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _loadingAccounts ? null : () => _loadAccounts(),
+                    icon: const Icon(Icons.refresh, size: 18),
+                    label: const Text('تحديث'),
                   ),
-              ],
+                  if (!_isReadOnly)
+                    FilledButton.icon(
+                      onPressed: _onCreateBankAccount,
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('حساب بنكي جديد'),
+                    ),
+                ],
+              ),
+              child: _accountsError != null
+                  ? ErrorBanner(
+                      message: _accountsError!,
+                      onRetry: () => _loadAccounts(),
+                    )
+                  : _loadingAccounts && _accounts.isEmpty
+                  ? const LoadingView(message: 'جاري تحميل الحسابات البنكية...')
+                  : _accounts.isEmpty
+                  ? EmptyState(
+                      title: 'لا توجد حسابات بنكية مسجلة',
+                      subtitle: 'أضف حسابًا بنكيًا لتسجيل التحويلات والشيكات وكشوف الحساب.',
+                      icon: Icons.account_balance_outlined,
+                      action: _isReadOnly
+                          ? null
+                          : FilledButton.icon(
+                              onPressed: _onCreateBankAccount,
+                              icon: const Icon(Icons.add),
+                              label: const Text('إضافة حساب بنكي'),
+                            ),
+                    )
+                  : Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: _accounts.map(_buildBankAccountCard).toList(),
+                    ),
             ),
-            child: _accountsError != null
-                ? ErrorBanner(
-                    message: _accountsError!,
-                    onRetry: () => _loadAccounts(),
-                  )
-                : _loadingAccounts
-                    ? const LoadingView(message: 'جاري تحميل الحسابات البنكية...')
-                    : _accounts.isEmpty
-                        ? EmptyState(
-                            title: 'لا توجد حسابات بنكية مسجلة',
-                            subtitle:
-                                'أضف حسابًا بنكيًا لتسجيل التحويلات والشيكات وكشوف الحساب.',
-                            icon: Icons.account_balance_outlined,
-                            action: _isReadOnly
-                                ? null
-                                : FilledButton.icon(
-                                    onPressed: _onCreateBankAccount,
-                                    icon: const Icon(Icons.add),
-                                    label: const Text('إضافة حساب بنكي'),
-                                  ),
-                          )
-                        : Wrap(
-                            spacing: 12,
-                            runSpacing: 12,
-                            children: _accounts
-                                .map(_buildBankAccountCard)
-                                .toList(),
-                          ),
-          ),
-          if (_selectedAccount != null) ...[
-            const SizedBox(height: 16),
-            _buildStatementSection(_selectedAccount!),
+            if (_selectedAccount != null) ...[
+              const SizedBox(height: 16),
+              _buildStatementSection(_selectedAccount!),
+            ],
           ],
-        ],
-      ),
+        ),
       ),
     );
   }
@@ -230,7 +232,10 @@ class _BanksScreenState extends State<BanksScreen> {
       borderRadius: BorderRadius.circular(12),
       onTap: () {
         if (_selectedAccount?.id == acc.id) return;
-        setState(() => _selectedAccount = acc);
+        setState(() {
+          _selectedAccount = acc;
+          _statement = null;
+        });
         _loadStatement(acc.id);
       },
       child: Container(
@@ -253,7 +258,9 @@ class _BanksScreenState extends State<BanksScreen> {
               children: [
                 Icon(
                   Icons.account_balance_rounded,
-                  color: isSelected ? AppTheme.primaryColor : AppTheme.textSecondary,
+                  color: isSelected
+                      ? AppTheme.primaryColor
+                      : AppTheme.textSecondary,
                   size: 20,
                 ),
                 const SizedBox(width: 8),
@@ -317,7 +324,8 @@ class _BanksScreenState extends State<BanksScreen> {
   Widget _buildStatementSection(BankAccountModel account) {
     return SectionCard(
       title: 'كشف الحساب البنكي وأرشيف الإثباتات — ${account.displayName}',
-      subtitle: 'تصفية الحركات البنكية حسب الفترة الزمنية ومعاينة/تنزيل المرفقات',
+      subtitle:
+          'تصفية الحركات البنكية حسب الفترة الزمنية ومعاينة/تنزيل المرفقات',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -374,12 +382,15 @@ class _BanksScreenState extends State<BanksScreen> {
               onRetry: () => _loadStatement(account.id),
             )
           else if (_loadingStatement && _statement == null)
-            _buildStatementSkeleton()
+            const LoadingView(message: 'جاري تحميل كشف الحساب...')
           else if (_statement != null) ...[
-            if (_loadingStatement) ...[
-              const LinearProgressIndicator(minHeight: 3),
-              const SizedBox(height: 8),
-            ],
+            SizedBox(
+              height: 3,
+              child: _loadingStatement
+                  ? const LinearProgressIndicator(minHeight: 3)
+                  : null,
+            ),
+            const SizedBox(height: 8),
             Opacity(
               opacity: _loadingStatement ? 0.65 : 1.0,
               child: Column(
@@ -436,41 +447,6 @@ class _BanksScreenState extends State<BanksScreen> {
     );
   }
 
-  Widget _buildStatementSkeleton() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: List.generate(
-            4,
-            (_) => Container(
-              width: 180,
-              height: 76,
-              decoration: BoxDecoration(
-                color: AppTheme.borderColor.withValues(alpha: 0.35),
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-        ...List.generate(
-          3,
-          (_) => Container(
-            height: 64,
-            margin: const EdgeInsets.only(bottom: 10),
-            decoration: BoxDecoration(
-              color: AppTheme.borderColor.withValues(alpha: 0.25),
-              borderRadius: BorderRadius.circular(10),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget _buildMobileTransactionsList() {
     return Column(
       children: _statement!.transactions.map((tx) {
@@ -491,7 +467,7 @@ class _BanksScreenState extends State<BanksScreen> {
                   children: [
                     Text(
                       tx.effectiveDate,
-                      style: const TextStyle(
+                      style: AppTypography.tabular(
                         fontWeight: FontWeight.w700,
                         fontSize: 13,
                         color: AppTheme.textSecondary,
@@ -508,16 +484,17 @@ class _BanksScreenState extends State<BanksScreen> {
                 const SizedBox(height: 8),
                 Text(
                   '${AppFormatters.bankTransactionTypeLabel(tx.transactionType)} • $partyAndVoucher',
-                  style: const TextStyle(
+                  style: AppTypography.code(
                     fontWeight: FontWeight.w600,
                     fontSize: 14,
                   ),
                 ),
-                if (tx.bankReference != null && tx.bankReference!.isNotEmpty) ...[
+                if (tx.bankReference != null &&
+                    tx.bankReference!.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Text(
                     'المرجع: ${tx.bankReference}',
-                    style: const TextStyle(
+                    style: AppTypography.code(
                       fontSize: 12.5,
                       color: AppTheme.textSecondary,
                     ),
@@ -576,7 +553,9 @@ class _BanksScreenState extends State<BanksScreen> {
                             ? const SizedBox(
                                 width: 14,
                                 height: 14,
-                                child: CircularProgressIndicator(strokeWidth: 2),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
                               )
                             : const Icon(Icons.attach_file_rounded, size: 16),
                         label: ConstrainedBox(
@@ -602,8 +581,7 @@ class _BanksScreenState extends State<BanksScreen> {
   }
 
   Widget _buildDesktopTransactionsTable() {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
+    return WebDataTableScroll(
       child: DataTable(
         columns: const [
           DataColumn(label: Text('التاريخ')),
@@ -614,101 +592,100 @@ class _BanksScreenState extends State<BanksScreen> {
           DataColumn(label: Text('المرجع البنكي')),
           DataColumn(label: Text('السند / الطرف')),
           DataColumn(label: Text('المرفقات / الإثباتات')),
-                  ],
-                  rows: _statement!.transactions.map((tx) {
-                    final isInflow = tx.direction == 'inflow';
-                    final partyAndVoucher = tx.voucher != null
-                        ? '${tx.voucher!.voucherNo ?? '#${tx.voucher!.id}'} • ${tx.voucher!.partyName}'
-                        : (tx.note ?? '—');
+        ],
+        rows: _statement!.transactions.map((tx) {
+          final isInflow = tx.direction == 'inflow';
+          final partyAndVoucher = tx.voucher != null
+              ? '${tx.voucher!.voucherNo ?? '#${tx.voucher!.id}'} • ${tx.voucher!.partyName}'
+              : (tx.note ?? '—');
 
-                    return DataRow(
-                      cells: [
-                        DataCell(Text(tx.effectiveDate)),
-                        DataCell(
-                          Text(
-                            AppFormatters.bankTransactionTypeLabel(
-                              tx.transactionType,
-                            ),
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                        DataCell(
-                          StatusBadge(
-                            label: isInflow ? 'وارد' : 'صادر',
-                            color: isInflow
-                                ? AppTheme.positiveColor
-                                : AppTheme.negativeColor,
-                            icon: isInflow
-                                ? Icons.arrow_downward_rounded
-                                : Icons.arrow_upward_rounded,
-                          ),
-                        ),
-                        DataCell(
-                          MoneyText(
-                            tx.amount,
-                            color: isInflow
-                                ? AppTheme.positiveColor
-                                : AppTheme.negativeColor,
-                          ),
-                        ),
-                        DataCell(
-                          MoneyText(
-                            tx.runningBalance,
-                            color: AppTheme.primaryColor,
-                          ),
-                        ),
-                        DataCell(Text(tx.bankReference ?? '—')),
-                        DataCell(
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 230),
-                            child: Text(
-                              partyAndVoucher,
-                              overflow: TextOverflow.ellipsis,
-                              maxLines: 2,
-                            ),
-                          ),
-                        ),
-                        DataCell(
-                          tx.attachments.isEmpty
-                              ? const Text(
-                                  '—',
-                                  style: TextStyle(color: AppTheme.textSecondary),
-                                )
-                              : Wrap(
-                                  spacing: 6,
-                                  runSpacing: 4,
-                                  children: tx.attachments.map((att) {
-                                    final busy = _downloadingAttachmentIds
-                                        .contains(att.id);
-                                    return ActionChip(
-                                      avatar: busy
-                                          ? const SizedBox(
-                                              width: 14,
-                                              height: 14,
-                                              child: CircularProgressIndicator(
-                                                strokeWidth: 2,
-                                              ),
-                                            )
-                                          : const Icon(
-                                              Icons.attach_file_rounded,
-                                              size: 16,
-                                            ),
-                                      label: Text(
-                                        att.originalName,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      onPressed: busy
-                                          ? null
-                                          : () => _onDownloadProof(att),
-                                    );
-                                  }).toList(),
-                                ),
-                        ),
-                      ],
-                    );
-                  }).toList(),
+          return DataRow(
+            cells: [
+              DataCell(Text(tx.effectiveDate, style: AppTypography.tabular())),
+              DataCell(
+                Text(
+                  AppFormatters.bankTransactionTypeLabel(tx.transactionType),
+                  style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
-              );
+              ),
+              DataCell(
+                StatusBadge(
+                  label: isInflow ? 'وارد' : 'صادر',
+                  color: isInflow
+                      ? AppTheme.positiveColor
+                      : AppTheme.negativeColor,
+                  icon: isInflow
+                      ? Icons.arrow_downward_rounded
+                      : Icons.arrow_upward_rounded,
+                ),
+              ),
+              DataCell(
+                MoneyText(
+                  tx.amount,
+                  color: isInflow
+                      ? AppTheme.positiveColor
+                      : AppTheme.negativeColor,
+                ),
+              ),
+              DataCell(
+                MoneyText(tx.runningBalance, color: AppTheme.primaryColor),
+              ),
+              DataCell(
+                Text(tx.bankReference ?? '—', style: AppTypography.code()),
+              ),
+              DataCell(
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 230),
+                  child: Text(
+                    partyAndVoucher,
+                    style: AppTypography.code(),
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 2,
+                  ),
+                ),
+              ),
+              DataCell(
+                tx.attachments.isEmpty
+                    ? const Text(
+                        '—',
+                        style: TextStyle(color: AppTheme.textSecondary),
+                      )
+                    : Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: tx.attachments.map((att) {
+                          final busy = _downloadingAttachmentIds.contains(
+                            att.id,
+                          );
+                          return ActionChip(
+                            avatar: busy
+                                ? const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(
+                                    Icons.attach_file_rounded,
+                                    size: 16,
+                                  ),
+                            label: Text(
+                              att.originalName,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onPressed: busy
+                                ? null
+                                : () => _onDownloadProof(att),
+                          );
+                        }).toList(),
+                      ),
+              ),
+            ],
+          );
+        }).toList(),
+      ),
+    );
   }
 }
 

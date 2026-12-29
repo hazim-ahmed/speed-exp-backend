@@ -26,18 +26,13 @@ Future<ProjectModel?> showProjectFormDialog(
   return showDialog<ProjectModel>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => _ProjectFormDialog(
-      apiService: apiService,
-      existing: existing,
-    ),
+    builder: (_) =>
+        _ProjectFormDialog(apiService: apiService, existing: existing),
   );
 }
 
 class _ProjectFormDialog extends StatefulWidget {
-  const _ProjectFormDialog({
-    required this.apiService,
-    this.existing,
-  });
+  const _ProjectFormDialog({required this.apiService, this.existing});
 
   final ApiService apiService;
   final ProjectModel? existing;
@@ -62,9 +57,7 @@ class _ProjectFormDialogState extends State<_ProjectFormDialog> {
     _codeController = TextEditingController(
       text: widget.existing?.costCenterCode ?? '',
     );
-    _nameController = TextEditingController(
-      text: widget.existing?.name ?? '',
-    );
+    _nameController = TextEditingController(text: widget.existing?.name ?? '');
     _status = widget.existing?.status ?? 'active';
   }
 
@@ -107,7 +100,7 @@ class _ProjectFormDialogState extends State<_ProjectFormDialog> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'حدث خطأ غير متوقع: $e';
+        _error = AppErrorMessages.friendly(e);
         _submitting = false;
       });
     }
@@ -115,85 +108,110 @@ class _ProjectFormDialogState extends State<_ProjectFormDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(_isEdit ? 'تعديل بيانات المشروع' : 'إنشاء مشروع جديد'),
-      content: SizedBox(
-        width: 440,
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (_error != null) ...[
-                ErrorBanner(
-                  message: _error!,
-                  onDismiss: () => setState(() => _error = null),
+    return KeyboardDialogScope(
+      isSubmitting: _submitting,
+      onSubmit: _submit,
+      onCancel: () => Navigator.of(context).pop(),
+      child: Focus(
+        autofocus: true,
+        skipTraversal: true,
+        child: AlertDialog(
+          title: Text(_isEdit ? 'تعديل بيانات المشروع' : 'إنشاء مشروع جديد'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ActiveCompanyBanner(client: widget.apiService.client),
+                      const SizedBox(height: 12),
+                      if (_error != null) ...[
+                        ErrorBanner(
+                          message: _error!,
+                          onDismiss: () => setState(() => _error = null),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      TextFormField(
+                        controller: _codeController,
+                        enabled: !_isEdit && !_submitting,
+                        textDirection: TextDirection.ltr,
+                        decoration: const InputDecoration(
+                          labelText: 'رمز مركز التكلفة *',
+                          hintText: 'مثال: 111',
+                        ),
+                        validator: (v) {
+                          if (_isEdit) return null;
+                          if (v == null || v.trim().isEmpty) {
+                            return 'يرجى إدخال رمز مركز التكلفة';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _nameController,
+                        enabled: !_submitting,
+                        decoration: const InputDecoration(
+                          labelText: 'اسم المشروع *',
+                          hintText: 'مثال: مشروع 111',
+                        ),
+                        validator: (v) => (v == null || v.trim().isEmpty)
+                            ? 'يرجى إدخال اسم المشروع'
+                            : null,
+                      ),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        initialValue: _status,
+                        decoration: const InputDecoration(
+                          labelText: 'حالة المشروع',
+                        ),
+                        items: const [
+                          DropdownMenuItem(value: 'active', child: Text('نشط')),
+                          DropdownMenuItem(
+                            value: 'completed',
+                            child: Text('مكتمل'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'on_hold',
+                            child: Text('متوقف مؤقتًا'),
+                          ),
+                        ],
+                        onChanged: _submitting
+                            ? null
+                            : (v) {
+                                if (v != null) setState(() => _status = v);
+                              },
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 12),
-              ],
-              TextFormField(
-                controller: _codeController,
-                enabled: !_isEdit && !_submitting,
-                textDirection: TextDirection.ltr,
-                decoration: const InputDecoration(
-                  labelText: 'رمز مركز التكلفة *',
-                  hintText: 'مثال: 111',
-                ),
-                validator: (v) {
-                  if (_isEdit) return null;
-                  if (v == null || v.trim().isEmpty) {
-                    return 'يرجى إدخال رمز مركز التكلفة';
-                  }
-                  return null;
-                },
               ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _nameController,
-                enabled: !_submitting,
-                decoration: const InputDecoration(
-                  labelText: 'اسم المشروع *',
-                  hintText: 'مثال: مشروع 111',
-                ),
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? 'يرجى إدخال اسم المشروع' : null,
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: _status,
-                decoration: const InputDecoration(labelText: 'حالة المشروع'),
-                items: const [
-                  DropdownMenuItem(value: 'active', child: Text('نشط')),
-                  DropdownMenuItem(value: 'completed', child: Text('مكتمل')),
-                  DropdownMenuItem(value: 'on_hold', child: Text('متوقف مؤقتًا')),
-                ],
-                onChanged: _submitting
-                    ? null
-                    : (v) {
-                        if (v != null) setState(() => _status = v);
-                      },
-              ),
-            ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: _submitting ? null : _submit,
+              child: _submitting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(_isEdit ? 'حفظ التعديلات' : 'إنشاء المشروع'),
+            ),
+          ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
-          child: const Text('إلغاء'),
-        ),
-        FilledButton(
-          onPressed: _submitting ? null : _submit,
-          child: _submitting
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Text(_isEdit ? 'حفظ التعديلات' : 'إنشاء المشروع'),
-        ),
-      ],
     );
   }
 }
@@ -206,18 +224,13 @@ Future<ExpenseCategoryModel?> showExpenseCategoryDialog(
   return showDialog<ExpenseCategoryModel>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => _ExpenseCategoryDialog(
-      apiService: apiService,
-      existing: existing,
-    ),
+    builder: (_) =>
+        _ExpenseCategoryDialog(apiService: apiService, existing: existing),
   );
 }
 
 class _ExpenseCategoryDialog extends StatefulWidget {
-  const _ExpenseCategoryDialog({
-    required this.apiService,
-    this.existing,
-  });
+  const _ExpenseCategoryDialog({required this.apiService, this.existing});
 
   final ApiService apiService;
   final ExpenseCategoryModel? existing;
@@ -272,7 +285,7 @@ class _ExpenseCategoryDialogState extends State<_ExpenseCategoryDialog> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'حدث خطأ غير متوقع: $e';
+        _error = AppErrorMessages.friendly(e);
         _submitting = false;
       });
     }
@@ -280,54 +293,63 @@ class _ExpenseCategoryDialogState extends State<_ExpenseCategoryDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(_isEdit ? 'تعديل بند المصروف' : 'إضافة بند مصروف جديد'),
-      content: SizedBox(
-        width: 400,
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (_error != null) ...[
-                ErrorBanner(
-                  message: _error!,
-                  onDismiss: () => setState(() => _error = null),
-                ),
-                const SizedBox(height: 12),
-              ],
-              TextFormField(
-                controller: _nameController,
-                enabled: !_submitting,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'اسم البند *',
-                  hintText: 'مثال: مواد بناء / نقل / عمالة يومية',
-                ),
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? 'يرجى إدخال اسم البند' : null,
+    return KeyboardDialogScope(
+      isSubmitting: _submitting,
+      onSubmit: _submit,
+      onCancel: () => Navigator.of(context).pop(),
+      child: AlertDialog(
+        title: Text(_isEdit ? 'تعديل بند المصروف' : 'إضافة بند مصروف جديد'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: SizedBox(
+            width: double.maxFinite,
+            child: Form(
+              key: _formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_error != null) ...[
+                    ErrorBanner(
+                      message: _error!,
+                      onDismiss: () => setState(() => _error = null),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  TextFormField(
+                    controller: _nameController,
+                    enabled: !_submitting,
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      labelText: 'اسم البند *',
+                      hintText: 'مثال: مواد بناء / نقل / عمالة يومية',
+                    ),
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'يرجى إدخال اسم البند'
+                        : null,
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: _submitting ? null : _submit,
+            child: _submitting
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Text(_isEdit ? 'حفظ' : 'إضافة'),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
-          child: const Text('إلغاء'),
-        ),
-        FilledButton(
-          onPressed: _submitting ? null : _submit,
-          child: _submitting
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Text(_isEdit ? 'حفظ' : 'إضافة'),
-        ),
-      ],
     );
   }
 }
@@ -413,7 +435,7 @@ class _ProjectRevenueDialogState extends State<_ProjectRevenueDialog> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'حدث خطأ غير متوقع: $e';
+        _error = AppErrorMessages.friendly(e);
         _submitting = false;
       });
     }
@@ -421,131 +443,146 @@ class _ProjectRevenueDialogState extends State<_ProjectRevenueDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('إثبات إيراد مشروع جديد'),
-      content: SizedBox(
-        width: 480,
-        child: SingleChildScrollView(
-          child: Form(
-            key: _formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppTheme.primaryColor.withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    'المشروع: ${widget.projectDisplayName}',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.primaryColor,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                if (_error != null) ...[
-                  ErrorBanner(
-                    message: _error!,
-                    onDismiss: () => setState(() => _error = null),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                TextFormField(
-                  controller: _clientController,
-                  enabled: !_submitting,
-                  decoration: const InputDecoration(
-                    labelText: 'اسم العميل / الجهة المالكة *',
-                  ),
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'يرجى إدخال اسم العميل'
-                      : null,
-                ),
-                const SizedBox(height: 12),
-                Builder(
-                  builder: (context) {
-                    final isNarrow = MediaQuery.sizeOf(context).width < 460;
-                    final amountField = TextFormField(
-                      controller: _amountController,
-                      enabled: !_submitting,
-                      textDirection: TextDirection.ltr,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
+    return KeyboardDialogScope(
+      isSubmitting: _submitting,
+      onSubmit: _submit,
+      onCancel: () => Navigator.of(context).pop(),
+      child: Focus(
+        autofocus: true,
+        skipTraversal: true,
+        child: AlertDialog(
+          title: const Text('إثبات إيراد مشروع جديد'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ActiveCompanyBanner(client: widget.apiService.client),
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppTheme.primaryColor.withValues(alpha: 0.06),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          'المشروع: ${widget.projectDisplayName}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.primaryColor,
+                          ),
+                        ),
                       ),
-                      decoration: const InputDecoration(
-                        labelText: 'المبلغ المثبت *',
-                        hintText: '0.00',
-                      ),
-                      validator: validatePositiveMoneyString,
-                    );
-                    final dateField = DateField(
-                      label: 'تاريخ الإثبات *',
-                      value: _effectiveDate,
-                      enabled: !_submitting,
-                      onChanged: (v) {
-                        if (v != null) setState(() => _effectiveDate = v);
-                      },
-                    );
-                    if (isNarrow) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          amountField,
-                          const SizedBox(height: 12),
-                          dateField,
-                        ],
-                      );
-                    }
-                    return Row(
-                      children: [
-                        Expanded(child: amountField),
-                        const SizedBox(width: 12),
-                        Expanded(child: dateField),
+                      const SizedBox(height: 12),
+                      if (_error != null) ...[
+                        ErrorBanner(
+                          message: _error!,
+                          onDismiss: () => setState(() => _error = null),
+                        ),
+                        const SizedBox(height: 12),
                       ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _refController,
-                  enabled: !_submitting,
-                  decoration: const InputDecoration(
-                    labelText: 'رقم المرجع / المستخلص (اختياري)',
+                      TextFormField(
+                        controller: _clientController,
+                        enabled: !_submitting,
+                        decoration: const InputDecoration(
+                          labelText: 'اسم العميل / الجهة المالكة *',
+                        ),
+                        validator: (v) => (v == null || v.trim().isEmpty)
+                            ? 'يرجى إدخال اسم العميل'
+                            : null,
+                      ),
+                      const SizedBox(height: 12),
+                      Builder(
+                        builder: (context) {
+                          final isNarrow =
+                              MediaQuery.sizeOf(context).width < 460;
+                          final amountField = TextFormField(
+                            controller: _amountController,
+                            enabled: !_submitting,
+                            textDirection: TextDirection.ltr,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: const InputDecoration(
+                              labelText: 'المبلغ المثبت *',
+                              hintText: '0.00',
+                            ),
+                            validator: validatePositiveMoneyString,
+                          );
+                          final dateField = DateField(
+                            label: 'تاريخ الإثبات *',
+                            value: _effectiveDate,
+                            enabled: !_submitting,
+                            onChanged: (v) {
+                              if (v != null) setState(() => _effectiveDate = v);
+                            },
+                          );
+                          if (isNarrow) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                amountField,
+                                const SizedBox(height: 12),
+                                dateField,
+                              ],
+                            );
+                          }
+                          return Row(
+                            children: [
+                              Expanded(child: amountField),
+                              const SizedBox(width: 12),
+                              Expanded(child: dateField),
+                            ],
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _refController,
+                        enabled: !_submitting,
+                        decoration: const InputDecoration(
+                          labelText: 'رقم المرجع / المستخلص (اختياري)',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _descController,
+                        enabled: !_submitting,
+                        maxLines: 2,
+                        decoration: const InputDecoration(
+                          labelText: 'البيان / الوصف (اختياري)',
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _descController,
-                  enabled: !_submitting,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'البيان / الوصف (اختياري)',
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: _submitting ? null : _submit,
+              child: _submitting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('إثبات الإيراد'),
+            ),
+          ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
-          child: const Text('إلغاء'),
-        ),
-        FilledButton(
-          onPressed: _submitting ? null : _submit,
-          child: _submitting
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('إثبات الإيراد'),
-        ),
-      ],
     );
   }
 }
@@ -591,7 +628,8 @@ class _ProjectCostEntryDialog extends StatefulWidget {
   final String initialCostType;
 
   @override
-  State<_ProjectCostEntryDialog> createState() => _ProjectCostEntryDialogState();
+  State<_ProjectCostEntryDialog> createState() =>
+      _ProjectCostEntryDialogState();
 }
 
 class _ProjectCostEntryDialogState extends State<_ProjectCostEntryDialog> {
@@ -684,7 +722,8 @@ class _ProjectCostEntryDialogState extends State<_ProjectCostEntryDialog> {
   Future<void> _submit() async {
     if (_submitting || !(_formKey.currentState?.validate() ?? false)) return;
 
-    if (_costType == 'contractor_work' && _selectedContractorAccountId == null) {
+    if (_costType == 'contractor_work' &&
+        _selectedContractorAccountId == null) {
       setState(() => _error = 'لا يوجد حساب مقاول مفتوح على هذا المشروع');
       return;
     }
@@ -710,8 +749,9 @@ class _ProjectCostEntryDialogState extends State<_ProjectCostEntryDialog> {
         widget.projectId,
         costType: _costType,
         expenseCategoryId: resolvedCategoryId,
-        contractorAccountId:
-            _costType == 'contractor_work' ? _selectedContractorAccountId : null,
+        contractorAccountId: _costType == 'contractor_work'
+            ? _selectedContractorAccountId
+            : null,
         amount: _amountController.text.trim(),
         effectiveDate: _effectiveDate,
         referenceNo: _refController.text.trim().isEmpty
@@ -732,7 +772,7 @@ class _ProjectCostEntryDialogState extends State<_ProjectCostEntryDialog> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'حدث خطأ غير متوقع: $e';
+        _error = AppErrorMessages.friendly(e);
         _submitting = false;
       });
     }
@@ -761,7 +801,8 @@ class _ProjectCostEntryDialogState extends State<_ProjectCostEntryDialog> {
           break;
         }
       }
-      final label = existing?.name ??
+      final label =
+          existing?.name ??
           (fallbackName != null && fallbackName.trim().isNotEmpty
               ? fallbackName.trim()
               : 'بند #$ensureIncludedId');
@@ -782,318 +823,343 @@ class _ProjectCostEntryDialogState extends State<_ProjectCostEntryDialog> {
     final selectedContractor = _selectedContractor;
     final derivedFromContractor =
         selectedContractor?.expenseCategoryId != null &&
-            _contractorCategoryId == selectedContractor?.expenseCategoryId;
+        _contractorCategoryId == selectedContractor?.expenseCategoryId;
 
     final contractorCatItems = _buildCategoryDropdownItems(
       ensureIncludedId: _contractorCategoryId,
       fallbackName: selectedContractor?.expenseCategoryName,
     );
 
-    return AlertDialog(
-      title: const Text('إثبات تكلفة مشروع / عمل مقاول منفذ'),
-      content: SizedBox(
-        width: 500,
-        child: SingleChildScrollView(
-          child: Form(
-            key: _formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppTheme.primaryColor.withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    'المشروع: ${widget.projectDisplayName}',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.primaryColor,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                if (_error != null) ...[
-                  ErrorBanner(
-                    message: _error!,
-                    onDismiss: () => setState(() => _error = null),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(
-                      value: 'direct_expense',
-                      label: Text('مصروف مباشر'),
-                      icon: Icon(Icons.receipt_long_outlined, size: 18),
-                    ),
-                    ButtonSegment(
-                      value: 'contractor_work',
-                      label: Text('عمل مقاول منفذ'),
-                      icon: Icon(Icons.engineering_outlined, size: 18),
-                    ),
-                  ],
-                  selected: {_costType},
-                  onSelectionChanged: _submitting
-                      ? null
-                      : (selection) {
-                          setState(() {
-                            _costType = selection.first;
-                            _error = null;
-                          });
-                        },
-                ),
-                const SizedBox(height: 14),
-                if (_costType == 'direct_expense') ...[
-                  if (activeCats.isEmpty)
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const ErrorBanner(
-                          message:
-                              'لا توجد بنود مصروف نشطة حاليًا. أضف بند مصروف لتصنيف هذه التكلفة.',
+    return KeyboardDialogScope(
+      isSubmitting: _submitting,
+      onSubmit:
+          _costType == 'contractor_work' && widget.projectContractors.isEmpty
+          ? null
+          : _submit,
+      onCancel: () => Navigator.of(context).pop(),
+      child: Focus(
+        autofocus: true,
+        skipTraversal: true,
+        child: AlertDialog(
+          title: const Text('إثبات تكلفة مشروع / عمل مقاول منفذ'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 500),
+            child: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ActiveCompanyBanner(client: widget.apiService.client),
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppTheme.primaryColor.withValues(alpha: 0.06),
+                          borderRadius: BorderRadius.circular(8),
                         ),
-                        const SizedBox(height: 8),
-                        Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: OutlinedButton.icon(
-                            onPressed: _submitting ? null : _onQuickAddCategory,
-                            icon: const Icon(Icons.add, size: 18),
-                            label: const Text('إضافة بند مصروف جديد'),
+                        child: Text(
+                          'المشروع: ${widget.projectDisplayName}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.primaryColor,
                           ),
                         ),
+                      ),
+                      const SizedBox(height: 12),
+                      if (_error != null) ...[
+                        ErrorBanner(
+                          message: _error!,
+                          onDismiss: () => setState(() => _error = null),
+                        ),
+                        const SizedBox(height: 12),
                       ],
-                    )
-                  else
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: DropdownButtonFormField<int>(
-                            key: ValueKey('direct-cat-$_selectedCategoryId'),
-                            initialValue: _selectedCategoryId,
+                      SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment(
+                            value: 'direct_expense',
+                            label: Text('مصروف مباشر'),
+                            icon: Icon(Icons.receipt_long_outlined, size: 18),
+                          ),
+                          ButtonSegment(
+                            value: 'contractor_work',
+                            label: Text('عمل مقاول منفذ'),
+                            icon: Icon(Icons.engineering_outlined, size: 18),
+                          ),
+                        ],
+                        selected: {_costType},
+                        onSelectionChanged: _submitting
+                            ? null
+                            : (selection) {
+                                setState(() {
+                                  _costType = selection.first;
+                                  _error = null;
+                                });
+                              },
+                      ),
+                      const SizedBox(height: 14),
+                      if (_costType == 'direct_expense') ...[
+                        if (activeCats.isEmpty)
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const ErrorBanner(
+                                message: 'لا توجد بنود مصروف نشطة حاليًا. أضف بند مصروف لتصنيف هذه التكلفة.',
+                              ),
+                              const SizedBox(height: 8),
+                              Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: OutlinedButton.icon(
+                                  onPressed: _submitting
+                                      ? null
+                                      : _onQuickAddCategory,
+                                  icon: const Icon(Icons.add, size: 18),
+                                  label: const Text('إضافة بند مصروف جديد'),
+                                ),
+                              ),
+                            ],
+                          )
+                        else
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: DropdownButtonFormField<int>(
+                                  key: ValueKey(
+                                    'direct-cat-$_selectedCategoryId',
+                                  ),
+                                  initialValue: _selectedCategoryId,
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(
+                                    labelText: 'بند المصروف *',
+                                    hintText: 'اختر بند المصروف (إلزامي)...',
+                                  ),
+                                  items: _buildCategoryDropdownItems(
+                                    ensureIncludedId: _selectedCategoryId,
+                                  ),
+                                  onChanged: _submitting
+                                      ? null
+                                      : (v) => setState(() {
+                                          _selectedCategoryId = v;
+                                          _error = null;
+                                        }),
+                                  validator: (v) => v == null
+                                      ? 'يرجى اختيار بند المصروف'
+                                      : null,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              IconButton.outlined(
+                                tooltip: 'إضافة بند مصروف جديد',
+                                onPressed: _submitting
+                                    ? null
+                                    : _onQuickAddCategory,
+                                icon: const Icon(Icons.add),
+                              ),
+                            ],
+                          ),
+                      ] else ...[
+                        if (widget.projectContractors.isEmpty)
+                          const ErrorBanner(
+                            message: 'لا يوجد مقاولون لديهم حساب اتفاق مفتوح على هذا المشروع. افتح حساب مقاول للمشروع من شاشة المقاولين أولًا.',
+                          )
+                        else ...[
+                          DropdownButtonFormField<int>(
+                            initialValue: _selectedContractorAccountId,
                             isExpanded: true,
                             decoration: const InputDecoration(
-                              labelText: 'بند المصروف *',
-                              hintText: 'اختر بند المصروف (إلزامي)...',
+                              labelText: 'حساب المقاول على المشروع *',
                             ),
-                            items: _buildCategoryDropdownItems(
-                              ensureIncludedId: _selectedCategoryId,
-                            ),
+                            items: widget.projectContractors
+                                .map(
+                                  (c) => DropdownMenuItem<int>(
+                                    value: c.accountId,
+                                    child: Text(
+                                      '${c.contractorName} — ${c.expenseCategoryName != null ? "[${c.expenseCategoryName}] " : ""}${c.workDescription} (اتفاق: ${AppFormatters.formatMoney(c.currentAgreedAmount)})',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
                             onChanged: _submitting
                                 ? null
-                                : (v) => setState(() {
-                                      _selectedCategoryId = v;
+                                : (v) {
+                                    ContractorAccountStatement? nextStmt;
+                                    for (final c in widget.projectContractors) {
+                                      if (c.accountId == v) {
+                                        nextStmt = c;
+                                        break;
+                                      }
+                                    }
+                                    setState(() {
+                                      _selectedContractorAccountId = v;
+                                      _contractorCategoryId =
+                                          nextStmt?.expenseCategoryId;
                                       _error = null;
-                                    }),
+                                    });
+                                  },
                             validator: (v) =>
-                                v == null ? 'يرجى اختيار بند المصروف' : null,
+                                v == null ? 'يرجى اختيار حساب المقاول' : null,
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        IconButton.outlined(
-                          tooltip: 'إضافة بند مصروف جديد',
-                          onPressed: _submitting ? null : _onQuickAddCategory,
-                          icon: const Icon(Icons.add),
-                        ),
-                      ],
-                    ),
-                ] else ...[
-                  if (widget.projectContractors.isEmpty)
-                    const ErrorBanner(
-                      message:
-                          'لا يوجد مقاولون لديهم حساب اتفاق مفتوح على هذا المشروع. افتح حساب مقاول للمشروع من شاشة المقاولين أولًا.',
-                    )
-                  else ...[
-                    DropdownButtonFormField<int>(
-                      initialValue: _selectedContractorAccountId,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'حساب المقاول على المشروع *',
-                      ),
-                      items: widget.projectContractors
-                          .map(
-                            (c) => DropdownMenuItem<int>(
-                              value: c.accountId,
-                              child: Text(
-                                '${c.contractorName} — ${c.expenseCategoryName != null ? "[${c.expenseCategoryName}] " : ""}${c.workDescription} (اتفاق: ${AppFormatters.formatMoney(c.currentAgreedAmount)})',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: _submitting
-                          ? null
-                          : (v) {
-                              ContractorAccountStatement? nextStmt;
-                              for (final c in widget.projectContractors) {
-                                if (c.accountId == v) {
-                                  nextStmt = c;
-                                  break;
-                                }
-                              }
-                              setState(() {
-                                _selectedContractorAccountId = v;
-                                _contractorCategoryId =
-                                    nextStmt?.expenseCategoryId;
-                                _error = null;
-                              });
-                            },
-                      validator: (v) =>
-                          v == null ? 'يرجى اختيار حساب المقاول' : null,
-                    ),
-                    const SizedBox(height: 12),
-                    if (contractorCatItems.isEmpty)
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const ErrorBanner(
-                            message:
-                                'حساب المقاول غير مرتبط ببند مصروف ولا توجد بنود نشطة. يرجى إضافة بند مصروف أولًا.',
-                          ),
-                          const SizedBox(height: 8),
-                          Align(
-                            alignment: AlignmentDirectional.centerStart,
-                            child: OutlinedButton.icon(
-                              onPressed:
-                                  _submitting ? null : _onQuickAddCategory,
-                              icon: const Icon(Icons.add, size: 18),
-                              label: const Text('إضافة بند مصروف جديد'),
-                            ),
-                          ),
-                        ],
-                      )
-                    else
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: DropdownButtonFormField<int>(
-                              key: ValueKey(
-                                'contractor-cat-$_selectedContractorAccountId-$_contractorCategoryId',
-                              ),
-                              initialValue: _contractorCategoryId,
-                              isExpanded: true,
-                              decoration: InputDecoration(
-                                labelText: 'بند المصروف للعمل المنفذ *',
-                                hintText: 'اختر بند المصروف (إلزامي)...',
-                                helperText: derivedFromContractor
-                                    ? 'مُشتق تلقائيًا من بند عقد المقاول (${selectedContractor?.expenseCategoryName ?? "بند محدد"})'
-                                    : (selectedContractor != null &&
-                                            selectedContractor
-                                                    .expenseCategoryId ==
-                                                null
-                                        ? 'حساب المقاول غير مرتبط ببند افتراضي — يجب اختيار البند'
-                                        : null),
-                                helperMaxLines: 2,
-                              ),
-                              items: contractorCatItems,
-                              onChanged: _submitting
-                                  ? null
-                                  : (v) => setState(() {
-                                        _contractorCategoryId = v;
-                                        _error = null;
-                                      }),
-                              validator: (v) => v == null
-                                  ? 'يرجى اختيار بند المصروف المرتبط بعمل المقاول'
-                                  : null,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          IconButton.outlined(
-                            tooltip: 'إضافة بند مصروف جديد',
-                            onPressed:
-                                _submitting ? null : _onQuickAddCategory,
-                            icon: const Icon(Icons.add),
-                          ),
-                        ],
-                      ),
-                  ],
-                ],
-                const SizedBox(height: 12),
-                Builder(
-                  builder: (context) {
-                    final isNarrow = MediaQuery.sizeOf(context).width < 460;
-                    final amountField = TextFormField(
-                      controller: _amountController,
-                      enabled: !_submitting,
-                      textDirection: TextDirection.ltr,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      decoration: const InputDecoration(
-                        labelText: 'قيمة التكلفة المثبتة *',
-                        hintText: '0.00',
-                      ),
-                      validator: validatePositiveMoneyString,
-                    );
-                    final dateField = DateField(
-                      label: 'تاريخ الإثبات *',
-                      value: _effectiveDate,
-                      enabled: !_submitting,
-                      onChanged: (v) {
-                        if (v != null) setState(() => _effectiveDate = v);
-                      },
-                    );
-                    if (isNarrow) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          amountField,
                           const SizedBox(height: 12),
-                          dateField,
+                          if (contractorCatItems.isEmpty)
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                const ErrorBanner(
+                                  message: 'حساب المقاول غير مرتبط ببند مصروف ولا توجد بنود نشطة. يرجى إضافة بند مصروف أولًا.',
+                                ),
+                                const SizedBox(height: 8),
+                                Align(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: OutlinedButton.icon(
+                                    onPressed: _submitting
+                                        ? null
+                                        : _onQuickAddCategory,
+                                    icon: const Icon(Icons.add, size: 18),
+                                    label: const Text('إضافة بند مصروف جديد'),
+                                  ),
+                                ),
+                              ],
+                            )
+                          else
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: DropdownButtonFormField<int>(
+                                    key: ValueKey(
+                                      'contractor-cat-$_selectedContractorAccountId-$_contractorCategoryId',
+                                    ),
+                                    initialValue: _contractorCategoryId,
+                                    isExpanded: true,
+                                    decoration: InputDecoration(
+                                      labelText: 'بند المصروف للعمل المنفذ *',
+                                      hintText: 'اختر بند المصروف (إلزامي)...',
+                                      helperText: derivedFromContractor
+                                          ? 'مُشتق تلقائيًا من بند عقد المقاول (${selectedContractor?.expenseCategoryName ?? "بند محدد"})'
+                                          : (selectedContractor != null &&
+                                                    selectedContractor
+                                                            .expenseCategoryId ==
+                                                        null
+                                                ? 'حساب المقاول غير مرتبط ببند افتراضي — يجب اختيار البند'
+                                                : null),
+                                      helperMaxLines: 2,
+                                    ),
+                                    items: contractorCatItems,
+                                    onChanged: _submitting
+                                        ? null
+                                        : (v) => setState(() {
+                                            _contractorCategoryId = v;
+                                            _error = null;
+                                          }),
+                                    validator: (v) => v == null
+                                        ? 'يرجى اختيار بند المصروف المرتبط بعمل المقاول'
+                                        : null,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                IconButton.outlined(
+                                  tooltip: 'إضافة بند مصروف جديد',
+                                  onPressed: _submitting
+                                      ? null
+                                      : _onQuickAddCategory,
+                                  icon: const Icon(Icons.add),
+                                ),
+                              ],
+                            ),
                         ],
-                      );
-                    }
-                    return Row(
-                      children: [
-                        Expanded(child: amountField),
-                        const SizedBox(width: 12),
-                        Expanded(child: dateField),
                       ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _refController,
-                  enabled: !_submitting,
-                  decoration: const InputDecoration(
-                    labelText: 'رقم المرجع / الفاتورة / المستخلص (اختياري)',
+                      const SizedBox(height: 12),
+                      Builder(
+                        builder: (context) {
+                          final isNarrow =
+                              MediaQuery.sizeOf(context).width < 460;
+                          final amountField = TextFormField(
+                            controller: _amountController,
+                            enabled: !_submitting,
+                            textDirection: TextDirection.ltr,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: const InputDecoration(
+                              labelText: 'قيمة التكلفة المثبتة *',
+                              hintText: '0.00',
+                            ),
+                            validator: validatePositiveMoneyString,
+                          );
+                          final dateField = DateField(
+                            label: 'تاريخ الإثبات *',
+                            value: _effectiveDate,
+                            enabled: !_submitting,
+                            onChanged: (v) {
+                              if (v != null) setState(() => _effectiveDate = v);
+                            },
+                          );
+                          if (isNarrow) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                amountField,
+                                const SizedBox(height: 12),
+                                dateField,
+                              ],
+                            );
+                          }
+                          return Row(
+                            children: [
+                              Expanded(child: amountField),
+                              const SizedBox(width: 12),
+                              Expanded(child: dateField),
+                            ],
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _refController,
+                        enabled: !_submitting,
+                        decoration: const InputDecoration(
+                          labelText:
+                              'رقم المرجع / الفاتورة / المستخلص (اختياري)',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _descController,
+                        enabled: !_submitting,
+                        maxLines: 2,
+                        decoration: const InputDecoration(
+                          labelText: 'البيان / الوصف (اختياري)',
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _descController,
-                  enabled: !_submitting,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'البيان / الوصف (اختياري)',
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: _submitting ? null : _submit,
+              child: _submitting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('إثبات التكلفة'),
+            ),
+          ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
-          child: const Text('إلغاء'),
-        ),
-        FilledButton(
-          onPressed: _submitting ? null : _submit,
-          child: _submitting
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('إثبات التكلفة'),
-        ),
-      ],
     );
   }
 }

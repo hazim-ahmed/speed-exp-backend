@@ -23,6 +23,7 @@ class _ExecutiveOverviewScreenState extends State<ExecutiveOverviewScreen> {
   String? _errorMessage;
   String? _asOfDate;
   ExecutiveOverviewReport? _report;
+  int _requestSeq = 0;
 
   @override
   void initState() {
@@ -31,6 +32,7 @@ class _ExecutiveOverviewScreenState extends State<ExecutiveOverviewScreen> {
   }
 
   Future<void> _loadOverview() async {
+    final seq = ++_requestSeq;
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -39,21 +41,18 @@ class _ExecutiveOverviewScreenState extends State<ExecutiveOverviewScreen> {
       final report = await widget.apiService.getExecutiveOverview(
         asOfDate: _asOfDate,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
         _report = report;
         _isLoading = false;
       });
-    } on ApiException catch (e) {
-      if (!mounted) return;
+    } catch (e) {
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
-        _errorMessage = e.message;
-        _isLoading = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _errorMessage = 'تعذر تحميل ملخص الإدارة. يرجى المحاولة مرة أخرى.';
+        _errorMessage = AppErrorMessages.friendly(
+          e,
+          fallback: 'تعذر تحميل ملخص الإدارة. يرجى المحاولة مرة أخرى.',
+        );
         _isLoading = false;
       });
     }
@@ -71,14 +70,24 @@ class _ExecutiveOverviewScreenState extends State<ExecutiveOverviewScreen> {
           children: [
             _buildHeader(),
             const SizedBox(height: 16),
+            if (_isLoading && _report != null) ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: const LinearProgressIndicator(minHeight: 3),
+              ),
+              const SizedBox(height: 12),
+            ],
             if (_errorMessage != null) ...[
               ErrorBanner(
                 message: _errorMessage!,
                 onRetry: _loadOverview,
+                onDismiss: _report != null
+                    ? () => setState(() => _errorMessage = null)
+                    : null,
               ),
               const SizedBox(height: 16),
             ],
-            if (_isLoading)
+            if (_isLoading && _report == null)
               const LoadingView(message: 'جاري تحميل ملخص الإدارة...')
             else if (_report != null) ...[
               _buildTreasurySection(_report!.treasurySummary),
@@ -211,84 +220,90 @@ class _ExecutiveOverviewScreenState extends State<ExecutiveOverviewScreen> {
                         .toList(),
                   );
                 }
-                return SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(minWidth: constraints.maxWidth),
-                    child: DataTable(
-                      headingRowColor: WidgetStateProperty.all(
-                        AppTheme.surfaceBg,
-                      ),
-                      columns: const [
-                        DataColumn(label: Text('المشرف')),
-                        DataColumn(label: Text('اسم الدخول')),
-                        DataColumn(label: Text('الرصيد الحالي')),
-                        DataColumn(label: Text('إجمالي التمويل')),
-                        DataColumn(label: Text('إجمالي المصروف')),
-                      ],
-                      rows: supervisors.map((s) {
-                        return DataRow(
-                          cells: [
-                            DataCell(
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    s.name,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
+                return WebDataTableScroll(
+                  minWidth: constraints.maxWidth,
+                  child: DataTable(
+                    headingRowColor: WidgetStateProperty.all(
+                      AppTheme.surfaceBg,
+                    ),
+                    columns: const [
+                      DataColumn(label: Text('المشرف')),
+                      DataColumn(label: Text('اسم الدخول')),
+                      DataColumn(label: Text('الرصيد الحالي')),
+                      DataColumn(label: Text('إجمالي التمويل')),
+                      DataColumn(label: Text('إجمالي المصروف')),
+                    ],
+                    rows: supervisors.map((s) {
+                      return DataRow(
+                        cells: [
+                          DataCell(
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  s.name,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                if (s.supervisorCode != null &&
+                                    s.supervisorCode!.isNotEmpty) ...[
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.primaryColor
+                                          .withValues(alpha: 0.1),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      '#${s.supervisorCode}',
+                                      style: AppTypography.code(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppTheme.primaryColor,
+                                      ),
                                     ),
                                   ),
-                                  if (s.supervisorCode != null &&
-                                      s.supervisorCode!.isNotEmpty) ...[
-                                    const SizedBox(width: 6),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: AppTheme.primaryColor
-                                            .withValues(alpha: 0.1),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Text(
-                                        '#${s.supervisorCode}',
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppTheme.primaryColor,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
                                 ],
+                              ],
+                            ),
+                          ),
+                          DataCell(
+                            Text(
+                              s.loginName,
+                              style: AppTypography.code(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.textSecondary,
                               ),
                             ),
-                            DataCell(Text(s.loginName)),
-                            DataCell(
-                              MoneyText(
-                                s.currentBalance,
-                                fontWeight: FontWeight.w800,
-                                color: AppTheme.primaryColor,
-                              ),
+                          ),
+                          DataCell(
+                            MoneyText(
+                              s.currentBalance,
+                              fontWeight: FontWeight.w800,
+                              color: AppTheme.primaryColor,
                             ),
-                            DataCell(
-                              MoneyText(
-                                s.totalFunded,
-                                color: AppTheme.positiveColor,
-                              ),
+                          ),
+                          DataCell(
+                            MoneyText(
+                              s.totalFunded,
+                              color: AppTheme.positiveColor,
                             ),
-                            DataCell(
-                              MoneyText(
-                                s.totalSpent,
-                                color: AppTheme.negativeColor,
-                              ),
+                          ),
+                          DataCell(
+                            MoneyText(
+                              s.totalSpent,
+                              color: AppTheme.negativeColor,
                             ),
-                          ],
-                        );
-                      }).toList(),
-                    ),
+                          ),
+                        ],
+                      );
+                    }).toList(),
                   ),
                 );
               },
@@ -310,19 +325,47 @@ class _ExecutiveOverviewScreenState extends State<ExecutiveOverviewScreen> {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  s.name,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 14.5,
-                    color: AppTheme.textPrimary,
-                  ),
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      s.name,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14.5,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                    if (s.supervisorCode != null &&
+                        s.supervisorCode!.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTheme.primaryColor.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          '#${s.supervisorCode}',
+                          style: AppTypography.code(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.primaryColor,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
               Text(
                 s.loginName,
-                style: const TextStyle(
+                style: AppTypography.code(
                   fontSize: 12,
+                  fontWeight: FontWeight.w600,
                   color: AppTheme.textSecondary,
                 ),
               ),
@@ -369,6 +412,26 @@ class _ExecutiveOverviewScreenState extends State<ExecutiveOverviewScreen> {
         SectionCard(
           title: 'ملخص المشاريع',
           subtitle: 'عدد المشاريع المسجلة: ${projects.count}',
+          trailing: _report?.asOfDate != null
+              ? Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    'حتى: ${_report!.asOfDate}',
+                    style: AppTypography.tabular(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.primaryColor,
+                    ),
+                  ),
+                )
+              : null,
           child: _buildKpiWrap([
             _OverviewMetricTile(
               label: 'صافي الإيرادات',
@@ -524,7 +587,7 @@ class _CompactAmountColumn extends StatelessWidget {
         Text(
           label,
           style: const TextStyle(
-            fontSize: 11,
+            fontSize: 12,
             color: AppTheme.textSecondary,
           ),
         ),

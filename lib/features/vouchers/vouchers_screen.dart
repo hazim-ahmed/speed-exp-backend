@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/core.dart';
@@ -16,8 +17,14 @@ class VouchersScreen extends StatefulWidget {
     super.key,
     required this.apiService,
     this.currentUser,
+    this.initialVoucherId,
+    this.openCreateOnInit = false,
+    this.initialQuery = const {},
   });
 
+  final int? initialVoucherId;
+  final bool openCreateOnInit;
+  final Map<String, String> initialQuery;
   final ApiService apiService;
   final UserModel? currentUser;
 
@@ -27,6 +34,8 @@ class VouchersScreen extends StatefulWidget {
 
 class _VouchersScreenState extends State<VouchersScreen> {
   bool get _isReadOnlyBoard => widget.currentUser?.isReadOnlyBoard ?? false;
+  bool _hasLoaded = false;
+  late final Future<void> _references;
   bool _isLoading = true;
   String? _errorMessage;
   List<VoucherModel> _vouchers = const [];
@@ -55,7 +64,10 @@ class _VouchersScreenState extends State<VouchersScreen> {
   void initState() {
     super.initState();
     OfflineQueueService.forApi(widget.apiService).ensureLoaded();
-    _loadInitial();
+    _readQuery();
+    _references = _loadReferenceData();
+    _loadVouchers();
+    _openInitialDialog();
   }
 
   @override
@@ -64,29 +76,97 @@ class _VouchersScreenState extends State<VouchersScreen> {
     super.dispose();
   }
 
-  Future<void> _loadInitial() async {
-    await Future.wait([
-      _loadReferenceData(),
-      _loadVouchers(),
-    ]);
+  void _readQuery() {
+    final q = widget.initialQuery;
+    _statusFilter = const {
+      'draft',
+      'confirmed',
+      'cancelled',
+    }.lookup(q['status']);
+    _directionFilter = const {'receipt', 'disbursement'}.lookup(q['direction']);
+    _paymentMethodFilter = const {
+      'cash',
+      'cheque',
+      'bank_transfer',
+    }.lookup(q['paymentMethod']);
+    _projectIdFilter = int.tryParse(q['projectId'] ?? '');
+    _fromDate = _validDate(q['from']);
+    _toDate = _validDate(q['to']);
+    _searchController.text = q['q'] ?? '';
+    _currentPage = int.tryParse(q['page'] ?? '') ?? 1;
+    if (_currentPage < 1) _currentPage = 1;
+  }
+
+  String? _validDate(String? value) {
+    final date = AppFormatters.parseIsoDate(value);
+    return date != null &&
+            date.year >= 2020 &&
+            date.year <= 2100 &&
+            AppFormatters.formatIsoDate(date) == value
+        ? value
+        : null;
+  }
+
+  void _openInitialDialog() {
+    final id = widget.initialVoucherId;
+    if (id == null && (!widget.openCreateOnInit || _isReadOnlyBoard)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      if (id != null) {
+        await _openVoucherDetail(id);
+      } else {
+        await _references;
+        if (!mounted || _isReadOnlyBoard) return;
+        await _openCreateDraft(refreshMissing: false);
+      }
+      if (mounted) _syncUrl(_currentPage, closeDialog: true);
+    });
+  }
+
+  void _syncUrl(int page, {bool closeDialog = false}) {
+    final router = GoRouter.maybeOf(context);
+    if (router == null) return;
+    final uri = router.routeInformationProvider.value.uri;
+    if (uri.path != '/vouchers' &&
+        !(closeDialog && uri.path.startsWith('/vouchers/'))) {
+      return;
+    }
+    final params = <String, String>{
+      'status': ?_statusFilter,
+      'direction': ?_directionFilter,
+      'paymentMethod': ?_paymentMethodFilter,
+      if (_projectIdFilter != null) 'projectId': '$_projectIdFilter',
+      'from': ?_fromDate,
+      'to': ?_toDate,
+      if (_searchController.text.trim().isNotEmpty)
+        'q': _searchController.text.trim(),
+      if (page > 1) 'page': '$page',
+    };
+    final next = Uri(
+      path: '/vouchers',
+      queryParameters: params.isEmpty ? null : params,
+    );
+    if (next != uri) {
+      Router.neglect(context, () => router.go(next.toString()));
+    }
   }
 
   Future<void> _loadReferenceData() async {
     final isSupervisor = widget.currentUser?.isSupervisor ?? false;
-    final projectsFuture = widget.apiService
-        .listProjects()
-        .catchError((_) => <ProjectModel>[]);
+    final projectsFuture = widget.apiService.listProjects().catchError(
+      (_) => <ProjectModel>[],
+    );
     final bankAccountsFuture = isSupervisor
         ? Future.value(<BankAccountModel>[])
-        : widget.apiService
-            .listBankAccounts()
-            .catchError((_) => <BankAccountModel>[]);
+        : widget.apiService.listBankAccounts().catchError(
+            (_) => <BankAccountModel>[],
+          );
     final categoriesFuture = widget.apiService
         .listExpenseCategories()
         .catchError((_) => <ExpenseCategoryModel>[]);
-    final contractorsFuture = widget.apiService
-        .listContractors()
-        .catchError((_) => <ContractorModel>[]);
+    final contractorsFuture = widget.apiService.listContractors().catchError(
+      (_) => <ContractorModel>[],
+    );
 
     final results = await Future.wait([
       projectsFuture,
@@ -106,6 +186,12 @@ class _VouchersScreenState extends State<VouchersScreen> {
   Future<void> _loadVouchers({int? page}) async {
     final targetPage = page ?? _currentPage;
     final requestSeq = ++_vouchersRequestSeq;
+    // Keep the deep-link key stable until all chained dialogs close.
+    if (requestSeq > 1 &&
+        widget.initialVoucherId == null &&
+        !widget.openCreateOnInit) {
+      _syncUrl(targetPage);
+    }
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -125,6 +211,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
       );
       if (!mounted || requestSeq != _vouchersRequestSeq) return;
       setState(() {
+        _hasLoaded = true;
         _vouchers = result.items;
         _currentPage = result.page;
         _totalPages = result.totalPages;
@@ -160,12 +247,14 @@ class _VouchersScreenState extends State<VouchersScreen> {
     _loadVouchers(page: 1);
   }
 
-  Future<void> _openCreateDraft() async {
+  Future<void> _openCreateDraft({bool refreshMissing = true}) async {
+    if (_isReadOnlyBoard) return;
     final isSupervisor = widget.currentUser?.isSupervisor ?? false;
     // Refresh reference data if any required list is empty
-    if (_projects.isEmpty ||
-        _expenseCategories.isEmpty ||
-        (!isSupervisor && _contractors.isEmpty)) {
+    if (refreshMissing &&
+        (_projects.isEmpty ||
+            _expenseCategories.isEmpty ||
+            (!isSupervisor && _contractors.isEmpty))) {
       await _loadReferenceData();
       if (!mounted) return;
     }
@@ -186,9 +275,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
 
     if (created != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('تم حفظ مسودة السند #${created.id} بنجاح'),
-        ),
+        SnackBar(content: Text('تم حفظ مسودة السند #${created.id} بنجاح')),
       );
       await _loadVouchers();
       if (!mounted) return;
@@ -221,9 +308,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
     );
     if (updated != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('تم تحديث مسودة السند #${updated.id}'),
-        ),
+        SnackBar(content: Text('تم تحديث مسودة السند #${updated.id}')),
       );
       await _loadVouchers();
     }
@@ -232,14 +317,17 @@ class _VouchersScreenState extends State<VouchersScreen> {
   Future<void> _openVoucherDetail(int voucherId) async {
     final mutated = await showDialog<bool>(
       context: context,
-      builder: (_) => VoucherDetailDialog(
-        apiService: widget.apiService,
-        voucherId: voucherId,
-        projects: _projects,
-        bankAccounts: _bankAccounts,
-        expenseCategories: _expenseCategories,
-        contractors: _contractors,
-        currentUser: widget.currentUser,
+      builder: (_) => FutureBuilder<void>(
+        future: _references,
+        builder: (_, _) => VoucherDetailDialog(
+          apiService: widget.apiService,
+          voucherId: voucherId,
+          projects: _projects,
+          bankAccounts: _bankAccounts,
+          expenseCategories: _expenseCategories,
+          contractors: _contractors,
+          currentUser: widget.currentUser,
+        ),
       ),
     );
     if (mutated == true && mounted) {
@@ -250,7 +338,9 @@ class _VouchersScreenState extends State<VouchersScreen> {
   Future<void> _quickPreviewCashPdf(VoucherModel voucher) async {
     try {
       if (kIsWeb) {
-        final html = await widget.apiService.downloadCashVoucherHtml(voucher.id);
+        final html = await widget.apiService.downloadCashVoucherHtml(
+          voucher.id,
+        );
         final printed = await WebFileHelper.printHtml(
           html,
           title: 'سند ${voucher.voucherNo ?? voucher.id}',
@@ -270,14 +360,13 @@ class _VouchersScreenState extends State<VouchersScreen> {
       );
     } on ApiException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر فتح ملف PDF للسند')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('تعذر فتح ملف PDF للسند')));
     }
   }
 
@@ -306,13 +395,16 @@ class _VouchersScreenState extends State<VouchersScreen> {
             ),
             const SizedBox(height: 14),
             if (_errorMessage != null) ...[
-              ErrorBanner(
-                message: _errorMessage!,
-                onRetry: _loadVouchers,
-              ),
+              ErrorBanner(message: _errorMessage!, onRetry: _loadVouchers),
               const SizedBox(height: 14),
             ],
-            if (_isLoading)
+            SizedBox(
+              height: 3,
+              child: _isLoading && _hasLoaded
+                  ? const LinearProgressIndicator(minHeight: 3)
+                  : null,
+            ),
+            if (_isLoading && !_hasLoaded)
               const LoadingView(message: 'جاري تحميل السندات...')
             else ...[
               _buildVouchersTable(),
@@ -343,7 +435,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
         children: [
           Text(
             'صفحة $_currentPage من $_totalPages (إجمالي $_totalCount سند)',
-            style: const TextStyle(
+            style: AppTypography.tabular(
               fontSize: 13,
               fontWeight: FontWeight.w600,
               color: AppTheme.textSecondary,
@@ -395,10 +487,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
             SizedBox(height: 4),
             Text(
               'إنشاء مسودات السندات النقدية والبنكية والشيكات، مراجعة أرصدة المقاولين، التأكيد، والطباعة',
-              style: TextStyle(
-                fontSize: 13.5,
-                color: AppTheme.textSecondary,
-              ),
+              style: TextStyle(fontSize: 13.5, color: AppTheme.textSecondary),
             ),
           ],
         ),
@@ -409,7 +498,8 @@ class _VouchersScreenState extends State<VouchersScreen> {
             ListenableBuilder(
               listenable: OfflineQueueService.forApi(widget.apiService),
               builder: (context, _) {
-                final count = OfflineQueueService.forApi(widget.apiService).pendingCount;
+                final count = OfflineQueueService.forApi(widget.apiService)
+                    .pendingCount;
                 if (count == 0) return const SizedBox.shrink();
                 return OutlinedButton.icon(
                   onPressed: () => showDialog<void>(
@@ -429,7 +519,9 @@ class _VouchersScreenState extends State<VouchersScreen> {
               },
             ),
             OutlinedButton.icon(
-              onPressed: _isLoading ? null : () => _loadVouchers(page: _currentPage),
+              onPressed: _isLoading
+                  ? null
+                  : () => _loadVouchers(page: _currentPage),
               icon: const Icon(Icons.refresh_rounded, size: 18),
               label: const Text('تحديث'),
             ),
@@ -454,7 +546,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
           TextField(
             controller: _searchController,
             textInputAction: TextInputAction.search,
-            onSubmitted: (_) => _loadVouchers(),
+            onSubmitted: (_) => _loadVouchers(page: 1),
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
               labelText: 'بحث سريع',
@@ -465,7 +557,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
                       icon: const Icon(Icons.clear, size: 16),
                       onPressed: () {
                         _searchController.clear();
-                        _loadVouchers();
+                        _loadVouchers(page: 1);
                       },
                     )
                   : null,
@@ -525,7 +617,9 @@ class _VouchersScreenState extends State<VouchersScreen> {
             onChanged: (v) => setState(() => _paymentMethodFilter = v),
           ),
           DropdownButtonFormField<int?>(
-            initialValue: _projectIdFilter,
+            initialValue: _projects.any((p) => p.id == _projectIdFilter)
+                ? _projectIdFilter
+                : null,
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'المشروع'),
             items: [
@@ -536,7 +630,11 @@ class _VouchersScreenState extends State<VouchersScreen> {
               ..._projects.map(
                 (p) => DropdownMenuItem<int?>(
                   value: p.id,
-                  child: Text(p.displayName, overflow: TextOverflow.ellipsis),
+                  child: Text(
+                    p.displayName,
+                    style: AppTypography.code(),
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
             ],
@@ -557,7 +655,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
         ],
         actions: [
           FilledButton.icon(
-            onPressed: _isLoading ? null : _loadVouchers,
+            onPressed: _isLoading ? null : () => _loadVouchers(page: 1),
             icon: const Icon(Icons.search_rounded, size: 18),
             label: const Text('تطبيق'),
           ),
@@ -586,7 +684,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
           label: Text('الكل ($total)'),
           onSelected: (_) {
             setState(() => _statusFilter = null);
-            _loadVouchers();
+            _loadVouchers(page: 1);
           },
         ),
         FilterChip(
@@ -594,7 +692,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
           label: Text('مسودات ($draftCount)'),
           onSelected: (_) {
             setState(() => _statusFilter = 'draft');
-            _loadVouchers();
+            _loadVouchers(page: 1);
           },
         ),
         FilterChip(
@@ -602,7 +700,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
           label: Text('مؤكدة ($confirmedCount)'),
           onSelected: (_) {
             setState(() => _statusFilter = 'confirmed');
-            _loadVouchers();
+            _loadVouchers(page: 1);
           },
         ),
         FilterChip(
@@ -610,7 +708,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
           label: Text('ملغاة ($cancelledCount)'),
           onSelected: (_) {
             setState(() => _statusFilter = 'cancelled');
-            _loadVouchers();
+            _loadVouchers(page: 1);
           },
         ),
       ],
@@ -627,13 +725,16 @@ class _VouchersScreenState extends State<VouchersScreen> {
               padding: const EdgeInsets.symmetric(vertical: 16),
               child: EmptyState(
                 title: 'لا توجد سندات مطابقة للتصفية',
-                subtitle: 'ابدأ بإنشاء مسودة سند جديدة أو قم بتعديل معايير البحث',
+                subtitle:
+                    'ابدأ بإنشاء مسودة سند جديدة أو قم بتعديل معايير البحث',
                 icon: Icons.receipt_long_outlined,
-                action: FilledButton.icon(
-                  onPressed: _openCreateDraft,
-                  icon: const Icon(Icons.add),
-                  label: const Text('إنشاء مسودة سند'),
-                ),
+                action: _isReadOnlyBoard
+                    ? null
+                    : FilledButton.icon(
+                        onPressed: _openCreateDraft,
+                        icon: const Icon(Icons.add),
+                        label: const Text('إنشاء مسودة سند'),
+                      ),
               ),
             )
           : LayoutBuilder(
@@ -645,11 +746,11 @@ class _VouchersScreenState extends State<VouchersScreen> {
                     padding: const EdgeInsets.all(12),
                     itemCount: _vouchers.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 10),
-                    itemBuilder: (_, idx) => _buildVoucherMobileCard(_vouchers[idx]),
+                    itemBuilder: (_, idx) =>
+                        _buildVoucherMobileCard(_vouchers[idx]),
                   );
                 }
-                return SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
+                return WebDataTableScroll(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(minWidth: 1020),
                     child: DataTable(
@@ -672,27 +773,38 @@ class _VouchersScreenState extends State<VouchersScreen> {
                                 onTap: () => _openVoucherDetail(v.id),
                                 child: Text(
                                   v.voucherNo ?? 'مسودة #${v.id}',
-                                  style: const TextStyle(
+                                  style: AppTypography.code(
                                     fontWeight: FontWeight.w700,
                                     color: AppTheme.primaryColor,
                                   ),
                                 ),
                               ),
                             ),
-                            DataCell(Text(v.voucherDate)),
+                            DataCell(
+                              Text(
+                                v.voucherDate,
+                                style: AppTypography.tabular(),
+                              ),
+                            ),
                             DataCell(StatusBadge.voucherStatus(v.status)),
                             DataCell(StatusBadge.direction(v.direction)),
                             DataCell(
-                              Text(AppFormatters.voucherPurposeLabel(v.purpose)),
+                              Text(
+                                AppFormatters.voucherPurposeLabel(v.purpose),
+                              ),
                             ),
                             DataCell(
                               Text(
-                                AppFormatters.paymentMethodLabel(v.paymentMethod),
+                                AppFormatters.paymentMethodLabel(
+                                  v.paymentMethod,
+                                ),
                               ),
                             ),
                             DataCell(
                               ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 190),
+                                constraints: const BoxConstraints(
+                                  maxWidth: 190,
+                                ),
                                 child: Text(
                                   v.partyName,
                                   overflow: TextOverflow.ellipsis,
@@ -758,8 +870,9 @@ class _VouchersScreenState extends State<VouchersScreen> {
 
   Widget _buildVoucherMobileCard(VoucherModel v) {
     final isReceipt = v.direction == 'receipt';
-    final amountColor =
-        isReceipt ? AppTheme.positiveColor : AppTheme.negativeColor;
+    final amountColor = isReceipt
+        ? AppTheme.positiveColor
+        : AppTheme.negativeColor;
     return InkWell(
       borderRadius: BorderRadius.circular(14),
       onTap: () => _openVoucherDetail(v.id),
@@ -778,7 +891,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
                 Expanded(
                   child: Text(
                     v.voucherNo ?? 'مسودة #${v.id}',
-                    style: const TextStyle(
+                    style: AppTypography.code(
                       fontWeight: FontWeight.w800,
                       fontSize: 14.5,
                       color: AppTheme.primaryColor,
@@ -821,7 +934,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
                 StatusBadge.direction(v.direction),
                 Text(
                   '${v.voucherDate} • ${AppFormatters.voucherPurposeLabel(v.purpose)} • ${AppFormatters.paymentMethodLabel(v.paymentMethod)}',
-                  style: const TextStyle(
+                  style: AppTypography.tabular(
                     fontSize: 12,
                     color: AppTheme.textSecondary,
                   ),

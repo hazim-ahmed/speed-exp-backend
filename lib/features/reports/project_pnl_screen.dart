@@ -12,9 +12,13 @@ class ProjectPnlScreen extends StatefulWidget {
   const ProjectPnlScreen({
     super.key,
     required this.apiService,
+    this.initialProjectId,
+    this.initialAsOfDate,
   });
 
   final ApiService apiService;
+  final int? initialProjectId;
+  final String? initialAsOfDate;
 
   @override
   State<ProjectPnlScreen> createState() => _ProjectPnlScreenState();
@@ -32,11 +36,40 @@ class _ProjectPnlScreenState extends State<ProjectPnlScreen> {
   bool _isExporting = false;
   String? _reportError;
   ProjectPnlReport? _report;
+  int _requestSeq = 0;
 
   @override
   void initState() {
     super.initState();
+    if (widget.initialAsOfDate != null) {
+      _asOfDate = widget.initialAsOfDate;
+    }
     _loadInitial();
+  }
+
+  @override
+  void didUpdateWidget(covariant ProjectPnlScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    var shouldReload = false;
+    if (widget.initialAsOfDate != oldWidget.initialAsOfDate &&
+        widget.initialAsOfDate != null) {
+      _asOfDate = widget.initialAsOfDate;
+      shouldReload = true;
+    }
+    if (widget.initialProjectId != oldWidget.initialProjectId &&
+        widget.initialProjectId != null &&
+        _projects.isNotEmpty) {
+      final match = _projects
+          .where((p) => p.id == widget.initialProjectId)
+          .firstOrNull;
+      if (match != null && match.id != _selectedProject?.id) {
+        _selectedProject = match;
+        shouldReload = true;
+      }
+    }
+    if (shouldReload && _selectedProject != null) {
+      _loadReport(_selectedProject!.id);
+    }
   }
 
   Future<void> _loadInitial() async {
@@ -52,7 +85,18 @@ class _ProjectPnlScreenState extends State<ProjectPnlScreen> {
       if (!mounted) return;
       final projects = results[0] as List<ProjectModel>;
       final categories = results[1] as List<ExpenseCategoryModel>;
-      final nextSelected = projects.isNotEmpty ? projects.first : null;
+      ProjectModel? nextSelected;
+      if (_selectedProject != null) {
+        nextSelected = projects
+            .where((p) => p.id == _selectedProject!.id)
+            .firstOrNull;
+      }
+      if (nextSelected == null && widget.initialProjectId != null) {
+        nextSelected = projects
+            .where((p) => p.id == widget.initialProjectId)
+            .firstOrNull;
+      }
+      nextSelected ??= projects.isNotEmpty ? projects.first : null;
       setState(() {
         _projects = projects;
         _categories = categories;
@@ -62,22 +106,20 @@ class _ProjectPnlScreenState extends State<ProjectPnlScreen> {
       if (nextSelected != null) {
         await _loadReport(nextSelected.id);
       }
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _projectsError = e.message;
-        _loadingProjects = false;
-      });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _projectsError = 'تعذر تحميل قائمة المشاريع: $e';
+        _projectsError = AppErrorMessages.friendly(
+          e,
+          fallback: 'تعذر تحميل قائمة المشاريع. يرجى المحاولة مرة أخرى.',
+        );
         _loadingProjects = false;
       });
     }
   }
 
   Future<void> _loadReport(int projectId) async {
+    final seq = ++_requestSeq;
     setState(() {
       _loadingReport = true;
       _reportError = null;
@@ -87,21 +129,20 @@ class _ProjectPnlScreenState extends State<ProjectPnlScreen> {
         projectId,
         asOfDate: _asOfDate,
       );
-      if (!mounted || _selectedProject?.id != projectId) return;
+      if (!mounted || seq != _requestSeq || _selectedProject?.id != projectId) {
+        return;
+      }
       setState(() {
         _report = report;
         _loadingReport = false;
       });
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _reportError = e.message;
-        _loadingReport = false;
-      });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
-        _reportError = 'تعذر تحميل تقرير أرباح وخسائر المشروع: $e';
+        _reportError = AppErrorMessages.friendly(
+          e,
+          fallback: 'تعذر تحميل تقرير أرباح وخسائر المشروع.',
+        );
         _loadingReport = false;
       });
     }
@@ -141,15 +182,14 @@ class _ProjectPnlScreenState extends State<ProjectPnlScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('تم تصدير ملف Excel بنجاح: $filename')),
       );
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('تعذر تصدير ملف Excel: ${e.message}')),
-      );
     } catch (e) {
       if (!mounted) return;
+      final msg = AppErrorMessages.friendly(
+        e,
+        fallback: 'حدث خطأ أثناء تصدير ملف Excel.',
+      );
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('حدث خطأ أثناء تصدير ملف Excel: $e')),
+        SnackBar(content: Text(msg)),
       );
     } finally {
       if (mounted) {
@@ -337,14 +377,26 @@ class _ProjectPnlScreenState extends State<ProjectPnlScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          if (_reportError != null)
+          if (_loadingReport && _report != null) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: const LinearProgressIndicator(minHeight: 3),
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (_reportError != null) ...[
             ErrorBanner(
               message: _reportError!,
               onRetry: () => _loadReport(selected.id),
-            )
-          else if (_loadingReport || _report == null)
+              onDismiss: _report != null
+                  ? () => setState(() => _reportError = null)
+                  : null,
+            ),
+            if (_report != null) const SizedBox(height: 12),
+          ],
+          if (_report == null && _loadingReport)
             const LoadingView(message: 'جاري احتساب تقرير المشروع...')
-          else ...[
+          else if (_report != null) ...[
             _buildPnlSection(_report!),
             const SizedBox(height: 16),
             _buildCashFlowSection(_report!),
@@ -379,11 +431,31 @@ class _ProjectPnlScreenState extends State<ProjectPnlScreen> {
       title: '1) نتيجة المشروع (الربح / الخسارة)',
       subtitle:
           'تُحتسب على أساس الاستحقاق (الإيرادات المثبتة - التكاليف وأعمال المقاولين المنفذة المثبتة)',
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
+      trailing: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
+          if (report.project.costCenterCode.trim().isNotEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: AppTheme.primaryContainer,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: AppTheme.primaryColor.withValues(alpha: 0.25),
+                ),
+              ),
+              child: Text(
+                report.project.costCenterCode,
+                style: AppTypography.code(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.primaryColor,
+                ),
+              ),
+            ),
           StatusBadge.projectStatus(report.project.status),
-          const SizedBox(width: 8),
           StatusBadge.pnlResult(pnl.resultType),
         ],
       ),
@@ -433,8 +505,9 @@ class _ProjectPnlScreenState extends State<ProjectPnlScreen> {
                           if (report.asOfDate != null)
                             Text(
                               'حتى تاريخ: ${report.asOfDate}',
-                              style: const TextStyle(
+                              style: AppTypography.tabular(
                                 fontSize: 12,
+                                fontWeight: FontWeight.w600,
                                 color: AppTheme.textSecondary,
                               ),
                             ),
@@ -578,7 +651,7 @@ class _ProjectPnlScreenState extends State<ProjectPnlScreen> {
                 const Text(
                   'إجمالي الصرف: ',
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: AppTheme.textSecondary,
                   ),
@@ -607,7 +680,7 @@ class _ProjectPnlScreenState extends State<ProjectPnlScreen> {
                 const Text(
                   'إجمالي التكلفة: ',
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: AppTheme.textSecondary,
                   ),
@@ -652,8 +725,7 @@ class _ProjectPnlScreenState extends State<ProjectPnlScreen> {
                   'افتح حساب مشروع للمقاول من شاشة المقاولين ليظهر هنا.',
               icon: Icons.engineering_outlined,
             )
-          : SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
+          : WebDataTableScroll(
               child: DataTable(
                 columns: const [
                   DataColumn(label: Text('المقاول')),
@@ -797,8 +869,9 @@ class _ReportKpiCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               footnote!,
-              style: const TextStyle(
-                fontSize: 11.5,
+              style: AppTypography.tabular(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
                 color: AppTheme.textSecondary,
               ),
             ),
