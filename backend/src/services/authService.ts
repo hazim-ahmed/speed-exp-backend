@@ -132,7 +132,8 @@ export async function changePassword(
   userId: number,
   currentPassword: string,
   newPassword: string,
-): Promise<void> {
+  companyId?: number,
+): Promise<{ token: string }> {
   const user = await User.findByPk(userId);
   if (!user) {
     throw AppError.notFound('المستخدم غير موجود');
@@ -152,9 +153,27 @@ export async function changePassword(
   await user.save();
 
   await AuditEvent.create({
+    company_id: companyId ?? null,
     entity_type: 'user',
     entity_id: user.id,
     action: 'password_changed',
     actor_user_id: user.id,
   });
+
+  const signOptions: SignOptions = {
+    expiresIn: config.jwt.expiresIn as SignOptions['expiresIn'],
+  };
+
+  const token = jwt.sign(
+    {
+      sub: user.id,
+      loginName: user.login_name,
+      role: user.role,
+      tokenVersion: user.token_version ?? 1,
+    },
+    config.jwt.secret,
+    signOptions,
+  );
+
+  return { token };
 }

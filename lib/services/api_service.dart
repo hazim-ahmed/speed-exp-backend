@@ -88,17 +88,20 @@ class ApiService {
     return ProjectCategoryDetailReport.fromJson(asJsonMap(res['data']) ?? const {});
   }
 
-  Future<void> changePassword({
+  Future<String?> changePassword({
     required String currentPassword,
     required String newPassword,
   }) async {
-    await client.post(
+    final res = await client.post(
       '/auth/change-password',
       body: {
         'currentPassword': currentPassword,
         'newPassword': newPassword,
       },
     );
+    final data = asJsonMap(res['data']);
+    final token = data?['token']?.toString();
+    return (token != null && token.isNotEmpty) ? token : null;
   }
 
   // ===========================================================================

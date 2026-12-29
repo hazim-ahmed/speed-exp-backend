@@ -12,10 +12,11 @@ export async function me(req: Request, res: Response): Promise<void> {
 }
 
 export async function changePassword(req: Request, res: Response): Promise<void> {
-  await authService.changePassword(
+  const result = await authService.changePassword(
     req.user!.id,
     req.body.currentPassword,
     req.body.newPassword,
+    req.user!.companyId,
   );
-  res.json({ success: true, message: 'تم تغيير كلمة المرور بنجاح' });
+  res.json({ success: true, message: 'تم تغيير كلمة المرور بنجاح', data: result });
 }

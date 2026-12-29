@@ -632,10 +632,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
 
     try {
-      await widget.apiService.changePassword(
+      final newToken = await widget.apiService.changePassword(
         currentPassword: _currentPasswordController.text,
         newPassword: _newPasswordController.text,
       );
+      if (newToken != null && newToken.isNotEmpty) {
+        await widget.apiService.client.setToken(newToken);
+        final loginName = widget.authController.currentUser?.loginName;
+        if (loginName != null && loginName.isNotEmpty) {
+          await BiometricAuthService.updateTokenIfEnabled(
+            loginName: loginName,
+            token: newToken,
+          );
+        }
+      }
       if (!mounted) return;
       _currentPasswordController.clear();
       _newPasswordController.clear();
