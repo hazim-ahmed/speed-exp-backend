@@ -9,6 +9,7 @@ import '../../services/services.dart';
 import '../../widgets/widgets.dart';
 import '../vouchers/money_math.dart';
 import '../vouchers/voucher_form_dialog.dart';
+import 'extract_print_details_form.dart';
 
 class ExtractsScreen extends StatefulWidget {
   const ExtractsScreen({super.key, required this.apiService, this.currentUser});
@@ -1237,6 +1238,7 @@ class _CreateExtractDialogState extends State<_CreateExtractDialog> {
   final _amountController = TextEditingController();
   final _workSummaryController = TextEditingController();
   final _notesController = TextEditingController();
+  final _printDetailsController = ExtractPrintDetailsController();
 
   int? _contractorId;
   int? _contractorAccountId;
@@ -1254,6 +1256,7 @@ class _CreateExtractDialogState extends State<_CreateExtractDialog> {
     _amountController.dispose();
     _workSummaryController.dispose();
     _notesController.dispose();
+    _printDetailsController.dispose();
     super.dispose();
   }
 
@@ -1299,7 +1302,12 @@ class _CreateExtractDialogState extends State<_CreateExtractDialog> {
 
   Future<void> _submit() async {
     if (_isSaving) return;
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    final invalid = _formKey.currentState?.validateGranularly();
+    if (invalid == null) return;
+    if (invalid.isNotEmpty) {
+      Scrollable.ensureVisible(invalid.first.context, alignment: 0.1);
+      return;
+    }
     if (_contractorAccountId == null) {
       setState(() => _errorMessage = 'يرجى اختيار حساب المشروع للمقاول.');
       return;
@@ -1315,6 +1323,7 @@ class _CreateExtractDialogState extends State<_CreateExtractDialog> {
         extractDate: _extractDate,
         workSummary: _workSummaryController.text.trim(),
         notes: _notesController.text.trim(),
+        printDetails: _printDetailsController.value,
       );
       // The extract exists from here on: a failed upload must not re-submit it.
       final attachment = _attachment;
@@ -1579,8 +1588,11 @@ class _CreateExtractDialogState extends State<_CreateExtractDialog> {
                                       decimal: true,
                                     ),
                                 decoration: const InputDecoration(
-                                  labelText: 'قيمة المستخلص *',
+                                  labelText: 'قيمة المستخلص (إدخال يدوي) *',
                                   hintText: '0.00',
+                                  helperText:
+                                      'المبلغ المعتمد كما يحدده المشرف',
+                                  helperMaxLines: 2,
                                 ),
                                 validator: (val) {
                                   final v = val?.trim() ?? '';
@@ -1647,6 +1659,10 @@ class _CreateExtractDialogState extends State<_CreateExtractDialog> {
                             decoration: const InputDecoration(
                               labelText: 'ملاحظات (اختياري)',
                             ),
+                          ),
+                          ExtractPrintDetailsForm(
+                            controller: _printDetailsController,
+                            enabled: !_isSaving,
                           ),
                           const SizedBox(height: 12),
                           WebAttachmentDropZone(

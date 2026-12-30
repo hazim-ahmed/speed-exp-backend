@@ -71,6 +71,152 @@ class ExtractContractorAccountModel {
   }
 }
 
+class ExtractPrintItem {
+  const ExtractPrintItem({
+    this.description = '',
+    this.unit = '',
+    this.previousQuantity = '',
+    this.currentQuantity = '',
+    this.unitPrice = '',
+    this.previousPaid = '',
+  });
+
+  final String description;
+  final String unit;
+  final String previousQuantity;
+  final String currentQuantity;
+  final String unitPrice;
+  final String previousPaid;
+
+  bool get isEmpty => toJson().values.every((v) => v.toString().isEmpty);
+
+  factory ExtractPrintItem.fromJson(Map<String, dynamic> json) {
+    return ExtractPrintItem(
+      description: parseString(json['description']),
+      unit: parseString(json['unit']),
+      previousQuantity: parseString(json['previousQuantity']),
+      currentQuantity: parseString(json['currentQuantity']),
+      unitPrice: parseString(json['unitPrice']),
+      previousPaid: parseString(json['previousPaid']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'description': description,
+    'unit': unit,
+    'previousQuantity': previousQuantity,
+    'currentQuantity': currentQuantity,
+    'unitPrice': unitPrice,
+    'previousPaid': previousPaid,
+  };
+}
+
+class ExtractBankDetails {
+  const ExtractBankDetails({
+    this.bankName = '',
+    this.accountHolder = '',
+    this.iban = '',
+  });
+
+  final String bankName;
+  final String accountHolder;
+  final String iban;
+
+  bool get isEmpty => toJson().values.every((v) => v.toString().isEmpty);
+
+  factory ExtractBankDetails.fromJson(Map<String, dynamic> json) {
+    return ExtractBankDetails(
+      bankName: parseString(json['bankName']),
+      accountHolder: parseString(json['accountHolder']),
+      iban: parseString(json['iban']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'bankName': bankName,
+    'accountHolder': accountHolder,
+    'iban': iban,
+  };
+}
+
+class ExtractSignatories {
+  const ExtractSignatories({
+    this.projectEngineer = '',
+    this.siteEngineer = '',
+    this.contractor = '',
+    this.accountsManager = '',
+    this.projectsManager = '',
+    this.regionalManager = '',
+  });
+
+  final String projectEngineer;
+  final String siteEngineer;
+  final String contractor;
+  final String accountsManager;
+  final String projectsManager;
+  final String regionalManager;
+
+  bool get isEmpty => toJson().values.every((v) => v.toString().isEmpty);
+
+  factory ExtractSignatories.fromJson(Map<String, dynamic> json) {
+    return ExtractSignatories(
+      projectEngineer: parseString(json['projectEngineer']),
+      siteEngineer: parseString(json['siteEngineer']),
+      contractor: parseString(json['contractor']),
+      accountsManager: parseString(json['accountsManager']),
+      projectsManager: parseString(json['projectsManager']),
+      regionalManager: parseString(json['regionalManager']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'projectEngineer': projectEngineer,
+    'siteEngineer': siteEngineer,
+    'contractor': contractor,
+    'accountsManager': accountsManager,
+    'projectsManager': projectsManager,
+    'regionalManager': regionalManager,
+  };
+}
+
+/// Documentary data for the printed extract; never affects the extract amount.
+class ExtractPrintDetails {
+  const ExtractPrintDetails({
+    this.items = const [],
+    this.bankDetails = const ExtractBankDetails(),
+    this.signatories = const ExtractSignatories(),
+  });
+
+  static const int schemaVersion = 1;
+  static const int maxItems = 100;
+
+  final List<ExtractPrintItem> items;
+  final ExtractBankDetails bankDetails;
+  final ExtractSignatories signatories;
+
+  bool get isEmpty =>
+      items.isEmpty && bankDetails.isEmpty && signatories.isEmpty;
+
+  factory ExtractPrintDetails.fromJson(Map<String, dynamic> json) {
+    return ExtractPrintDetails(
+      items: asJsonList(json['items']).map(ExtractPrintItem.fromJson).toList(),
+      bankDetails: ExtractBankDetails.fromJson(
+        asJsonMap(json['bankDetails']) ?? const {},
+      ),
+      signatories: ExtractSignatories.fromJson(
+        asJsonMap(json['signatories']) ?? const {},
+      ),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'schemaVersion': schemaVersion,
+    'items': items.map((item) => item.toJson()).toList(),
+    'bankDetails': bankDetails.toJson(),
+    'signatories': signatories.toJson(),
+  };
+}
+
 class ContractorExtractModel {
   const ContractorExtractModel({
     required this.id,
@@ -89,6 +235,7 @@ class ContractorExtractModel {
     this.createdAt,
     this.supervisor,
     this.contractorAccount,
+    this.printDetails,
   });
 
   final int id;
@@ -107,6 +254,7 @@ class ContractorExtractModel {
   final String? createdAt;
   final ExtractSupervisorModel? supervisor;
   final ExtractContractorAccountModel? contractorAccount;
+  final ExtractPrintDetails? printDetails;
 
   bool get isIssued => status == 'issued';
   bool get isPartiallyPaid => status == 'partially_paid';
@@ -165,6 +313,8 @@ class ContractorExtractModel {
     final supervisorMap = asJsonMap(json['supervisor']);
     final accountMap =
         asJsonMap(json['contractorAccount'] ?? json['contractor_account']);
+    final printMap =
+        asJsonMap(json['printDetails'] ?? json['print_details']);
     return ContractorExtractModel(
       id: parseInt(json['id']),
       extractNo: parseString(json['extract_no'] ?? json['extractNo']),
@@ -198,6 +348,9 @@ class ContractorExtractModel {
           : null,
       contractorAccount: accountMap != null
           ? ExtractContractorAccountModel.fromJson(accountMap)
+          : null,
+      printDetails: printMap != null
+          ? ExtractPrintDetails.fromJson(printMap)
           : null,
     );
   }

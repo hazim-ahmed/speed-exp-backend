@@ -11,6 +11,29 @@ import { config } from '../config/env';
 
 export type ExtractStatus = 'issued' | 'partially_paid' | 'paid' | 'rejected' | 'cancelled';
 
+export interface ExtractPrintDetailsItem {
+  description: string;
+  unit: string;
+  previousQuantity: string;
+  currentQuantity: string;
+  unitPrice: string;
+  previousPaid: string;
+}
+
+export interface ExtractPrintDetails {
+  schemaVersion: 1;
+  items: ExtractPrintDetailsItem[];
+  bankDetails: { bankName: string; accountHolder: string; iban: string };
+  signatories: {
+    projectEngineer: string;
+    siteEngineer: string;
+    contractor: string;
+    accountsManager: string;
+    projectsManager: string;
+    regionalManager: string;
+  };
+}
+
 export class ContractorExtract extends Model<
   InferAttributes<ContractorExtract>,
   InferCreationAttributes<ContractorExtract>
@@ -24,6 +47,7 @@ export class ContractorExtract extends Model<
   declare paid_amount: CreationOptional<string>;
   declare work_summary: string;
   declare notes: string | null;
+  declare print_details: CreationOptional<ExtractPrintDetails | null>;
   declare status: CreationOptional<ExtractStatus>;
   declare reject_reason: CreationOptional<string | null>;
   declare rejected_by: CreationOptional<number | null>;
@@ -72,6 +96,7 @@ export function initContractorExtractModel(
       },
       work_summary: { type: DataTypes.TEXT, allowNull: false },
       notes: { type: DataTypes.TEXT, allowNull: true },
+      print_details: { type: DataTypes.JSONB, allowNull: true },
       status: {
         type: DataTypes.STRING(30),
         allowNull: false,

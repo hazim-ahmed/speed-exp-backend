@@ -30,6 +30,7 @@ export interface CreateExtractInput {
   extractDate: string;
   workSummary: string;
   notes?: string | null;
+  printDetails?: import('../models/ContractorExtract').ExtractPrintDetails | null;
 }
 
 export interface ListExtractsFilters {
@@ -224,6 +225,7 @@ export async function createExtract(
         paid_amount: '0.00',
         work_summary: input.workSummary,
         notes: input.notes ?? null,
+        print_details: input.printDetails ?? null,
         status: 'issued',
       },
       { transaction },

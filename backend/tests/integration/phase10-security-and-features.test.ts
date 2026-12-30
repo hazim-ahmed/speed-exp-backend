@@ -573,7 +573,7 @@ describe('Phase 10: Security Hardening, Procurement Role, Disbursement Orders & 
       manifest: { migrationInventoryStatus: string; checksumSha256: string; appliedMigrationsCount: number };
     };
     expect(parsed.manifest.migrationInventoryStatus).toBe('ok');
-    expect(parsed.manifest.appliedMigrationsCount).toBe(29);
+    expect(parsed.manifest.appliedMigrationsCount).toBe(30);
     expect(parsed.manifest.checksumSha256).toHaveLength(64);
 
     // Corrupt backup JSON in DB -> download MUST fail with 500

@@ -81,6 +81,7 @@ flutter:
   assets:
     - assets/branding/app_icon.png
     - assets/fonts/
+    - assets/printing/
 
   fonts:
     - family: IBM Plex Sans Arabic

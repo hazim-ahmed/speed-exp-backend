@@ -587,6 +587,12 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
     }
   }
 
+  /// The banner sits at the top of a long form, so bring it into view.
+  void _showError(String message) {
+    setState(() => _errorMessage = message);
+    _scrollToTop();
+  }
+
   Future<void> _saveDraft() async {
     if (_isSaving) return;
     setState(() {
@@ -628,9 +634,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
 
     final headerAmount = _amountController.text.trim();
     if (!MoneyMath.isPositive(headerAmount)) {
-      setState(() {
-        _errorMessage = 'يجب أن يكون إجمالي السند مبلغًا موجبًا أكبر من الصفر.';
-      });
+      _showError('يجب أن يكون إجمالي السند مبلغًا موجبًا أكبر من الصفر.');
       return;
     }
 
@@ -638,10 +642,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       _lines.map((l) => l.amountController.text),
     );
     if (!MoneyMath.areEqual(headerAmount, linesSum)) {
-      setState(() {
-        _errorMessage =
-            'إجمالي السند (${AppFormatters.formatMoney(headerAmount)}) لا يساوي مجموع البنود (${AppFormatters.formatMoney(linesSum)}).';
-      });
+      _showError('إجمالي السند (${AppFormatters.formatMoney(headerAmount)}) لا يساوي مجموع البنود (${AppFormatters.formatMoney(linesSum)}).');
       return;
     }
 
@@ -650,9 +651,7 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
         _paymentMethod == 'cheque' ||
         (_paymentMethod == 'bank_transfer' && _purpose != 'custody_funding');
     if (requiresBankAccount && _bankAccountId == null) {
-      setState(() {
-        _errorMessage = 'يرجى اختيار الحساب البنكي.';
-      });
+      _showError('يرجى اختيار الحساب البنكي.');
       return;
     }
 
@@ -662,59 +661,37 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       final l = _lines[i];
       final amt = l.amountController.text.trim();
       if (!MoneyMath.isPositive(amt)) {
-        setState(() {
-          _errorMessage = 'البند #${i + 1}: يرجى إدخال مبلغ موجب صحيح.';
-        });
+        _showError('البند #${i + 1}: يرجى إدخال مبلغ موجب صحيح.');
         return;
       }
       if (_purpose == 'contractor_payment' && l.contractorAccountId == null) {
-        setState(() {
-          _errorMessage =
-              'البند #${i + 1}: يرجى اختيار المقاول وحساب المشروع للمقاول.';
-        });
+        _showError('البند #${i + 1}: يرجى اختيار المقاول وحساب المشروع للمقاول.');
         return;
       }
       if (_purpose == 'contractor_payment' &&
           !_isExtractOverrideActive &&
           l.extractId == null) {
-        setState(() {
-          _errorMessage = 'يجب اختيار مستخلص معتمد لصرف دفعة المقاول';
-        });
-        _scrollToTop();
+        _showError('يجب اختيار مستخلص معتمد لصرف دفعة المقاول');
         return;
       }
       if (_purpose == 'contractor_payment' &&
           _isExtractOverrideActive &&
           l.extractId == null &&
           _extractOverrideReasonController.text.trim().length < 3) {
-        setState(() {
-          _errorMessage =
-              'يرجى إدخال سبب الصرف بدون مستخلص (3 أحرف على الأقل).';
-        });
+        _showError('يرجى إدخال سبب الصرف بدون مستخلص (3 أحرف على الأقل).');
         _focusAndScrollTo(_overrideReasonKey, _overrideReasonFocus);
         return;
       }
       if (_purpose == 'direct_expense' && l.projectId == null) {
-        setState(() {
-          _errorMessage =
-              'البند #${i + 1}: يرجى اختيار المشروع للمصروف المباشر.';
-        });
-        _scrollToTop();
+        _showError('البند #${i + 1}: يرجى اختيار المشروع للمصروف المباشر.');
         return;
       }
       if (_purpose == 'direct_expense' && l.expenseCategoryId == null) {
-        setState(() {
-          _errorMessage =
-              'البند #${i + 1}: يرجى اختيار بند / تصنيف المصروف للمصروف المباشر.';
-        });
-        _scrollToTop();
+        _showError('البند #${i + 1}: يرجى اختيار بند / تصنيف المصروف للمصروف المباشر.');
         return;
       }
       if (_purpose == 'client_receipt' && l.projectId == null) {
-        setState(() {
-          _errorMessage = 'البند #${i + 1}: يرجى اختيار المشروع لتحصيل العميل.';
-        });
-        _scrollToTop();
+        _showError('البند #${i + 1}: يرجى اختيار المشروع لتحصيل العميل.');
         return;
       }
 

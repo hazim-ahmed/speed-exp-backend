@@ -1007,6 +1007,7 @@ class ApiService {
     required String extractDate,
     required String workSummary,
     String? notes,
+    ExtractPrintDetails? printDetails,
   }) async {
     final res = await client.post(
       '/extracts',
@@ -1016,6 +1017,7 @@ class ApiService {
         'extractDate': extractDate.trim(),
         'workSummary': workSummary.trim(),
         if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+        if (printDetails != null) 'printDetails': printDetails.toJson(),
       },
     );
     return ContractorExtractModel.fromJson(

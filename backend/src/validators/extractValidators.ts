@@ -1,5 +1,31 @@
 import { z } from 'zod';
-import { dateOnlySchema, positiveMoneySchema } from './common';
+import { dateOnlySchema, nonNegativeMoneySchema, positiveMoneySchema } from './common';
+
+const printText = z.string().max(500);
+const documentaryDecimal = z.union([
+  z.string().trim().length(0),
+  nonNegativeMoneySchema,
+]);
+const printDetailsSchema = z.object({
+  schemaVersion: z.literal(1),
+  items: z.array(z.object({
+    description: printText,
+    unit: printText,
+    previousQuantity: documentaryDecimal,
+    currentQuantity: documentaryDecimal,
+    unitPrice: documentaryDecimal,
+    previousPaid: documentaryDecimal,
+  }).strict()).max(100),
+  bankDetails: z.object({ bankName: printText, accountHolder: printText, iban: printText }).strict(),
+  signatories: z.object({
+    projectEngineer: printText,
+    siteEngineer: printText,
+    contractor: printText,
+    accountsManager: printText,
+    projectsManager: printText,
+    regionalManager: printText,
+  }).strict(),
+}).strict();
 
 export const createExtractSchema = z.object({
   contractorAccountId: z.number().int().positive('معرف حساب المقاول غير صالح'),
@@ -7,6 +33,7 @@ export const createExtractSchema = z.object({
   extractDate: dateOnlySchema,
   workSummary: z.string().trim().min(1, 'بيان الأعمال المنجزة مطلوب').max(2000),
   notes: z.string().trim().max(2000).optional().nullable(),
+  printDetails: printDetailsSchema.optional().nullable(),
 });
 
 export const listExtractsQuerySchema = z.object({
