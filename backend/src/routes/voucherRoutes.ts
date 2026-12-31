@@ -45,6 +45,12 @@ router.post(
   validate({ params: idParamSchema, body: cancelDraftSchema }),
   voucherController.cancelDraftVoucher,
 );
+router.delete(
+  '/:id',
+  requireRole('admin'),
+  validate({ params: idParamSchema, body: cancelDraftSchema }),
+  voucherController.deleteVoucher,
+);
 router.post(
   '/:id/confirm',
   requireRole('admin', 'treasury', 'supervisor'),

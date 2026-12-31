@@ -55,6 +55,13 @@ router.post(
   extractController.cancelExtract,
 );
 
+router.delete(
+  '/:id',
+  requireRole('admin'),
+  validate({ params: idParamSchema, body: cancelExtractSchema }),
+  extractController.deleteExtract,
+);
+
 router.post(
   '/:id/reject',
   requireRole('admin', 'treasury'),

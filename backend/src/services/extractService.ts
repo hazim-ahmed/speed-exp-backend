@@ -532,3 +532,71 @@ export async function rejectExtract(
   await redisCache.invalidateAllAccounting();
   return rejected;
 }
+
+export async function safeDeleteExtract(
+  extractId: number,
+  actor: ActorContext,
+  reason?: string | null,
+) {
+  const result = await sequelize.transaction(async (transaction) => {
+    const extract = await ContractorExtract.findByPk(extractId, {
+      transaction,
+      lock: Transaction.LOCK.UPDATE,
+    });
+    if (!extract) {
+      throw AppError.notFound('المستخلص غير موجود');
+    }
+
+    const companyId = await getExtractProjectCompanyId(extract, transaction);
+    if (actor.companyId && companyId !== actor.companyId) {
+      throw AppError.notFound('المستخلص غير موجود');
+    }
+
+    if (toDecimal(extract.paid_amount).greaterThan(0)) {
+      throw AppError.conflict(
+        ErrorCodes.CONFLICT,
+        'لا يمكن حذف مستخلص تم صرف جزء منه أو كله',
+      );
+    }
+
+    const linkedLinesCount = await VoucherLine.count({
+      where: { extract_id: extract.id },
+      transaction,
+    });
+    if (linkedLinesCount > 0) {
+      throw AppError.conflict(
+        ErrorCodes.CONFLICT,
+        'لا يمكن حذف مستخلص مرتبط بسندات صرف',
+      );
+    }
+
+    await ProjectCostEntry.destroy({ where: { extract_id: extract.id }, transaction });
+    await Attachment.destroy({ where: { extract_id: extract.id }, transaction });
+    await extract.destroy({ transaction });
+
+    await AuditEvent.create(
+      {
+        entity_type: 'contractor_extract',
+        entity_id: extractId,
+        action: 'deleted',
+        company_id: companyId,
+        actor_user_id: actor.id,
+        reason: reason?.trim() || null,
+        metadata: {
+          extractNo: extract.extract_no,
+          previousStatus: extract.status,
+        },
+      },
+      { transaction },
+    );
+
+    return {
+      id: extractId,
+      extractNo: extract.extract_no,
+      deleted: true,
+    };
+  });
+
+  await redisCache.invalidateAllAccounting();
+  return result;
+}

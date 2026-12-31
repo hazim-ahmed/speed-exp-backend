@@ -68,3 +68,12 @@ export async function printExtractHtml(req: Request, res: Response): Promise<voi
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.send(html);
 }
+
+export async function deleteExtract(req: Request, res: Response): Promise<void> {
+  const result = await extractService.safeDeleteExtract(
+    Number(req.params.id),
+    { id: req.user!.id, role: req.user!.role, companyId: req.user!.companyId },
+    req.body?.reason,
+  );
+  res.json({ success: true, data: result });
+}

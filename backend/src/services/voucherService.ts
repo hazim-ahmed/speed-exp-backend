@@ -15,6 +15,8 @@ import {
   Contractor,
   ContractorExtract,
   ContractorProjectAccount,
+  DisbursementOrder,
+  DisbursementOrderPayment,
   ExpenseCategory,
   Project,
   ProjectCostEntry,
@@ -1990,4 +1992,87 @@ async function countVouchers(
         ]
       : undefined,
   });
+}
+
+export async function safeDeleteVoucher(
+  voucherId: number,
+  actorUserId: number,
+  reason?: string | null,
+  companyId?: number,
+) {
+  const result = await sequelize.transaction(async (transaction) => {
+    const voucher = await Voucher.findByPk(voucherId, {
+      transaction,
+      lock: Transaction.LOCK.UPDATE,
+    });
+    if (!voucher || (companyId && voucher.company_id !== companyId)) {
+      throw AppError.notFound('السند غير موجود');
+    }
+    if (voucher.status !== 'draft' && voucher.status !== 'cancelled') {
+      throw AppError.conflict(
+        ErrorCodes.VOUCHER_INVALID_STATE,
+        'لا يمكن حذف السند إلا إذا كان في حالة مسودة أو ملغى؛ السندات المؤكدة يجب تصحيحها أو عكسها أولاً',
+      );
+    }
+
+    const [
+      cashMovementsCount,
+      bankTxCount,
+      chequesCount,
+      disbursementOrdersCount,
+      disbursementPaymentsCount,
+      relatedVouchersCount,
+    ] = await Promise.all([
+      CashMovement.count({ where: { voucher_id: voucher.id }, transaction }),
+      BankTransaction.count({ where: { voucher_id: voucher.id }, transaction }),
+      Cheque.count({ where: { voucher_id: voucher.id }, transaction }),
+      DisbursementOrder.count({ where: { paid_voucher_id: voucher.id }, transaction }),
+      DisbursementOrderPayment.count({ where: { voucher_id: voucher.id }, transaction }),
+      Voucher.count({ where: { related_voucher_id: voucher.id }, transaction }),
+    ]);
+
+    if (
+      cashMovementsCount +
+        bankTxCount +
+        chequesCount +
+        disbursementOrdersCount +
+        disbursementPaymentsCount +
+        relatedVouchersCount >
+      0
+    ) {
+      throw AppError.conflict(
+        ErrorCodes.CONFLICT,
+        'لا يمكن حذف السند لارتباطه بحركات مالية أو مستندات أخرى',
+      );
+    }
+
+    await Attachment.destroy({ where: { voucher_id: voucher.id }, transaction });
+    await VoucherLine.destroy({ where: { voucher_id: voucher.id }, transaction });
+    await voucher.destroy({ transaction });
+
+    await AuditEvent.create(
+      {
+        entity_type: 'voucher',
+        entity_id: voucherId,
+        action: 'deleted',
+        company_id: voucher.company_id,
+        actor_user_id: actorUserId,
+        reason: reason?.trim() || null,
+        metadata: {
+          voucherNo: voucher.voucher_no,
+          previousStatus: voucher.status,
+        },
+      },
+      { transaction },
+    );
+
+    return {
+      id: voucherId,
+      voucherNo: voucher.voucher_no,
+      deleted: true,
+    };
+  });
+
+  await redisCache.invalidateAllAccounting();
+  return result;
 }

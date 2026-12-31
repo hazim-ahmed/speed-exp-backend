@@ -948,3 +948,58 @@ export async function updateOrderProcurement(
     return getOrderById(order.id, transaction);
   });
 }
+
+export async function safeDeleteOrder(
+  orderId: number,
+  actor: OrderActor,
+  reason?: string | null,
+) {
+  return sequelize.transaction(async (transaction) => {
+    const order = await ContractorOrder.findByPk(orderId, {
+      transaction,
+      lock: Transaction.LOCK.UPDATE,
+    });
+    if (!order) {
+      throw AppError.notFound('الطلبية غير موجودة');
+    }
+
+    const companyId = await getProjectCompanyId(order.project_id, transaction);
+    if (actor.companyId && companyId !== actor.companyId) {
+      throw AppError.notFound('الطلبية غير موجودة');
+    }
+
+    if (order.status === 'delivered') {
+      throw AppError.conflict(
+        ErrorCodes.CONFLICT,
+        'لا يمكن حذف طلبية تم تسليمها في الموقع',
+      );
+    }
+
+    await ContractorOrderItem.destroy({ where: { order_id: order.id }, transaction });
+    await order.destroy({ transaction });
+
+    await AuditEvent.create(
+      {
+        company_id: companyId,
+        entity_type: 'contractor_order',
+        entity_id: orderId,
+        action: 'deleted',
+        actor_user_id: actor.id,
+        reason: reason?.trim() || null,
+        metadata: {
+          orderNo: order.order_no,
+          previousStatus: order.status,
+          contractorId: order.contractor_id,
+          createdByUserId: order.created_by_user_id,
+        },
+      },
+      { transaction },
+    );
+
+    return {
+      id: orderId,
+      orderNo: order.order_no,
+      deleted: true,
+    };
+  });
+}

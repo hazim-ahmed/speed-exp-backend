@@ -94,3 +94,12 @@ export async function cancelOrder(req: Request, res: Response): Promise<void> {
   );
   res.json({ success: true, data: order });
 }
+
+export async function deleteOrder(req: Request, res: Response): Promise<void> {
+  const result = await orderService.safeDeleteOrder(
+    Number(req.params.id),
+    actorFromReq(req),
+    req.body?.reason,
+  );
+  res.json({ success: true, data: result });
+}

@@ -86,4 +86,11 @@ router.post(
   orderController.cancelOrder,
 );
 
+router.delete(
+  '/:id',
+  requireRole('admin'),
+  validate({ params: idParamSchema, body: cancelOrderSchema.optional() }),
+  orderController.deleteOrder,
+);
+
 export default router;

@@ -114,3 +114,13 @@ export async function printCashVoucherHtml(req: Request, res: Response): Promise
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.send(html);
 }
+
+export async function deleteVoucher(req: Request, res: Response): Promise<void> {
+  const result = await voucherService.safeDeleteVoucher(
+    Number(req.params.id),
+    req.user!.id,
+    req.body?.reason,
+    req.user!.companyId,
+  );
+  res.json({ success: true, data: result });
+}
