@@ -332,6 +332,13 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
     }
   }
 
+  /// A pending draft on [extract] that belongs to a voucher other than this one.
+  ExtractPendingDraftVoucher? _blockingDraft(ContractorExtractModel? extract) {
+    final draft = extract?.pendingDraftVoucher;
+    if (draft == null || draft.id == widget.existingDraft?.id) return null;
+    return draft;
+  }
+
   Future<void> _ensureAccountExtracts(int accountId) async {
     if (_loadingAccountExtracts[accountId] == true) return;
     setState(() => _loadingAccountExtracts[accountId] = true);
@@ -682,6 +689,19 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
         _focusAndScrollTo(_overrideReasonKey, _overrideReasonFocus);
         return;
       }
+      if (_purpose == 'contractor_payment' && l.extractId != null) {
+        final blocking = _blockingDraft(
+          _accountExtractsCache[l.contractorAccountId]
+              ?.where((e) => e.id == l.extractId)
+              .firstOrNull,
+        );
+        if (blocking != null) {
+          _showError(
+            'يوجد مسودة سند صرف قائمة لهذا المستخلص برقم #${blocking.id}. عدّلها أو أكدها بدلاً من إنشاء مسودة جديدة.',
+          );
+          return;
+        }
+      }
       if (_purpose == 'direct_expense' && l.projectId == null) {
         _showError('البند #${i + 1}: يرجى اختيار المشروع للمصروف المباشر.');
         return;
@@ -837,12 +857,28 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
         return;
       }
       if (!mounted) return;
+      final message = MoneyMath.friendlyErrorMessage(
+        e.code,
+        e.message,
+        details: e.details,
+      );
+      final details = e.details;
+      if (e.isConflict &&
+          details is Map &&
+          details['existingDraftVoucherId'] != null) {
+        setState(() => _isSaving = false);
+        _showError(message);
+        final accountIds = _lines
+            .map((l) => l.contractorAccountId)
+            .whereType<int>()
+            .toSet();
+        for (final accountId in accountIds) {
+          _ensureAccountExtracts(accountId);
+        }
+        return;
+      }
       setState(() {
-        _errorMessage = MoneyMath.friendlyErrorMessage(
-          e.code,
-          e.message,
-          details: e.details,
-        );
+        _errorMessage = message;
         _isSaving = false;
       });
     } catch (_) {
@@ -1491,35 +1527,38 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            secondary: Icon(
-              Icons.admin_panel_settings_outlined,
-              color: _extractOverrideEnabled
-                  ? AppTheme.warningColor
-                  : AppTheme.textSecondary,
-            ),
-            title: const Text(
-              'صرف استثنائي بدون مستخلص (بصلاحية المحاسب العام)',
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w700,
-                color: AppTheme.textPrimary,
+          Material(
+            type: MaterialType.transparency,
+            child: SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              secondary: Icon(
+                Icons.admin_panel_settings_outlined,
+                color: _extractOverrideEnabled
+                    ? AppTheme.warningColor
+                    : AppTheme.textSecondary,
               ),
+              title: const Text(
+                'صرف استثنائي بدون مستخلص (بصلاحية المحاسب العام)',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.textPrimary,
+                ),
+              ),
+              subtitle: const Text(
+                'تفعيل هذا الخيار يسمح بصرف دفعة للمقاول بدون ربطها بمستخلص معتمد مع تسجيل السبب في سجل التدقيق',
+                style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+              ),
+              value: _extractOverrideEnabled,
+              onChanged: _isSaving
+                  ? null
+                  : (val) {
+                      setState(() {
+                        _extractOverrideEnabled = val;
+                      });
+                    },
             ),
-            subtitle: const Text(
-              'تفعيل هذا الخيار يسمح بصرف دفعة للمقاول بدون ربطها بمستخلص معتمد مع تسجيل السبب في سجل التدقيق',
-              style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-            ),
-            value: _extractOverrideEnabled,
-            onChanged: _isSaving
-                ? null
-                : (val) {
-                    setState(() {
-                      _extractOverrideEnabled = val;
-                    });
-                  },
           ),
           if (_extractOverrideEnabled) ...[
             const SizedBox(height: 10),
@@ -1927,15 +1966,25 @@ class _VoucherFormDialogState extends State<VoucherFormDialog> {
                                             overflow: TextOverflow.ellipsis,
                                           ),
                                         ),
-                                        ...availableExtracts.map(
-                                          (ext) => DropdownMenuItem<int?>(
+                                        ...availableExtracts.map((ext) {
+                                          final blocking = _blockingDraft(ext);
+                                          return DropdownMenuItem<int?>(
                                             value: ext.id,
+                                            enabled: blocking == null,
                                             child: Text(
-                                              '${ext.extractNo} • المتبقي: ${AppFormatters.formatMoney(ext.remainingAmount)}',
+                                              blocking == null
+                                                  ? '${ext.extractNo} • المتبقي: ${AppFormatters.formatMoney(ext.remainingAmount)}'
+                                                  : '${ext.extractNo} • لها مسودة #${blocking.id}',
                                               overflow: TextOverflow.ellipsis,
+                                              style: blocking == null
+                                                  ? null
+                                                  : const TextStyle(
+                                                      color: AppTheme
+                                                          .textSecondary,
+                                                    ),
                                             ),
-                                          ),
-                                        ),
+                                          );
+                                        }),
                                       ],
                                       onChanged: _isSaving
                                           ? null

@@ -47,6 +47,70 @@ export interface ActorContext {
   companyId?: number;
 }
 
+async function hydratePendingDraftVoucher(
+  extracts: ContractorExtract[],
+  transaction?: Transaction,
+): Promise<void> {
+  const ids = extracts.map((extract) => extract.id);
+  if (ids.length === 0) return;
+  const lines = await VoucherLine.findAll({
+    where: { extract_id: { [Op.in]: ids } },
+    attributes: ['extract_id'],
+    include: [
+      {
+        model: Voucher,
+        as: 'voucher',
+        required: true,
+        where: { status: 'draft' },
+        attributes: ['id', 'amount', 'payment_method', 'voucher_date', 'created_by'],
+      },
+    ],
+    order: [['id', 'ASC']],
+    transaction,
+  });
+  const byExtract = new Map<number, {
+    id: number;
+    amount: string;
+    paymentMethod: string;
+    voucherDate: string;
+    createdBy: number;
+  }>();
+  for (const line of lines) {
+    const extractId = line.extract_id;
+    const voucher = (line as VoucherLine & { voucher?: Voucher }).voucher;
+    if (extractId && voucher && !byExtract.has(extractId)) {
+      byExtract.set(extractId, {
+        id: voucher.id,
+        amount: voucher.amount,
+        paymentMethod: voucher.payment_method,
+        voucherDate: voucher.voucher_date,
+        createdBy: voucher.created_by,
+      });
+    }
+  }
+  for (const extract of extracts) {
+    const draft = byExtract.get(extract.id);
+    const pendingDraftVoucher = draft
+      ? {
+          id: draft.id,
+          amount: draft.amount,
+          paymentMethod: draft.paymentMethod,
+          voucherDate: draft.voucherDate,
+          createdBy: draft.createdBy,
+        }
+      : null;
+    const model = extract as unknown as {
+      setDataValue?: (key: string, value: unknown) => void;
+      pendingDraftVoucher?: unknown;
+    };
+    if (model.setDataValue) {
+      model.setDataValue('pendingDraftVoucher', pendingDraftVoucher);
+    } else {
+      model.pendingDraftVoucher = pendingDraftVoucher;
+    }
+  }
+}
+
 async function generateExtractNumber(
   actorUserId: number,
   companyId: number,
@@ -133,6 +197,7 @@ export async function getExtractById(
     throw AppError.forbidden('لا يمكنك الوصول إلى مستخلص لمشرف آخر');
   }
 
+  await hydratePendingDraftVoucher([extract], transaction);
   return extract;
 }
 
@@ -314,6 +379,33 @@ async function getExtractProjectCompanyId(
   return project?.company_id ?? null;
 }
 
+async function assertNoActiveDraftVoucher(
+  extractId: number,
+  transaction: Transaction,
+): Promise<void> {
+  const line = await VoucherLine.findOne({
+    where: { extract_id: extractId },
+    include: [
+      {
+        model: Voucher,
+        as: 'voucher',
+        required: true,
+        where: { status: 'draft' },
+        attributes: ['id'],
+      },
+    ],
+    transaction,
+  });
+  const voucherId = (line as (VoucherLine & { voucher?: Voucher }) | null)?.voucher?.id;
+  if (voucherId) {
+    throw AppError.conflict(
+      ErrorCodes.CONFLICT,
+      `يوجد مسودة سند صرف قائمة لهذا المستخلص (#${voucherId}). يرجى إلغاء المسودة أولاً.`,
+      { extractId, existingDraftVoucherId: voucherId },
+    );
+  }
+}
+
 async function cancelExtractCostEntries(
   extractId: number,
   transaction: Transaction,
@@ -357,7 +449,7 @@ export async function listExtracts(filters: ListExtractsFilters, actor: ActorCon
     ];
   }
 
-  return ContractorExtract.findAll({
+  const extracts = await ContractorExtract.findAll({
     where,
     include: [
       {
@@ -392,6 +484,8 @@ export async function listExtracts(filters: ListExtractsFilters, actor: ActorCon
       ['id', 'DESC'],
     ],
   });
+  await hydratePendingDraftVoucher(extracts);
+  return extracts;
 }
 
 export async function cancelExtract(
@@ -407,6 +501,7 @@ export async function cancelExtract(
     if (!extract) {
       throw AppError.notFound('المستخلص غير موجود');
     }
+    await assertNoActiveDraftVoucher(extract.id, transaction);
 
     if (actor.role === 'supervisor' && extract.supervisor_user_id !== actor.id) {
       throw AppError.forbidden('يمكن للمشرف إلغاء مستخلصاته فقط');
@@ -467,6 +562,7 @@ export async function rejectExtract(
     if (!extract) {
       throw AppError.notFound('المستخلص غير موجود');
     }
+    await assertNoActiveDraftVoucher(extract.id, transaction);
 
     if (extract.status !== 'issued' || toDecimal(extract.paid_amount).greaterThan(0)) {
       throw AppError.conflict(

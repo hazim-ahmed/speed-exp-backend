@@ -491,6 +491,8 @@ describe('Backend Hardening & Report Priorities Unit Tests', () => {
       .mockResolvedValueOnce(mockExtract)
       .mockResolvedValueOnce(mockExtract);
     vi.spyOn(ProjectCostEntry, 'findAll').mockResolvedValue([]);
+    vi.spyOn(VoucherLine, 'findOne').mockResolvedValue(null);
+    vi.spyOn(VoucherLine, 'findAll').mockResolvedValue([]);
     vi.spyOn(ContractorProjectAccount, 'findByPk').mockResolvedValue(null);
     const auditSpy = vi.spyOn(AuditEvent, 'create').mockResolvedValue({} as unknown as AuditEvent);
     const notifSpy = vi.spyOn(Notification, 'bulkCreate').mockResolvedValue([]);

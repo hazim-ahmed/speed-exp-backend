@@ -8,6 +8,7 @@ import '../../services/local_pdf_service.dart';
 import '../../services/services.dart';
 import '../../widgets/widgets.dart';
 import '../vouchers/money_math.dart';
+import '../vouchers/voucher_detail_dialog.dart';
 import '../vouchers/voucher_form_dialog.dart';
 import 'extract_print_details_form.dart';
 
@@ -32,6 +33,7 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
   List<ContractorExtractModel> _extracts = const [];
   final Set<int> _downloadingAttachmentIds = {};
   final Set<int> _printingExtractIds = {};
+  final Set<int> _payingExtractIds = {};
 
   // Reference lists for Create Extract & Pay Extract (VoucherFormDialog)
   List<ProjectModel> _projects = const [];
@@ -164,6 +166,51 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
   }
 
   Future<void> _openPayVoucherDialog(ContractorExtractModel selected) async {
+    // A second tap while the first is still fetching would open two forms.
+    if (!_payingExtractIds.add(selected.id)) return;
+    setState(() {});
+    try {
+      await _payExtract(selected);
+    } finally {
+      _payingExtractIds.remove(selected.id);
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _openDraftVoucher(int voucherId) async {
+    if (_projects.isEmpty ||
+        _contractors.isEmpty ||
+        _expenseCategories.isEmpty) {
+      await _loadReferenceData();
+    }
+    if (!mounted) return;
+    await showDialog<bool>(
+      context: context,
+      builder: (_) => VoucherDetailDialog(
+        apiService: widget.apiService,
+        voucherId: voucherId,
+        projects: _projects,
+        bankAccounts: _bankAccounts,
+        expenseCategories: _expenseCategories,
+        contractors: _contractors,
+        currentUser: widget.currentUser,
+      ),
+    );
+    // Reload even on barrier dismiss, which loses the "mutated" result.
+    if (mounted) await _loadExtracts();
+  }
+
+  void _showPendingDraftBlocked(ExtractPendingDraftVoucher draft) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'لا يمكن رفض أو إلغاء المستخلص مع وجود مسودة صرف #${draft.id}. ألغِ المسودة أولاً.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _payExtract(ContractorExtractModel selected) async {
     final ContractorExtractModel extract;
     try {
       extract = await widget.apiService.getExtract(selected.id);
@@ -176,6 +223,11 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
       return;
     }
     if (!mounted) return;
+    final draft = extract.pendingDraftVoucher;
+    if (draft != null) {
+      await _openDraftVoucher(draft.id);
+      return;
+    }
     if (_projects.isEmpty ||
         _contractors.isEmpty ||
         _expenseCategories.isEmpty) {
@@ -196,7 +248,8 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
         isAdmin: widget.currentUser?.isAdmin ?? false,
       ),
     );
-    if (saved != null && mounted) {
+    if (!mounted) return;
+    if (saved != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -204,7 +257,11 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
           ),
         ),
       );
-      await _loadExtracts();
+    }
+    // Also on close without saving: a conflict means the card is stale.
+    await _loadExtracts();
+    if (saved != null && mounted) {
+      await _openDraftVoucher(saved.id);
     }
   }
 
@@ -621,6 +678,7 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
     final supervisorCode = ext.supervisor?.supervisorCode;
     final statusColor = _statusColor(ext.status);
     final remaining = ext.remainingAmount;
+    final draft = ext.pendingDraftVoucher;
 
     return Card(
       elevation: 0,
@@ -723,6 +781,42 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
                   label: 'يحتاج مراجعة (عقد مفتوح)',
                   color: AppTheme.warningColor,
                   icon: Icons.warning_amber_rounded,
+                ),
+              ),
+            ],
+            if (draft != null) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: AppTheme.warningColor.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: AppTheme.warningColor.withValues(alpha: 0.4),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.pending_actions_rounded,
+                      size: 18,
+                      color: AppTheme.warningColor,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'مسودة صرف قائمة #${draft.id} بمبلغ ${AppFormatters.formatMoney(draft.amount)}',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.warningColor,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -1006,7 +1100,9 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
                 ),
                 if (_canRejectExtract(ext))
                   OutlinedButton.icon(
-                    onPressed: () => _openRejectDialog(ext),
+                    onPressed: () => draft != null
+                        ? _showPendingDraftBlocked(draft)
+                        : _openRejectDialog(ext),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppTheme.negativeColor,
                       side: BorderSide(
@@ -1018,18 +1114,31 @@ class _ExtractsScreenState extends State<ExtractsScreen> {
                   ),
                 if (_canCancelExtract(ext))
                   TextButton.icon(
-                    onPressed: () => _confirmCancel(ext),
+                    onPressed: () => draft != null
+                        ? _showPendingDraftBlocked(draft)
+                        : _confirmCancel(ext),
                     style: TextButton.styleFrom(
                       foregroundColor: AppTheme.negativeColor,
                     ),
                     icon: const Icon(Icons.cancel_outlined, size: 18),
                     label: const Text('إلغاء'),
                   ),
-                if (_canPayExtract && ext.canPay)
+                if (_canPayExtract && (ext.canPay || draft != null))
                   FilledButton.icon(
-                    onPressed: () => _openPayVoucherDialog(ext),
-                    icon: const Icon(Icons.payments_outlined, size: 18),
-                    label: const Text('صرف المستخلص'),
+                    onPressed: _payingExtractIds.contains(ext.id)
+                        ? null
+                        : () => _openPayVoucherDialog(ext),
+                    icon: Icon(
+                      draft != null
+                          ? Icons.edit_note_rounded
+                          : Icons.payments_outlined,
+                      size: 18,
+                    ),
+                    label: Text(
+                      draft != null
+                          ? 'فتح مسودة الصرف #${draft.id}'
+                          : 'صرف المستخلص',
+                    ),
                   ),
               ],
             ),

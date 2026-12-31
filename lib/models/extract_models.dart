@@ -217,6 +217,35 @@ class ExtractPrintDetails {
   };
 }
 
+/// The single unconfirmed disbursement voucher already linked to an extract.
+class ExtractPendingDraftVoucher {
+  const ExtractPendingDraftVoucher({
+    required this.id,
+    required this.amount,
+    required this.paymentMethod,
+    required this.voucherDate,
+    this.createdBy,
+  });
+
+  final int id;
+  final String amount;
+  final String paymentMethod;
+  final String voucherDate;
+  final int? createdBy;
+
+  factory ExtractPendingDraftVoucher.fromJson(Map<String, dynamic> json) {
+    return ExtractPendingDraftVoucher(
+      id: parseInt(json['id']),
+      amount: parseMoneyString(json['amount']),
+      paymentMethod: parseString(
+        json['paymentMethod'] ?? json['payment_method'],
+      ),
+      voucherDate: parseString(json['voucherDate'] ?? json['voucher_date']),
+      createdBy: parseNullableInt(json['createdBy'] ?? json['created_by']),
+    );
+  }
+}
+
 class ContractorExtractModel {
   const ContractorExtractModel({
     required this.id,
@@ -236,6 +265,7 @@ class ContractorExtractModel {
     this.supervisor,
     this.contractorAccount,
     this.printDetails,
+    this.pendingDraftVoucher,
   });
 
   final int id;
@@ -255,6 +285,7 @@ class ContractorExtractModel {
   final ExtractSupervisorModel? supervisor;
   final ExtractContractorAccountModel? contractorAccount;
   final ExtractPrintDetails? printDetails;
+  final ExtractPendingDraftVoucher? pendingDraftVoucher;
 
   bool get isIssued => status == 'issued';
   bool get isPartiallyPaid => status == 'partially_paid';
@@ -315,6 +346,9 @@ class ContractorExtractModel {
         asJsonMap(json['contractorAccount'] ?? json['contractor_account']);
     final printMap =
         asJsonMap(json['printDetails'] ?? json['print_details']);
+    final draftMap = asJsonMap(
+      json['pendingDraftVoucher'] ?? json['pending_draft_voucher'],
+    );
     return ContractorExtractModel(
       id: parseInt(json['id']),
       extractNo: parseString(json['extract_no'] ?? json['extractNo']),
@@ -351,6 +385,9 @@ class ContractorExtractModel {
           : null,
       printDetails: printMap != null
           ? ExtractPrintDetails.fromJson(printMap)
+          : null,
+      pendingDraftVoucher: draftMap != null
+          ? ExtractPendingDraftVoucher.fromJson(draftMap)
           : null,
     );
   }

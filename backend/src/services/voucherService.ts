@@ -598,6 +598,53 @@ export async function resolveContractorExtractOverrideReason(
   return trimmedReason;
 }
 
+async function lockExtractsAndAssertNoActiveDraft(
+  lines: Array<{ extractId?: number | null }>,
+  transaction: Transaction,
+  currentVoucherId?: number,
+): Promise<void> {
+  const extractIds = [...new Set(lines.map((line) => line.extractId).filter((id): id is number => Boolean(id)))].sort(
+    (a, b) => a - b,
+  );
+  if (extractIds.length === 0) return;
+
+  // Always acquire extract locks in the same order. This serializes draft creation,
+  // updates, confirmation and cancellation for a given extract.
+  await ContractorExtract.findAll({
+    where: { id: { [Op.in]: extractIds } },
+    attributes: ['id'],
+    transaction,
+    lock: Transaction.LOCK.UPDATE,
+  });
+
+  for (const extractId of extractIds) {
+    const existing = await VoucherLine.findOne({
+      where: { extract_id: extractId },
+      include: [
+        {
+          model: Voucher,
+          as: 'voucher',
+          required: true,
+          where: {
+            status: 'draft',
+            ...(currentVoucherId ? { id: { [Op.ne]: currentVoucherId } } : {}),
+          },
+          attributes: ['id'],
+        },
+      ],
+      transaction,
+    });
+    const existingVoucherId = (existing as (VoucherLine & { voucher?: Voucher }) | null)?.voucher?.id;
+    if (existingVoucherId) {
+      throw AppError.conflict(
+        ErrorCodes.CONFLICT,
+        `يوجد مسودة سند صرف قائمة لهذا المستخلص برقم #${existingVoucherId}. يمكنك تعديلها أو تأكيدها بدلاً من إنشاء مسودة جديدة.`,
+        { extractId, existingDraftVoucherId: existingVoucherId },
+      );
+    }
+  }
+}
+
 export async function createDraftVoucherInternal(
   actorUserId: number,
   input: CreateVoucherInput,
@@ -639,6 +686,7 @@ export async function createDraftVoucherInternal(
     );
 
     await assertSupervisorLineProjects(actorUserId, lines, transaction);
+    await lockExtractsAndAssertNoActiveDraft(lines, transaction);
 
     const voucher = await Voucher.create(
       {
@@ -781,6 +829,7 @@ export async function updateDraftVoucher(
     );
 
     await assertSupervisorLineProjects(actorUserId, lines, transaction);
+    await lockExtractsAndAssertNoActiveDraft(lines, transaction, voucher.id);
 
     voucher.direction = input.direction;
     voucher.purpose = input.purpose;
